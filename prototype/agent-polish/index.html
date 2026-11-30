@@ -1,0 +1,345 @@
+<!doctype html>
+<!-- PROTOTYPE ONLY: five touches for the run screen, learned from beautifului.dev (ideas only, no code copied).
+     1 smooth open and close, 2 a mark on each step, 3 the work as numbered tasks with results,
+     4 the suggested choice first with the rest folded away, 5 the sources behind the result. Open in a browser; no server needed. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run screen polish prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #ffffff; --panel: #f5f5f6; --text: #18181b; --muted: #6e6e76; --faint: #a3a3ab; --line: #e7e7ea;
+    --accent: #2f6fdb; --accent-bg: #e8f0fd; --ok-bg: #e6f3e6; --ok-fg: #24592a; --warn-bg: #fbf0dc; --warn-fg: #6b4206;
+    --mono: 'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+    --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/1.55 Geist, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+  button, textarea { font: inherit; color: inherit; }
+  button { border: 0; background: none; cursor: pointer; padding: 0; text-align: left; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+  /* Prototype controls, not part of the design */
+  .proto { position: sticky; top: 0; z-index: 2; background: #18181b; color: #fff; padding: 8px 16px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+  .proto span { color: #a3a3ab; margin-right: 4px; }
+  .proto button { padding: 4px 12px; border-radius: 999px; background: #2a2a2e; }
+  .proto button[aria-pressed="true"] { background: #fff; color: #18181b; }
+  .proto .sep { width: 1px; height: 20px; background: #3a3a3f; margin: 0 4px; }
+
+  .head { max-width: 720px; margin: 0 auto; padding: 24px 16px 8px; display: flex; align-items: center; gap: 12px; }
+  .head h1 { font-size: 22px; font-weight: 500; margin: 0; flex: 1; }
+  .pill { border-radius: 999px; padding: 2px 10px; font-size: 12px; white-space: nowrap; flex: none; }
+  .pill.work { background: var(--accent-bg); color: var(--accent); }
+  .pill.ask, .pill.warn { background: var(--warn-bg); color: var(--warn-fg); }
+  .pill.ok { background: var(--ok-bg); color: var(--ok-fg); }
+  .btn { border: 1px solid var(--line); border-radius: 999px; padding: 4px 14px; font-size: 13px; }
+
+  .thread { max-width: 720px; margin: 0 auto; padding: 12px 16px 140px; display: flex; flex-direction: column; gap: 16px; }
+  .me { align-self: flex-end; max-width: 80%; background: var(--panel); border-radius: 12px; padding: 12px 16px; }
+  .say { max-width: 62ch; margin: 0; text-wrap: pretty; }
+  .file { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  button.file:hover { color: var(--accent); }
+  time, .num { font-variant-numeric: tabular-nums; }
+  .composer { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100% - 32px)); background: var(--panel); border-radius: 12px; padding: 12px 16px; color: var(--faint); }
+
+  /* Live line: what the agent is doing this second (as today) */
+  .live { display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 24px; }
+  .live b { font-weight: 400; background: linear-gradient(90deg, var(--muted) 40%, var(--text) 50%, var(--muted) 60%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sweep 1.8s linear infinite; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live time { color: var(--faint); flex: none; }
+  @keyframes sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+  /* ── TODAY: a block of work, opened and closed in one jump ── */
+  .grp-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 0; color: var(--muted); }
+  .grp-head:hover { color: var(--text); }
+  .grp-head svg { width: 14px; height: 14px; transition: transform .2s; }
+  .grp.open .grp-head svg { transform: rotate(90deg); }
+  .grp-head time { color: var(--faint); }
+  .grp-body { display: none; margin: 4px 0 4px 6px; padding-left: 16px; border-left: 1px solid var(--line); flex-direction: column; gap: 4px; }
+  .grp.open .grp-body { display: flex; }
+  .step { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: 13px; min-width: 0; }
+  .step.flag { color: var(--warn-fg); }
+
+  /* ── PROPOSED 1: smooth open and close. The body's row grows from 0 to its own height. ── */
+  .fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .3s var(--ease), opacity .3s var(--ease); }
+  .fold > div { overflow: hidden; min-height: 0; }
+  .open > .fold { grid-template-rows: 1fr; opacity: 1; }
+  .chev { width: 14px; height: 14px; color: var(--faint); transition: transform .3s var(--ease); flex: none; }
+  .open > button .chev { transform: rotate(180deg); }
+
+  /* ── PROPOSED 3: the work as numbered tasks, each with its result ── */
+  .tasks { background: var(--panel); border-radius: 12px; padding: 4px 0; }
+  .task + .task { border-top: 1px solid var(--line); }
+  .task-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 16px; }
+  .task-head .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task.waiting .label { color: var(--muted); }
+  .task-head .result { font-family: var(--mono); font-size: 12px; color: var(--muted); flex: none; }
+  .mark { width: 22px; height: 22px; flex: none; display: grid; place-items: center; font-size: 11px; font-weight: 500; color: var(--muted); border-radius: 999px; position: relative; }
+  .mark.wait { box-shadow: inset 0 0 0 1.5px var(--line); }
+  .mark.run, .mark.held { color: var(--text); }
+  .mark.held { box-shadow: inset 0 0 0 1.5px var(--faint); }
+  .mark.run::before { content: ''; position: absolute; inset: 0; border-radius: 999px; border: 1.5px solid var(--line); border-top-color: var(--accent); animation: spin 1s linear infinite; }
+  .mark.done { background: var(--ok-bg); color: var(--ok-fg); }
+  .mark svg { width: 12px; height: 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── PROPOSED 2: a mark on each step, under its task ── */
+  .steps { display: flex; flex-direction: column; gap: 4px; margin: 0 16px 12px 26px; padding-left: 21px; border-left: 1px solid var(--line); }
+  .srow { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-height: 24px; min-width: 0; }
+  .srow .what { flex: none; }
+  .srow .file { flex: 0 1 auto; }
+  .srow .val { margin-left: auto; padding-left: 12px; font-family: var(--mono); font-size: 12px; color: var(--faint); flex: none; white-space: nowrap; }
+  .srow.problem, .srow.problem .val { color: var(--warn-fg); }
+  .shim { font-weight: 400; background: linear-gradient(90deg, var(--muted) 40%, var(--text) 50%, var(--muted) 60%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sweep 1.8s linear infinite; }
+  .sm { width: 12px; height: 12px; flex: none; display: grid; place-items: center; color: var(--faint); }
+  .sm svg { width: 12px; height: 12px; }
+  .sm.now::before { content: ''; width: 10px; height: 10px; border-radius: 999px; border: 1.5px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  .sm.problem::before { content: ''; width: 6px; height: 6px; border-radius: 999px; background: #d89a2b; }
+  .open .steps > * { animation: rise .3s var(--ease) both; }
+  .open .steps > *:nth-child(2) { animation-delay: 60ms; }
+  .open .steps > *:nth-child(3) { animation-delay: 120ms; }
+  .open .steps > *:nth-child(4) { animation-delay: 180ms; }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+  .fresh { animation: rise .25s ease both; }
+
+  /* Question card (today's shape, kept) */
+  .q { background: var(--panel); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .q h2 { font-size: 15px; font-weight: 500; margin: 0; text-wrap: pretty; }
+  .facts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .facts li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  .facts b { font-weight: 400; color: var(--text); flex: none; }
+  .opts { display: flex; flex-direction: column; gap: 4px; }
+  .opt { display: flex; gap: 12px; align-items: flex-start; width: 100%; background: var(--bg); border-radius: 12px; padding: 12px; border: 1px solid transparent; }
+  .opt:hover { border-color: var(--line); }
+  .opt.picked { border-color: var(--text); }
+  kbd { font: 500 12px/20px Geist, system-ui, sans-serif; width: 20px; height: 20px; border-radius: 999px; background: var(--panel); color: var(--muted); text-align: center; flex: none; }
+  .opt.picked kbd { background: var(--text); color: #fff; }
+  .opt .body { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .opt .detail { color: var(--muted); font-size: 13px; }
+  .tag { font-size: 12px; border-radius: 999px; padding: 0 8px; background: var(--accent-bg); color: var(--accent); flex: none; align-self: center; }
+  .own { display: flex; gap: 12px; align-items: center; background: var(--bg); border-radius: 12px; padding: 8px 8px 8px 12px; }
+  .own textarea { flex: 1; border: 0; outline: 0; resize: none; background: none; min-height: 24px; padding: 2px 0; }
+  .own textarea::placeholder { color: var(--faint); }
+  .send { border-radius: 999px; background: var(--text); color: #fff; padding: 6px 14px; font-size: 13px; flex: none; }
+  .foot { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); }
+  .foot .skip { margin-left: auto; color: var(--muted); font-size: 13px; }
+
+  /* ── PROPOSED 4: the suggested choice first, with its own button; the others folded away ── */
+  .best { background: var(--bg); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .best .top { display: flex; align-items: center; gap: 12px; }
+  .best .top > span:nth-child(2) { flex: 1; }
+  .best kbd { background: var(--panel); }
+  .best .detail { color: var(--muted); font-size: 13px; margin: -8px 0 0 32px; }
+  .best .acts { margin-left: 32px; }
+  .best .acts { display: flex; gap: 8px; align-items: center; }
+  .primary { border-radius: 999px; background: var(--text); color: #fff; padding: 6px 16px; font-size: 13px; }
+  .others .alt { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; border-radius: 12px; }
+  .others .alt:hover { background: var(--bg); }
+  .others .alt .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .others .alt .detail { color: var(--muted); font-size: 13px; }
+  .others .alt .use { font-size: 13px; color: var(--muted); flex: none; }
+  .others .alt:hover .use { color: var(--text); }
+
+  /* ── PROPOSED 5: what the result is based on, folded away ── */
+  .card { background: var(--panel); border-radius: 12px; padding: 4px 16px; }
+  .filerow { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+  .ftype { font: 500 11px/18px var(--mono); text-transform: uppercase; border-radius: 6px; padding: 0 6px; background: var(--bg); color: var(--muted); flex: none; }
+  .filerow .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .src-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 4px 0; }
+  .src-head:hover { color: var(--text); }
+  .srcs { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+  .src { background: var(--panel); border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; }
+  .src .where { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
+  .src .where .at { color: var(--faint); flex: none; }
+  .src .where .used { margin-left: auto; font-size: 12px; color: var(--muted); flex: none; }
+  .src q { font-family: var(--mono); font-size: 12px; color: var(--text); quotes: none; overflow-wrap: anywhere; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before { animation: none !important; transition: none !important; }
+  }
+  @media (max-width: 560px) { .others .alt .use, .task-head .result, .srow .val, .tag, .foot .keys, .src .where .used { display: none; } }
+</style>
+</head>
+<body>
+<div class="proto" role="toolbar" aria-label="Prototype controls">
+  <span>Version</span>
+  <button data-mode="today">Today</button>
+  <button data-mode="new">Proposed</button>
+  <div class="sep"></div>
+  <span>State</span>
+  <button data-state="working">Working</button>
+  <button data-state="question">Asking a question</button>
+  <button data-state="finished">Finished</button>
+</div>
+
+<header class="head">
+  <h1>Nov 2026 payroll</h1>
+  <span id="status"></span>
+  <button class="btn" id="stop">Stop</button>
+</header>
+<main class="thread" id="thread"></main>
+<div class="composer" id="composer">Message the agent</div>
+
+<script>
+const CHEV = '<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>';
+const SIDE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
+const TICK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+const ASK = 'Fill in the central depository sheet for this client using the inputs from the folder. Check the payroll input Excel from the client, and check each input file to validate its accuracy.';
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// A step: [mark, what was done, file, result]. Marks: done, now, problem.
+// A task: what it is for, its result so far, its state, and its steps. The engine would need to report these.
+const TASKS = {
+  working: [
+    { key: 'read', label: "Read the client's payroll input", result: '48 staff', state: 'done', steps: [
+      ['done', 'Opened', 'Payroll_Input_Nov2026.xlsx', '48 rows'],
+      ['done', 'Matched staff to last month', '', '46 of 48'],
+      ['done', 'Found new joiners', '', '2'] ] },
+    { key: 'check', label: 'Check each input file', result: '12 of 18', state: 'run', problems: 1, steps: [
+      ['done', 'Checked start date in', 'Joiner_RajKumar.pdf', '17 Nov'],
+      ['problem', 'Account missing in', 'Bank_Details_Nov.csv', 'row 31'],
+      ['done', 'Checked allowances in', 'Allowances_Nov.xlsx', '48 of 48'],
+      ['now', 'Checking overtime hours in', 'Overtime_Nov.xlsx', ''] ] },
+    { key: 'fill', label: 'Fill the central depository sheet', result: '', state: 'wait', steps: [] },
+  ],
+};
+TASKS.question = TASKS.working.map((t) => t.key === 'check'
+  ? { ...t, state: 'held', result: '14 of 18', steps: [...t.steps.slice(0, 3), ['done', 'Checked overtime hours in', 'Overtime_Nov.xlsx', '14.5 h'], ['problem', 'Start dates disagree for Raj Kumar', '', '2 dates']] }
+  : t);
+TASKS.finished = [
+  { ...TASKS.working[0] },
+  { key: 'check', label: 'Checked each input file', result: '18 files', state: 'done', problems: 1, steps: [
+    ['done', 'Checked start dates', '', '2 joiners'],
+    ['problem', 'Account missing in', 'Bank_Details_Nov.csv', 'row 31'],
+    ['done', 'Checked allowances and overtime', '', '48 of 48'] ] },
+  { key: 'fill', label: 'Filled the central depository sheet', result: '48 rows', state: 'done', steps: [
+    ['done', 'Wrote', 'CDS_Nov2026.xlsx', '48 rows'],
+    ['done', 'Totals match the payroll input', '', 'RM 312,480.00'] ] },
+];
+
+// The question; the first choice is the agent's suggestion, and each choice says what its button does.
+const Q = {
+  text: 'Which start date should I use for Raj Kumar?',
+  facts: [['17 Nov 2026', 'Joiner_RajKumar.pdf'], ['3 Nov 2026', 'Payroll_Input_Nov2026.xlsx, row 48']],
+  options: [
+    { label: '17 November', detail: 'The signed joiner form says so. Pays 14 days in November.', act: 'Use 17 November' },
+    { label: '3 November', detail: 'Only the payroll input says so. Pays the full month.', act: 'Use this' },
+    { label: 'Leave him out this month', detail: 'Mark the row under Still to fix.', act: 'Leave out' },
+  ],
+};
+
+// What the result rests on: the exact text read, where it is, and what it was used for.
+const SOURCES = [
+  { type: 'xlsx', file: 'Payroll_Input_Nov2026.xlsx', at: 'row 48', used: 'Pay and allowances', quote: 'Raj Kumar | Basic 6,200.00 | Start 03/11/2026' },
+  { type: 'pdf', file: 'Joiner_RajKumar.pdf', at: 'page 1', used: 'Start date', quote: 'Commencement date: 17 November 2026' },
+  { type: 'xlsx', file: 'Overtime_Nov.xlsx', at: 'Nov, C12', used: 'Overtime', quote: 'OT hours 14.5' },
+  { type: 'csv', file: 'Bank_Details_Nov.csv', at: 'row 31', used: 'Still to fix', quote: 'Nur Aisyah, , MAYBANK' },
+];
+
+let mode = 'new', view = 'working', picked = null, othersOpen = false, srcOpen = false;
+const open = new Set(['check']);
+
+// ── Today ──
+function todayHtml() {
+  const g = (title, time, steps, isOpen) => `<div class="grp ${isOpen ? 'open' : ''}" data-key="${title}">
+    <button class="grp-head" data-toggle="${title}">${SIDE}<span>${title}</span><time>${time}</time></button>
+    <div class="grp-body">${steps.map(([flag, s]) => `<div class="step ${flag ? 'flag' : ''}"><span>${esc(s)}</span></div>`).join('')}</div></div>`;
+  const steps = [['', 'Opened Payroll_Input_Nov2026.xlsx'], ['', 'Checked Joiner_RajKumar.pdf'], ['flag', 'Account missing in Bank_Details_Nov.csv'], ['', 'Checked Allowances_Nov.xlsx'], ['', 'Ran code in the sandbox, 4 times']];
+  let html = g('Worked through 7 files', view === 'working' ? '2m 24s' : '3m 02s', steps, open.has('Worked through 7 files'));
+  if (view === 'working') html += live();
+  if (view === 'question') html += `<section class="q"><h2>${esc(Q.text)}</h2>${facts()}<div class="opts">${Q.options.map((o, i) => `<button class="opt ${picked === i ? 'picked' : ''}" data-pick="${i}"><kbd>${i + 1}</kbd><span class="body"><span>${esc(o.label)}</span><span class="detail">${esc(o.detail)}</span></span>${i === 0 ? '<span class="tag">Suggested</span>' : ''}</button>`).join('')}${own(4)}</div>${qfoot('Press 1–4 to choose')}</section>`;
+  if (view === 'finished') html += `<p class="say">${esc(SUMMARY)}</p><div class="card">${outputs()}</div>`;
+  return html;
+}
+
+// ── Proposed ──
+function stepRow([m, what, file, val]) {
+  if (m === 'now') val = '0:14'; // the step going on now is timed, as the live line is today
+  return `<div class="srow ${m}"><span class="sm ${m}">${m === 'done' ? TICK : ''}</span><span class="what">${m === 'now' ? `<b class="shim">${esc(what)}</b>` : esc(what)}</span>${file ? `<button class="file">${esc(file)}</button>` : ''}${val ? `<span class="val">${esc(val)}</span>` : ''}</div>`;
+}
+function taskRow(t, i) {
+  const mark = t.state === 'done' ? `<span class="mark done">${TICK}</span>` : `<span class="mark ${t.state}">${i + 1}</span>`;
+  const pill = t.problems ? `<span class="pill warn">${t.problems} problem</span>` : ''; // the tick already says done
+  const isOpen = open.has(t.key) && t.steps.length;
+  return `<div class="task ${t.state === 'wait' ? 'waiting' : ''} ${isOpen ? 'open' : ''}">
+    <button class="task-head" data-toggle="${t.key}" aria-expanded="${!!isOpen}" ${t.steps.length ? '' : 'disabled'}>${mark}
+      <span class="label">${esc(t.label)}</span>${t.result ? `<span class="result">${esc(t.result)}</span>` : ''}${pill}${t.steps.length ? CHEV : '<span class="chev"></span>'}</button>
+    <div class="fold"><div><div class="steps">${t.steps.map(stepRow).join('')}</div></div></div></div>`;
+}
+function proposedHtml() {
+  let html = `<div class="tasks">${TASKS[view].map(taskRow).join('')}</div>`;
+  if (view === 'question') {
+    const best = Q.options[0];
+    const rest = Q.options.slice(1);
+    html += `<section class="q"><h2>${esc(Q.text)}</h2>${facts()}
+      <div class="best ${picked === 0 ? 'picked' : ''}"><div class="top"><kbd>1</kbd><span>${esc(best.label)}</span><span class="tag">Suggested</span></div>
+        <p class="detail">${esc(best.detail)}</p>
+        <div class="acts"><button class="primary" data-pick="0">${esc(best.act)}</button></div></div>
+      <div class="others ${othersOpen ? 'open' : ''}"><button class="src-head" data-others aria-expanded="${othersOpen}"><span>${rest.length} other options</span>${CHEV}</button>
+        <div class="fold"><div>${rest.map((o, j) => `<button class="alt" data-pick="${j + 1}"><kbd>${j + 2}</kbd><span class="body"><span>${esc(o.label)}</span><span class="detail">${esc(o.detail)}</span></span><span class="use">${esc(o.act)}</span></button>`).join('')}</div></div></div>
+      ${own(Q.options.length + 1)}${qfoot('Press 1–4 to choose')}</section>`;
+  }
+  if (view === 'finished') {
+    html += `<p class="say">${esc(SUMMARY)}</p><div class="card">${outputs()}</div>
+      <div class="${srcOpen ? 'open' : ''}"><button class="src-head" data-sources aria-expanded="${srcOpen}"><span>Based on ${SOURCES.length} sources</span>${CHEV}</button>
+        <div class="fold"><div><div class="srcs">${SOURCES.map((s) => `<div class="src"><div class="where"><span class="ftype">${s.type}</span><button class="file">${esc(s.file)}</button><span class="at">${esc(s.at)}</span><span class="used">${esc(s.used)}</span></div><q>${esc(s.quote)}</q></div>`).join('')}</div></div></div></div>`;
+  }
+  return html;
+}
+
+// ── Shared pieces ──
+const SUMMARY = 'Filled the central depository sheet for all 48 staff. Raj Kumar starts on 17 November, as his signed joiner form says. One problem is left: Nur Aisyah has no bank account in the bank file.';
+const live = () => `<div class="live"><b>${view === 'working' ? 'Checking overtime hours' : ''}</b><button class="file">Overtime_Nov.xlsx</button><time>0:14</time></div>`;
+const facts = () => `<ul class="facts">${Q.facts.map(([v, f]) => `<li><b>${esc(v)}</b><button class="file">${esc(f)}</button></li>`).join('')}</ul>`;
+const own = (n) => `<div class="own"><kbd>${n}</kbd><textarea rows="1" placeholder="Something else" aria-label="Your answer"></textarea><button class="send" disabled>Send</button></div>`;
+const qfoot = (keys) => `<div class="foot"><span class="keys">${keys}</span><button class="skip">Let the agent decide</button></div>`;
+const outputs = () => `<div class="filerow"><span class="ftype">xlsx</span><button class="name">CDS_Nov2026.xlsx</button><span class="pill ok">Checked</span></div>`;
+
+function render() {
+  const status = document.getElementById('status');
+  const [cls, text] = { working: ['work', 'Working'], question: ['ask', 'Needs you'], finished: ['ok', 'Done'] }[view];
+  status.className = `pill ${cls}`; status.textContent = text;
+  document.getElementById('stop').hidden = view === 'finished';
+  document.getElementById('composer').hidden = view === 'question';
+  document.getElementById('composer').textContent = view === 'finished' ? 'Ask for changes or a follow-up' : 'Message the agent';
+  document.getElementById('thread').innerHTML = `<div class="me">${esc(ASK)}</div>` + (mode === 'today' ? todayHtml() : proposedHtml());
+  for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
+  for (const b of document.querySelectorAll('[data-state]')) b.setAttribute('aria-pressed', b.dataset.state === view);
+}
+
+// Open and close by flipping a class on the drawn element, so the slide plays instead of a redraw.
+function flip(el, on) { el.classList.toggle('open', on); el.querySelector('button')?.setAttribute('aria-expanded', on); }
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-toggle]');
+  if (t) { const k = t.dataset.toggle; open.has(k) ? open.delete(k) : open.add(k); flip(t.parentElement, open.has(k)); return; }
+  if (e.target.closest('[data-others]')) { othersOpen = !othersOpen; flip(e.target.closest('.others'), othersOpen); return; }
+  if (e.target.closest('[data-sources]')) { srcOpen = !srcOpen; flip(e.target.closest('[data-sources]').parentElement, srcOpen); return; }
+  const p = e.target.closest('[data-pick]');
+  if (p) { picked = +p.dataset.pick; render(); setTimeout(() => { picked = null; view = 'finished'; open.clear(); render(); }, 450); return; }
+  const m = e.target.closest('[data-mode]');
+  if (m) { mode = m.dataset.mode; render(); return; }
+  const s = e.target.closest('[data-state]');
+  if (s) { view = s.dataset.state; picked = null; othersOpen = false; srcOpen = false; open.clear(); if (view !== 'finished') open.add(mode === 'today' ? 'Worked through 7 files' : 'check'); render(); }
+});
+// Number keys pick a choice; a hidden one opens the drawer first so the person sees what they picked.
+document.addEventListener('keydown', (e) => {
+  if (view !== 'question' || e.target.tagName === 'TEXTAREA') return;
+  const n = Number(e.key);
+  if (n >= 2 && n <= 3 && mode === 'new' && !othersOpen) { othersOpen = true; flip(document.querySelector('.others'), true); }
+  if (n >= 1 && n <= 3) setTimeout(() => document.querySelector(`[data-pick="${n - 1}"]`).click(), mode === 'new' && n > 1 ? 300 : 0);
+  if (n === 4) { e.preventDefault(); document.querySelector('.own textarea').focus(); }
+});
+// A link can open a state directly: ?mode=today|new&state=working|question|finished&open=others,sources,fill
+const url = new URLSearchParams(location.search);
+if (url.get('mode')) mode = url.get('mode');
+if (url.get('state')) { view = url.get('state'); open.clear(); if (view !== 'finished') open.add(mode === 'today' ? 'Worked through 7 files' : 'check'); }
+for (const k of (url.get('open') || '').split(',').filter(Boolean)) {
+  if (k === 'others') othersOpen = true; else if (k === 'sources') srcOpen = true; else open.add(k);
+}
+render();
+</script>
+</body>
+</html>
