@@ -36,9 +36,10 @@ export function playbooksPage() {
 export async function openPlaybook(id, { version = null } = {}) {
   state.view = 'playbook';
   // An edit that was typed and not saved is kept for the visit, so looking at another page does not lose it.
-  state.book = state.books[id] ||= { id, tab: 'instructions', data: null, draft: null, ask: '', skills: [], versions: [], tune: null, upload: null, added: '', saved: 0 };
-  await loadPlaybook();
-  await showVersion(state.book, version); // the address names the version on show, or none
+  const book = (state.book = state.books[id] ||= { id, tab: 'instructions', data: null, draft: null, ask: '', skills: [], versions: [], tune: null, upload: null, added: '', saved: 0 }); // prettier-ignore
+  // This playbook, not whichever is on screen once the load is back: another may have been opened meanwhile.
+  await loadPlaybook(book);
+  await showVersion(book, version); // the address names the version on show, or none
 }
 
 // Loads into the playbook the request was made for, which may no longer be the one on screen.

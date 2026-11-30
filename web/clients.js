@@ -43,10 +43,11 @@ export function clientsPage() {
 export async function openClient(id, { keepTab = false, version = null } = {}) {
   state.view = 'client';
   // Notes typed and not saved are kept for the visit, as a playbook's are.
-  state.client = state.clientPages[id] ||= { id, kind: 'client', tab: 'notes', data: null, draft: null, versions: [], saved: 0 };
-  if (!keepTab) state.client.tab = 'notes'; // a client opens on its notes, from the list or a run; Back keeps its tab
-  await loadClient();
-  await showVersion(state.client, version); // the address names the version on show, or none
+  const client = (state.client = state.clientPages[id] ||= { id, kind: 'client', tab: 'notes', data: null, draft: null, versions: [], saved: 0 }); // prettier-ignore
+  if (!keepTab) client.tab = 'notes'; // a client opens on its notes, from the list or a run; Back keeps its tab
+  // This client, not whichever is on screen once the load is back: another may have been opened meanwhile.
+  await loadClient(client);
+  await showVersion(client, version); // the address names the version on show, or none
 }
 
 async function loadClient(client = state.client) {

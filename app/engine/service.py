@@ -354,7 +354,13 @@ def past_runs(store, job: dict) -> tuple[dict, ...]:
             continue
         copy = store.path(job['id']) / 'past' / run['label']
         if not copy.is_dir():
-            keep_copy(store.path(run['id']) / 'outputs', copy)
+            try:
+                keep_copy(store.path(run['id']) / 'outputs', copy)
+            except OSError as error:  # that run started over or continued while it was copied: go without it
+                shutil.rmtree(copy.with_name(copy.name + '.part'), ignore_errors=True)
+                store.event(job['id'], 'past_run.skipped', f'Earlier run {run["label"]} left out: its files changed '
+                            f'while they were copied ({type(error).__name__}).', level='WARNING')  # fmt: skip
+                continue
         held.append({**run, 'goal': (other.get('instructions') or '')[:1000], 'outputs': copy})
     return tuple(held)
 

@@ -94,6 +94,7 @@ const UNITS = {
   daily_token_limit_thousands: ['million tokens', 1000],
   voice_max_minutes: ['minutes'],
   voice_settle_seconds: ['seconds'],
+  voice_file_wait_seconds: ['seconds'],
   // Prices are kept in ten-thousandths of a dollar, so a price can have four decimal places.
   price_input_per_million: ['$', 10000],
   price_cached_per_million: ['$', 10000],
@@ -214,7 +215,8 @@ export function settingsPage() {
               (v.voice_mode === 'live' ? number('voice_settle_seconds', 'Wait for the last words after you stop') : '')
             : '') +
           text('voice_file_model', 'Voice model for recordings') +
-          number('voice_max_minutes', 'Longest recording'),
+          number('voice_max_minutes', 'Longest recording') +
+          number('voice_file_wait_seconds', 'Wait for the words of a recording'),
       ) +
       panel(
         'Connection',

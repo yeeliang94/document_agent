@@ -1243,7 +1243,8 @@ def create_app(settings_override: Settings | None = None):
                 raise HTTPException(413, voice.too_long_message(minutes))
         if not data:
             raise HTTPException(400, 'The recording was empty.')
-        client = runner.engine.endpoint(values).client().with_options(timeout=120, max_retries=0)
+        wait = values['voice_file_wait_seconds']
+        client = runner.engine.endpoint(values).client().with_options(timeout=wait, max_retries=0)
         name = voice.file_name(request.headers.get('content-type', ''))
 
         async def lines():
