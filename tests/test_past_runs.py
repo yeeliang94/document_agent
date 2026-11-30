@@ -131,7 +131,11 @@ def test_a_job_is_offered_finished_runs_of_its_own_playbook_and_keeps_that_list(
         assert [(r['label'], r['title']) for r in spec.past_runs] == [
             ('earlier-1', '2026-05 - Run 5'), ('earlier-2', '2026-04 - Run 4'), ('earlier-3', '2026-03 - Run 3'),
         ]  # fmt: skip
-        assert spec.past_runs[0]['outputs'] == store.path(old[4]['id']) / 'outputs'
+        # Read from this job's own copy, taken while that run was finished: a change to it later does not reach here.
+        copy = spec.past_runs[0]['outputs']
+        assert copy == store.path(job['id']) / 'past' / 'earlier-1' and (copy / 'out.xlsx').read_bytes() == b'x'
+        (store.path(old[4]['id']) / 'outputs' / 'out.xlsx').write_bytes(b'changed after')
+        assert (service.job_spec(store, store.get(job['id'])).past_runs[0]['outputs'] / 'out.xlsx').read_bytes() == b'x'
         assert spec.past_runs[0]['goal'] == 'Run 5'
         # The list is kept on the job: a run finished later does not shift the labels, a deleted run drops out.
         finished(upload(client, goal='Later'))
@@ -167,3 +171,30 @@ def test_a_packet_can_name_earlier_runs_and_be_loaded_without_them(tmp_path):
         ('earlier-1', 'October', tmp_path / 'past' / 'october')
     ]
     assert load_job(tmp_path, past_runs=False).past_runs == ()
+
+
+def test_an_earlier_run_whose_files_change_while_copied_is_left_out_and_the_run_still_starts(tmp_path, monkeypatch):
+    app = create_app(Settings(data_dir=tmp_path, api_key=''))
+    with TestClient(base_url=LOCAL, app=app) as client:
+        store = app.state.store
+        for n in (1, 2):
+            old = upload(client, goal=f'Run {n}', period=f'2026-0{n}')
+            (store.path(old['id']) / 'outputs').mkdir(parents=True, exist_ok=True)
+            (store.path(old['id']) / 'outputs' / 'out.xlsx').write_bytes(b'x')
+            store.update(old['id'], status='completed')
+        job = upload(client, goal='This month')
+        real, calls = service.shutil.copy2, []
+
+        def gone_once(*args, **kwargs):  # the newest run starts over while its files are copied
+            calls.append(1)
+            if len(calls) == 1:
+                raise FileNotFoundError('out.xlsx')
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(service.shutil, 'copy2', gone_once)
+        spec = service.job_spec(store, store.get(job['id']))
+        assert [r['label'] for r in spec.past_runs] == ['earlier-2']
+        assert not (store.path(job['id']) / 'past' / 'earlier-1.part').exists()
+        assert any(e['name'] == 'past_run.skipped' for e in store.events(job['id']))
+        # Offered again next time: nothing of the failed copy is kept.
+        assert [r['label'] for r in service.job_spec(store, store.get(job['id'])).past_runs] == ['earlier-1', 'earlier-2']

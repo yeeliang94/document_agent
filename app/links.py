@@ -11,10 +11,9 @@ import functools
 import re
 from pathlib import Path, PurePosixPath
 
-from openpyxl import load_workbook
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 
-from . import preview
+from . import books, preview
 
 CELL = re.compile(
     r"(?:'(?P<quoted>[^'\n]{1,100})'|(?P<plain>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,99}))!"
@@ -27,7 +26,7 @@ MAX_TEXT = 20_000  # characters looked at in one text
 @functools.lru_cache(maxsize=32)
 def _sheets(path: str, modified: int, size: int) -> dict[str, tuple[int, int]]:
     """Each sheet of a workbook with its used size (rows, columns). Kept while the file is unchanged."""
-    book = load_workbook(path, read_only=True)
+    book = books.read_only(path)
     try:
         return {ws.title: (ws.max_row or 0, ws.max_column or 0) for ws in book.worksheets}
     finally:

@@ -92,12 +92,15 @@ def test_a_stopped_run_continues_from_an_earlier_version_with_those_outputs(tmp_
         assert [(v['number'], v['step']) for v in listed] == [(2, 9), (1, 5)]
         wait_for_runner_idle(client)
         run.behaviour = carry_on
+        # A plan from the later work, which going back to version 1 sets aside: the agent writes a new one.
+        client.app.state.store.update(job['id'], plan={'steps': [{'step': 'Fill the template', 'status': 'done'}], 'why': '', 'run': 1})
         assert client.post(f'/api/jobs/{job["id"]}/versions/99/continue').status_code == 404
         assert client.post(f'/api/jobs/{job["id"]}/versions/1/continue').status_code == 200
         done = wait_for_job(client, job['id'], statuses=('completed',))
         assert seen['outputs'] == 'step 5'  # the run started from the first version, not the last save
         assert 'continue from version 1, saved at step 5 of run-01 (Step 5: saved out.xlsx)' in run.calls[-1].resume
         assert 'resume_from' not in done  # said once, by that run's card
+        assert run.calls[-1].options['plan'] is None and 'Your plan from the earlier run' not in run.calls[-1].resume
 
 
 def test_continuing_from_a_version_waits_until_the_run_has_stopped(tmp_path, monkeypatch):
@@ -251,12 +254,13 @@ def test_starting_over_empties_the_outputs_keeps_the_versions_and_tells_the_agen
         wait_for_runner_idle(client)
         client.app.state.store.update(job['id'], resume_from={'number': 1, 'step': 1, 'run': 'run-01', 'description': 'x'})
         run.behaviour = again
+        (tmp_path / 'jobs' / job['id'] / 'outputs' / 'out.xlsx').write_text('changed by hand', encoding='utf-8')
         assert client.post(f'/api/jobs/{job["id"]}/start-over').status_code == 200
         done = wait_for_job(client, job['id'], statuses=('completed',))
         assert seen['outputs'] == []  # nothing of the earlier work went into the new run
         card = run.calls[-1].resume
         assert card.startswith('You are starting this job over') and 'notes at v1' not in card and 'version 1' not in card
-        # The files set aside are kept as a version first, so starting over loses nothing.
+        # The files set aside (changed since version 1) are kept as a version first, so starting over loses nothing.
         kept = client.get(f'/api/jobs/{job["id"]}/versions').json()['versions']
         assert [(v['number'], v['description']) for v in kept] == [(2, 'Before starting over'), (1, 'Step 1')]
         assert 'start_over' not in done and 'resume_from' not in done
@@ -337,3 +341,59 @@ def test_outputs_that_match_the_newest_version_are_not_kept_twice(tmp_path):
     (outputs / 'b.csv').write_text('new', encoding='utf-8')
     assert not versions.matches_latest(outputs, folder)
 
+
+
+def test_a_save_of_the_same_files_leaves_the_outputs_alone_and_a_held_file_is_waited_for(tmp_path, monkeypatch):
+    from app.engine import runstore
+
+    store = RunStore(tmp_path / 'runs')
+    store.replace_outputs({'a.xlsx': b'one', 'notes.md': b'n'})
+    renames = []
+    real = runstore.Path.rename
+
+    def held(self, target, failures=[1, 1]):  # noqa: B006 - counts down across calls
+        renames.append(self.name)
+        if failures:
+            failures.pop()
+            raise PermissionError('held by a scanner')
+        return real(self, target)
+
+    monkeypatch.setattr(runstore.Path, 'rename', held)
+    monkeypatch.setattr(runstore, 'RENAME_WAITS', (0, 0, 0))
+    assert store.replace_outputs({'a.xlsx': b'one', 'notes.md': b'n'}) == ['a.xlsx', 'notes.md']
+    assert renames == []  # same files: nothing replaced, so nothing a held file can block
+    store.replace_outputs({'a.xlsx': b'two'})
+    assert (store.outputs / 'a.xlsx').read_bytes() == b'two' and not (store.outputs / 'notes.md').exists()
+    assert len(renames) == 4  # two refusals waited out, then outputs aside and staging in
+
+
+def test_a_run_cut_short_mid_save_waits_for_the_save_to_finish(tmp_path, monkeypatch):
+    import time
+
+    store = RunStore(tmp_path / 'runs')
+    finished = []
+
+    def slow(files):
+        time.sleep(0.3)  # a held file being waited out
+        finished.append(sorted(files))
+
+    monkeypatch.setattr(store, 'replace_outputs', slow)
+    box = SimpleNamespace(list_files=_async([{'path': '/mnt/data/outputs/a.xlsx', 'id': 'f1'}]), download_id=_async(b'x'))
+
+    async def cut_short():
+        saving = asyncio.ensure_future(engine.sync_outputs(box, store))
+        await asyncio.sleep(0.05)
+        saving.cancel()
+        try:
+            await saving
+        except asyncio.CancelledError:
+            return finished[:]  # what had happened by the time the run moved on
+
+    assert asyncio.run(cut_short()) == [['a.xlsx']]
+
+
+def _async(value):
+    async def give(*_):
+        return value
+
+    return give

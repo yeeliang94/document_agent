@@ -16,10 +16,9 @@ from functools import lru_cache
 from itertools import islice
 from pathlib import Path
 
-from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from .. import formula_calc
+from .. import books, formula_calc
 
 TOTAL_FUNCTIONS = {'SUM', 'SUBTOTAL', 'SUMIF', 'SUMIFS', 'AGGREGATE'}
 MAX_FORMULAS = 20_000  # formula cells looked at per workbook; a bigger one is checked as far as this
@@ -33,6 +32,7 @@ class Totals:
     errors: set = field(default_factory=set)  # (sheet, formula) of every cell showing an error
     short: set = field(default_factory=set)  # (sheet, formula) of every total that leaves a number out
     unsupported: int = 0  # formulas the calculator could not work out
+    unsupported_at: list = field(default_factory=list)  # where they are, as Sheet!B4
     formulas: int = 0
 
 
@@ -79,8 +79,8 @@ def _shown(value) -> str:
 class _Book:
     def __init__(self, path: Path):
         self.path = path
-        self.formulas = load_workbook(path, read_only=True, data_only=False)
-        self.values = load_workbook(path, read_only=True, data_only=True)
+        self.formulas = books.read_only(path, data_only=False)
+        self.values = books.read_only(path, data_only=True)
         self.calc = formula_calc.Calculator(self.formulas, self.values)
         self.texts: dict[tuple[str, int, int], str] = {}
 
@@ -92,7 +92,7 @@ class _Book:
         # Read from a copy of its own, with the sheets' stated size dropped, so only the rows the file holds are
         # read: one far-away cell carrying only formatting would otherwise mean millions of empty cells. The
         # calculator keeps the stated size, which whole-column ranges need.
-        scan = load_workbook(self.path, read_only=True, data_only=False)
+        scan = books.read_only(self.path, data_only=False)
         try:
             for ws in scan.worksheets:
                 ws.reset_dimensions()
@@ -154,6 +154,7 @@ def work_out(path: Path, known: frozenset = frozenset()) -> Totals:
                 parsed = formula_calc._parse(text[1:], sheet)  # noqa: SLF001 - the calculator's own parse
             except Exception:  # noqa: BLE001 - a formula the calculator trips on is counted, never a reason to fail
                 out.unsupported += 1
+                out.unsupported_at.append(place)
                 continue
             if isinstance(value, str) and value in formula_calc.ERRORS:
                 out.errors.add((sheet, text))
