@@ -114,7 +114,7 @@ function instructionsTab(book) {
     : '';
   return `<div class="box tall book"><textarea id="playbook-text" aria-label="Instructions the agent follows on every ${esc(book.data.name)} run" placeholder="What should the agent do on every ${esc(book.data.name)} run?" ${attr('disabled', waiting)}></textarea>${micButton('playbook-text', waiting, 'the instructions')}</div>${voiceNote('playbook-text')}
     ${saved}
-    ${waiting ? `<div class="me">${esc(tune.ask)}</div><div class="live"><i></i><b>Rewriting the instructions</b></div>` : ''}
+    ${waiting ? `<div class="me">${esc(tune.ask)}</div><div class="live"><span class="sm now"></span><b>Rewriting the instructions</b></div>` : ''}
     <form class="ask" id="tune-form"><input id="tune" aria-label="Ask the agent to change the instructions" placeholder="Ask the agent to change the instructions" autocomplete="off" ${attr('disabled', waiting || !state.config?.configured)}>
       ${micButton('tune', waiting || !state.config?.configured, 'the request')}<button class="send" aria-label="Send" ${attr('disabled', waiting || !state.config?.configured)}>${icon('send')}</button></form>${voiceNote('tune')}
     <div class="end">${btn('playbook-save', 'Save', 'primary', state.busy || waiting)}</div>`;

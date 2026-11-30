@@ -25,7 +25,7 @@ WEB = Path(__file__).resolve().parents[1] / 'web'
 
 
 def steps(*pairs):
-    return [{'step': text, 'status': status} for text, status in pairs]
+    return [{'step': text, 'status': status, 'result': ''} for text, status in pairs]
 
 
 def plan_job(tmp_path, plan=()):
@@ -51,6 +51,24 @@ def test_the_plan_is_written_ticked_and_kept_with_the_run(tmp_path):
     assert last['first'] is False and last['added'] == last['changed'] == last['removed'] == []
     # The same plan again changes nothing and records nothing.
     assert plans.keep(job, ticked).startswith('No change') and len(events(job, 'plan.updated')) == 2
+
+
+def test_each_step_keeps_what_it_came_to_and_the_agent_reads_it_back(tmp_path):
+    job = plan_job(tmp_path)
+    sent = [
+        {'step': 'Read the payroll input', 'status': 'done', 'result': '  48   staff '},
+        {'step': 'Check each input file', 'status': 'in_progress', 'result': '12 of 18 files'},
+        {'step': 'Fill the sheet', 'status': 'pending', 'result': 'not yet'},  # a step not started has no result
+    ]
+    plans.keep(job, sent)
+    assert [s['result'] for s in job.plan] == ['48 staff', '12 of 18 files', '']
+    assert '1. [done] Read the payroll input (48 staff)' in plans.as_text(job.plan)
+    # A long result is cut at a whole word, so it reads as shortened.
+    long = plans.clean([{'step': 'Match', 'status': 'done', 'result': 'Matched 46 of 48 staff; 2 not in the bank file'}])
+    assert long[0][0]['result'] == 'Matched 46 of 48 staff; 2 not in the …'
+    # A new result alone is an update the person sees, not "no change".
+    sent[1]['result'] = '14 of 18 files'
+    assert plans.keep(job, sent).startswith('Plan kept')
 
 
 def test_a_changed_plan_says_what_is_new_reworded_or_dropped_and_asks_why(tmp_path):
@@ -368,8 +386,10 @@ const { keepPlanOpen, state } = await import('./core.js');
 const { planHtml } = await import('./thread.js');
 state.config = { statuses: { active: ['queued', 'running', 'pausing'] } };
 state.events = [];
-const rows = (html) => [...html.matchAll(/<li class="(\\w+)">.*?<span>([^<]+)/g)].map((m) => `${m[1]} ${m[2]}`);
-const plan = { steps: [{ step: 'Read', status: 'done' }, { step: 'Fill', status: 'in_progress' }, { step: 'Check', status: 'pending' }] };
+// The steps on show: every step when the plan is open; folded, those not tucked away.
+const rows = (html) => [...html.matchAll(/<li class="(\\w+) (tuck)?">.*?<span class="what">([^<]+)/g)]
+  .filter((m) => html.includes('class="plan open') || !m[2]).map((m) => `${m[1]} ${m[3]}`);
+const plan = { steps: [{ step: 'Read', status: 'done', result: '48 staff' }, { step: 'Fill', status: 'in_progress', result: '12 of 48' }, { step: 'Check', status: 'pending', result: '' }] };
 state.job = { id: 'j', status: 'running', plan };
 const folded = planHtml();
 state.job = { id: 'j', status: 'completed', plan };
@@ -378,7 +398,8 @@ keepPlanOpen(true);
 state.job = { id: 'j', status: 'running', plan };
 console.log(JSON.stringify({
   folded: rows(folded), foldedCount: folded.includes('1 of 3 done'), finished: rows(finished),
-  finishedList: finished.includes('<ol>'), open: rows(planHtml()), kept: localStorage.getItem('di-plan-open'),
+  open: rows(planHtml()), kept: localStorage.getItem('di-plan-open'),
+  results: [...planHtml().matchAll(/class="result"[^>]*>([^<]+)/g)].map((m) => m[1]), numbered: planHtml().includes('<span class="mark">3</span>'),
 }));
 """
     out = subprocess.run(
@@ -386,5 +407,7 @@ console.log(JSON.stringify({
     )
     got = json.loads(out.stdout)
     assert got['folded'] == ['now Fill'] and got['foldedCount']
-    assert got['finished'] == [] and not got['finishedList']  # a run not going: the count alone
+    assert got['finished'] == []  # a run not going: the count alone
     assert got['open'] == ['done Read', 'now Fill', 'later Check'] and got['kept'] == '1'
+    # Each step done or under way shows what it came to; a step still to do shows its number.
+    assert got['results'] == ['48 staff', '12 of 48'] and got['numbered']

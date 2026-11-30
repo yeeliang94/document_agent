@@ -432,6 +432,18 @@ Today a run shows one line per action the agent took (20-40 in a normal run), ea
   - **Live check (2026-11-27), direct OpenAI (gpt-6-luna), sample packet, one run per thinking setting:** every run scored 10 of 10 and kept a five-step plan, ticked as it went (3-4 plan updates). Off: 97k tokens, 2m 40s. Short: 91k tokens, 2m 40s, 8 thinking headings (about 3,900 characters in all). Detailed: 125k tokens, 3m 20s, 14 headings (about 7,500 characters). The earlier sample run without the plan tool used 133k tokens and 3.5 minutes, so the plan adds no visible cost. Short costs about the same as Off within run-to-run noise; Detailed cost about 30% more in this run. Not checked: the enterprise gateway (it may not send summaries; the run then carries on without them).
   - **Step 62 fix (2026-11-27):** a stage's one-line summary listed plan steps from a later stage, because the agent marks a step as started just before it starts, while the stage still names the one before. A step now counts towards the stage of the first script or save after it was started; status lines do not count, and each new run starts afresh. Checked on the live Detailed run: Reading files lists the two reading steps, Filling in the three after. The stages, timings and opened actions read correctly at 1440 and 642.
 
+### Phase 19: A calmer, clearer run screen (prototype approved 2026-11-30)
+
+Ideas taken from beautifului.dev as patterns only (no code copied, nothing installed). Prototype: `prototype/agent-polish/index.html`. The confidence bars in the prototype were dropped at the owner's request. Desktop only: the app has no mobile users.
+
+- [x] 🟩 **Step 65: Parts slide open and shut** — the plan, stages, thinking notes, work blocks, the question's other options and the report's sources slide instead of jumping. The part just clicked is drawn once as opening or closing; later redraws leave it still.
+- [x] 🟩 **Step 66: A mark on each action** — a faint tick once done, a dot when it hit a problem, a spinning ring on the live line.
+- [x] 🟩 **Step 67: Plan steps say what they came to** — each step shows its number until done, a spinning ring while it goes on, and a short result ("48 staff", "12 of 18 files") from `update_plan`.
+- [x] 🟩 **Step 68: The suggested answer first** — with a suggestion and other choices, the suggestion has its own "Use this" button and the rest fold under "N other options"; number keys follow the order on screen.
+- [x] 🟩 **Step 69: What the result rests on** — the agent's report names up to six sources (file, where, the words as written, what they were used for), folded under "Based on N sources".
+  - **Verify:** tests for step results and report sources; a separate agent drives a live run and a run that asks a question in a browser, at 1440 and 1024 wide, and checks every state.
+  - **Result (2026-11-30):** built on `run-screen-polish`. Tests for step results (cut at a whole word) and report sources; 523 pass. A separate agent watched five live sample runs in Chrome at 1024 and 1440 (with and without a file open), including two that asked a question. It found a plan that broke in a narrow column, long results naming tools, and source rows that hid the file name; all fixed and re-checked. Not seen live: a question with no suggested choice, an action that hit a problem, a plan that changed mid-run, and a real playbook rewrite.
+
 ## Risks
 
 - **Compaction may not trigger** with our settings or through the gateway (one user has reported this). Step 6 finds out first.

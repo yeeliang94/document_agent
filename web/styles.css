@@ -18,6 +18,7 @@
   --grey-bg: #ececee;
   --grey-fg: #55555c;
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
 }
 * {
   box-sizing: border-box;
@@ -261,8 +262,7 @@ svg {
   font-size: 12px;
   white-space: nowrap;
 }
-.item i,
-.live i {
+.item i {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -589,50 +589,96 @@ body.loading #main {
   margin: 0;
   padding: 0 16px 12px;
   flex-direction: column;
-  gap: 4px;
+}
+/* Folded, only the step going on now shows; the others are tucked away and slide in when the plan opens. */
+.plan:not(.open) ol:not(:has(> li:not(.tuck))) {
+  padding-bottom: 0;
 }
 .plan li {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: start;
-  font-size: 13px;
+  grid-template-rows: 1fr;
 }
+.plan li > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.plan:not(.open) li.tuck {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+.plan.opening li.tuck {
+  animation: unfold 0.3s var(--ease);
+}
+.plan.closing li.tuck {
+  animation: unfold 0.3s var(--ease) reverse;
+}
+.plan li .step-row {
+  display: flex;
+  flex-wrap: wrap; /* in a narrow column a step's result moves under it rather than shrink to a few letters */
+  gap: 0 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  padding: 2px 0;
+}
+/* Each step's mark: its number while it waits, a spinning ring round it while it goes on, a tick once done. */
 .plan li .mark {
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  border: 1.5px solid #cfcfd4;
+  box-shadow: inset 0 0 0 1.5px var(--line);
   display: grid;
   place-items: center;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .plan li.done .mark {
-  background: var(--ok-fg);
-  border-color: var(--ok-fg);
-  color: #fff;
+  background: var(--ok-bg);
+  box-shadow: none;
+  color: var(--ok-fg);
 }
 .plan li .mark svg {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   fill: none;
   stroke: currentColor;
   stroke-width: 3;
 }
-.plan li.done > span:nth-child(2),
-.plan li.later > span:nth-child(2) {
+.plan li .what {
+  flex: 1 1 16em;
+  min-width: 0;
+  padding-top: 1px;
+}
+.plan li.done .what,
+.plan li.later .what {
   color: var(--muted);
 }
 .plan li.now .mark {
-  border-color: var(--accent);
+  color: var(--text);
 }
 .plan li.now .mark::after {
   content: '';
-  width: 6px;
-  height: 6px;
+  position: absolute;
+  inset: 0;
   border-radius: 50%;
-  background: var(--accent);
-  animation: pulse 1.4s ease-in-out infinite;
+  border: 1.5px solid transparent;
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+.plan li .result {
+  flex: 0 1 auto;
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--muted);
+  white-space: nowrap;
 }
 .plan li s {
   display: block;
@@ -722,20 +768,17 @@ body.loading #main {
   color: var(--warn-fg);
 }
 .grp-body {
-  display: none;
+  display: flex;
   margin: 4px 0 4px 6px;
   padding-left: 16px;
   border-left: 1px solid var(--line);
   flex-direction: column;
   gap: 4px;
 }
-.grp.open .grp-body {
-  display: flex;
-}
 /* One action: what it did wraps and reads in full, its time beside the first line, the files it named under it. */
 .step {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
   column-gap: 8px;
   align-items: baseline;
   color: var(--muted);
@@ -743,11 +786,11 @@ body.loading #main {
   min-width: 0;
 }
 .step .words {
-  grid-column: 1;
+  grid-column: 2;
   overflow-wrap: anywhere;
 }
 .step-files {
-  grid-column: 1;
+  grid-column: 2;
   display: flex;
   flex-wrap: wrap;
   gap: 0 12px;
@@ -802,7 +845,7 @@ button.file:hover {
   white-space: nowrap;
 }
 .step time {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
   padding-left: 8px;
   color: var(--faint);
@@ -858,15 +901,12 @@ button.file:hover {
   font-size: 13px;
 }
 .stage-body {
-  display: none;
+  display: flex;
   margin: 4px 0 4px 6px;
   padding-left: 16px;
   border-left: 1px solid var(--line);
   flex-direction: column;
   gap: 8px;
-}
-.stage.open > .stage-body {
-  display: flex;
 }
 .thought {
   margin-top: 8px;
@@ -896,7 +936,6 @@ button.file:hover {
   color: var(--text);
 }
 .th-text {
-  display: none;
   color: var(--muted);
   font-size: 13px;
   padding: 4px 0 4px 18px;
@@ -907,9 +946,6 @@ button.file:hover {
 }
 .th-text .th-sub {
   color: var(--text);
-}
-.thought.open .th-text {
-  display: block;
 }
 .acts {
   display: flex;
@@ -1005,6 +1041,96 @@ button.file:hover {
 }
 .detail .code:hover {
   color: var(--text);
+}
+/* The mark before each action: a faint tick once done, a dot when it hit a problem, a spinning ring on the live line. */
+.sm {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+}
+.step .sm {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  margin-top: 4px;
+}
+.sm svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+}
+.sm.problem::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c98a1b;
+}
+.sm.now::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* A part that folds (thread.js fold): closed, its body takes no room; opened, it grows to its own height. The part
+   just clicked slides open or shut once. */
+.slide {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+.slide > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.open > .slide {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+.opening > .slide {
+  animation: unfold 0.3s var(--ease);
+}
+.closing > .slide {
+  animation: unfold 0.3s var(--ease) reverse;
+}
+.opening > button > svg {
+  animation: turn 0.3s var(--ease);
+}
+.closing > button > svg {
+  animation: turn 0.3s var(--ease) reverse;
+}
+@keyframes unfold {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    visibility: visible;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    visibility: visible;
+  }
+}
+@keyframes turn {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(90deg);
+  }
 }
 @keyframes sweep {
   from {
@@ -1223,6 +1349,7 @@ button.file:hover {
   opacity: 0.6;
 }
 .opt kbd,
+.best kbd,
 .own kbd {
   font-size: 12px;
   font-weight: 500;
@@ -1276,6 +1403,107 @@ button.file:hover {
 }
 .q-foot .skip:hover:not(:disabled) {
   color: var(--text);
+}
+
+/* The suggested answer first, with its own button; the other choices folded under it */
+.best {
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.best-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.best-top > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.best .opt-detail,
+.best .btn {
+  margin: 0 0 0 32px;
+  align-self: flex-start;
+}
+.more-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.more-head:hover {
+  color: var(--text);
+}
+.more-head svg {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.2s;
+}
+.open > .more-head svg {
+  transform: rotate(90deg);
+}
+.q-more .slide > div > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* What the result rests on, under the report (thread.js sourcesHtml) */
+.srcs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+}
+.src {
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.src-where {
+  display: flex;
+  flex-wrap: wrap; /* where and what it was used for move under a long file name rather than squeeze it */
+  align-items: center;
+  gap: 0 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+.src-where .file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.src-where .at {
+  color: var(--faint);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.src-where .used {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.src q {
+  font-family: var(--mono);
+  font-size: 12px;
+  quotes: none;
+  overflow-wrap: anywhere;
 }
 
 /* Composer */

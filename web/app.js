@@ -125,6 +125,26 @@ function attach(files) {
   $('#msg')?.focus();
 }
 
+// Draw with the part just opened or closed sliding open or shut (thread.js `moving`), then let it rest: the next
+// draw with nothing new leaves it alone, so the slide is not replayed.
+function slide(key, open) {
+  state.motion = { key, open };
+  render();
+  state.motion = null;
+  if (state.view === 'run' && state.job) {
+    $('#thread').__html = threadHtml();
+    $('#plan').__html = planHtml();
+  }
+}
+
+// Bring a part just opened at the foot of the conversation into view, once it has slid open.
+function inView(selector) {
+  const el = $(selector);
+  const show = () => el?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return show();
+  el.querySelector('.slide')?.addEventListener('animationend', show, { once: true });
+}
+
 function render() {
   const focused = document.activeElement?.id;
   const selection = focused ? document.activeElement.selectionStart : null;
@@ -736,14 +756,23 @@ document.addEventListener('click', async (e) => {
     else if ((el = target('[data-group]'))) {
       const id = Number(el.dataset.group);
       state.toggled.set(id, el.getAttribute('aria-expanded') !== 'true');
-      render();
+      slide(id, state.toggled.get(id));
     } else if ((el = target('[data-act]'))) openAct(el);
     else if ((el = target('[data-act-code]'))) {
       state.actCode = true;
       render();
     } else if ((el = target('[data-plan]'))) {
       keepPlanOpen(el.getAttribute('aria-expanded') !== 'true');
-      render();
+      slide('plan', state.planOpen);
+    } else if ((el = target('[data-q-more]'))) {
+      const open = el.getAttribute('aria-expanded') !== 'true';
+      state.qMore = open ? el.dataset.qMore : null;
+      slide('q-more', open);
+    } else if ((el = target('[data-sources]'))) {
+      const open = el.getAttribute('aria-expanded') !== 'true';
+      state.sourcesOpen = open ? state.job.id : null;
+      slide('sources', open);
+      if (open) inView('.sources');
     } else if ((el = target('[data-segment]'))) {
       const { segment: name, value } = el.dataset;
       if (name === 'deliverable') {
@@ -849,11 +878,11 @@ document.addEventListener('keydown', (e) => {
     $('#comment-form').requestSubmit();
   }
   // While the agent's question is open, a number picks that choice; the next number goes to the answer box.
-  const picks = [...document.querySelectorAll('.question .opt')];
+  const picks = [...document.querySelectorAll('.question [data-choice]')];
   const typing = e.target.matches('input, textarea, select') || $('#details').open || state.commentDraft || e.metaKey || e.ctrlKey || e.altKey;
   if (picks.length && /^[1-9]$/.test(e.key) && !typing) {
     const n = Number(e.key);
-    if (n <= picks.length) picks[n - 1].click();
+    if (n <= picks.length) picks[n - 1].click(); // a choice folded away is picked as it is: the answer replaces the card
     else if (n === picks.length + 1) {
       e.preventDefault();
       $('#msg')?.focus();

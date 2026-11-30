@@ -59,3 +59,19 @@ def test_the_agent_is_asked_for_each_part():
     fields = JobSummary.model_json_schema()['properties']
     assert {'headline', 'done', 'decisions', 'to_check', 'open_questions'} <= set(fields)
     assert 'headline' in JobSummary.model_json_schema()['required']
+
+
+def test_the_report_keeps_the_sources_the_result_rests_on():
+    """Each source needs its file and its words as written; others are left out, and at most six are kept."""
+    good = {'file': 'HR/joiners.pdf', 'where': ' page  1 ', 'quote': 'Start: 17 Nov 2026', 'used_for': 'Start date'}
+    answer = {
+        'status': 'complete',
+        'headline': 'Filled 48 rows.',
+        'sources': [good, {'file': 'x.csv', 'quote': ''}, {'file': '', 'quote': 'no file'}, 'not a source']
+        + [{**good, 'file': f'f{i}.xlsx'} for i in range(8)],
+    }
+    sources = from_answer(answer)['sources']
+    assert sources[0] == {**good, 'where': 'page 1'}
+    assert len(sources) == 6 and all(s['file'] and s['quote'] for s in sources)
+    # A report without sources has no sources entry, as before.
+    assert 'sources' not in from_answer({'status': 'complete', 'headline': 'Done.'})

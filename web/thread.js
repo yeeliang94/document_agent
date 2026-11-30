@@ -212,6 +212,17 @@ export function threadItems() {
 const fresh = (seq) => (seq > state.seen ? 'fresh' : '');
 // Open as the person last left it by hand, else as it opens by default (a block the agent is working in is open).
 const isOpen = (id, byDefault) => (state.toggled.has(id) ? state.toggled.get(id) : byDefault);
+// The part the person just opened or closed slides open or shut, once: drawn with "opening" or "closing" for the one
+// draw after the click (app.js clears state.motion), so later draws leave it still.
+export const moving = (key) => (state.motion?.key === key ? (state.motion.open ? 'opening' : 'closing') : '');
+// The body of a part that folds: its one inner box grows from nothing to its own height (styles.css .slide).
+const fold = (cls, html) => `<div class="slide"><div><div class="${cls}">${html}</div></div></div>`;
+// A mark before each action: a tick when it is done, a dot when it hit a problem. A step that says whether it is a
+// problem is taken at its word (a limit coming close is a warning, not a problem); older runs' steps only flag.
+const actMark = (s) => {
+  const hit = 'problem' in s ? s.problem : s.flag;
+  return `<span class="sm ${hit ? 'problem' : ''}">${hit ? '' : icon('tick')}</span>`;
+};
 
 function fileButton(path) {
   const stored = storedPath(path);
@@ -235,7 +246,7 @@ function stepHtml(s) {
   const code = s.code ? Object.entries({ run: s.code.run, name: s.code.name, index: s.code.index, of: s.code.of }).map(([k, v]) => `data-script-${k}="${esc(v)}"`).join(' ') : '';
   const under = files || more ? `<span class="step-files">${files}${more ? `<span class="more">${esc(more)}</span>` : ''}</span>` : '';
   const line = `<button class="step act ${s.flag ? 'flag' : ''} ${s.plain ? 'plain' : ''} ${on ? 'on' : ''} ${fresh(s.seq)}" data-act="${s.seq}" aria-expanded="${on}" ${code}>
-    <span class="words">${esc(s.verb)}</span>${took}${under}</button>`;
+    ${actMark(s)}<span class="words">${esc(s.verb)}</span>${took}${under}</button>`;
   return on ? line + detailHtml(s) : line;
 }
 
@@ -299,10 +310,10 @@ function groupHtml(g, live = '') {
   const flags = g.steps.filter((s) => s.problem).length;
   const title = names.size ? `Worked through ${plural(names.size, 'file')}` : plural(Math.max(steps.length, 1), 'step');
   const open = isOpen(g.id, Boolean(live));
-  return `<div class="grp ${open ? 'open' : ''} ${fresh(g.id)}">
+  return `<div class="grp ${open ? 'open' : ''} ${moving(g.id)} ${fresh(g.id)}">
     <button class="grp-head" data-group="${g.id}" aria-expanded="${open}">${icon('chev')}<span>${title}</span>
       ${flags ? `<span class="flagged">${plural(flags, 'problem')}</span>` : ''}<time>${duration(g.to - g.from)}</time></button>
-    <div class="grp-body">${steps.map(stepHtml).join('')}${open ? live : ''}</div></div>${open ? '' : live}`;
+    ${fold('grp-body', steps.map(stepHtml).join('') + (open ? live : ''))}</div>${open ? '' : live}`;
 }
 
 // --- Work folded by stage ------------------------------------------------------
@@ -320,8 +331,8 @@ function thoughtHtml(t) {
     const shown = (state.settings?.values?.thinking_summaries ?? t.detail) === 'short' ? text.slice(0, 1) : text;
     return [...(i > 0 ? [`<p class="th-sub">${esc(clean(p.title))}</p>`] : []), ...shown.map((x) => `<p>${esc(x)}</p>`)];
   });
-  return `<div class="thought ${open ? 'open' : ''} ${fresh(t.seq)}"><button class="th-head" data-group="${id}" aria-expanded="${open}">${icon('chev')}<span>${esc(clean(t.parts[0].title))}</span></button>
-    <div class="th-text">${paras.join('')}</div></div>`;
+  return `<div class="thought ${open ? 'open' : ''} ${moving(id)} ${fresh(t.seq)}"><button class="th-head" data-group="${id}" aria-expanded="${open}">${icon('chev')}<span>${esc(clean(t.parts[0].title))}</span></button>
+    ${fold('th-text', paras.join(''))}</div>`;
 }
 
 function changeHtml(e) {
@@ -369,9 +380,9 @@ function sectionHtml(g, sec, live, last) {
   const flags = sec.entries.filter((en) => en.kind === 'step' && en.step.problem).length;
   const since = here ? new Date(sec.from).toISOString() : '';
   const took = since ? `<time data-since="${esc(since)}"></time>` : `<time>${duration(sec.to - sec.from)}</time>`;
-  return `<div class="stage ${open ? 'open' : ''} ${fresh(sec.id)}"><button class="stage-head" data-group="${sec.id}" aria-expanded="${open}">${icon('chev')}
+  return `<div class="stage ${open ? 'open' : ''} ${moving(sec.id)} ${fresh(sec.id)}"><button class="stage-head" data-group="${sec.id}" aria-expanded="${open}">${icon('chev')}
     <span class="name">${STAGE_NAMES[sec.stage] || sentence(sec.stage)}</span><span class="sum">${esc(stageSummary(sec))}${flags ? ` <span class="flagged">${plural(flags, 'problem')}</span>` : ''}</span>${took}</button>
-    <div class="stage-body">${body}</div></div>`;
+    ${fold('stage-body', body)}</div>`;
 }
 
 function stagedHtml(g, live) {
@@ -398,16 +409,19 @@ export function planHtml() {
   const done = steps.filter((s) => s.status === 'done').length;
   const now = steps.find((s) => s.status === 'in_progress') || (going ? steps.find((s) => s.status === 'pending') : null);
   const count = done === steps.length ? `All ${steps.length} done` : `${done} of ${steps.length} done`;
-  // Folded, the plan shows only the step the agent is on now; a finished run folds to the count alone.
-  const rows = (open ? steps : steps.filter((s) => s === now && going))
-    .map((s) => {
+  // Folded, the plan shows only the step the agent is on now; a finished run folds to the count alone. The other
+  // steps are drawn either way and tucked away, so opening the plan slides them in.
+  const rows = steps
+    .map((s, i) => {
       const cls = s.status === 'done' ? 'done' : s === now && going ? 'now' : 'later';
-      const tag = added.has(s.step) ? pill('new', 'New') : was.has(s.step) ? pill('new', 'Changed') : '<span></span>';
-      return `<li class="${cls}"><span class="mark">${s.status === 'done' ? icon('tick') : ''}</span><span>${esc(s.step)}${was.has(s.step) ? `<s>${esc(was.get(s.step))}</s>` : ''}</span>${tag}</li>`;
+      const tag = added.has(s.step) ? pill('new', 'New') : was.has(s.step) ? pill('new', 'Changed') : '';
+      const mark = s.status === 'done' ? icon('tick') : i + 1;
+      const result = s.result ? `<span class="result" title="${esc(s.result)}">${esc(s.result)}</span>` : '';
+      return `<li class="${cls} ${cls === 'now' ? '' : 'tuck'}"><div><div class="step-row"><span class="mark">${mark}</span><span class="what">${esc(s.step)}${was.has(s.step) ? `<s>${esc(was.get(s.step))}</s>` : ''}</span>${result}${tag}</div></div></li>`;
     })
     .join('');
-  return `<section class="plan ${open ? 'open' : ''}" aria-label="The agent's plan"><button class="plan-head" data-plan aria-expanded="${open}">
-    <h2>Plan</h2><span class="count">${count}</span>${icon('chev')}</button>${rows ? `<ol>${rows}</ol>` : ''}</section>`;
+  return `<section class="plan ${open ? 'open' : ''} ${moving('plan')}" aria-label="The agent's plan"><button class="plan-head" data-plan aria-expanded="${open}">
+    <h2>Plan</h2><span class="count">${count}</span>${icon('chev')}</button><ol>${rows}</ol></section>`;
 }
 
 // What the agent is doing this second, from the latest event.
@@ -430,7 +444,7 @@ function liveLine(script) {
     file = (script.files || []).slice(0, 1).map(fileButton).join('');
   } else if (['engine.scout.started', 'engine.review.started'].includes(last?.name)) text = sentence(last.message);
   else if (last?.name === 'engine.thinking' && last.message && thinkingShown()) text = String(last.message).replace(/\*\*/g, '');
-  return `<div class="live"><i></i><b>${esc(text)}</b>${file}<time data-since="${esc(since)}"></time></div>`;
+  return `<div class="live"><span class="sm now"></span><b>${esc(text)}</b>${file}<time data-since="${esc(since)}"></time></div>`;
 }
 
 // What the person sends when they leave the choice to the agent; its instructions say what deciding involves.
@@ -445,13 +459,22 @@ function questionCard(q) {
   const fact = (e) =>
     `<li><b>${esc(e.value)}</b>${e.file ? fileButton(e.file) : ''}${e.where ? `<span class="where">${esc(e.where)}</span>` : ''}</li>`;
   const facts = evidence.length ? `<ul class="q-facts">${evidence.map(fact).join('')}</ul>` : '';
-  const picks = choices
-    .map(
-      (c, i) => `<button class="opt" data-answer="${esc(c.label)}" ${attr('disabled', locked)}><kbd>${i + 1}</kbd>
+  const pick = (c, i) => `<button class="opt" data-choice data-answer="${esc(c.label)}" ${attr('disabled', locked)}><kbd>${i + 1}</kbd>
         <span class="opt-body"><span>${esc(c.label)}</span>${c.detail ? `<span class="opt-detail">${esc(c.detail)}</span>` : ''}</span>
-        ${c.suggested ? pill('live', 'Suggested') : ''}</button>`,
-    )
-    .join('');
+        ${c.suggested ? pill('live', 'Suggested') : ''}</button>`;
+  // With a suggestion and other choices, the suggestion comes first with its own button and the rest fold under it.
+  // Number keys follow the order on screen (app.js); a key for a folded choice opens the fold first.
+  const best = choices.length > 1 ? choices.find((c) => c.suggested) : null;
+  let picks = choices.map(pick).join('');
+  if (best) {
+    const rest = choices.filter((c) => c !== best);
+    const open = state.qMore === q.text;
+    picks = `<div class="best"><div class="best-top"><kbd>1</kbd><span>${esc(best.label)}</span>${pill('live', 'Suggested')}</div>
+        ${best.detail ? `<p class="opt-detail">${esc(best.detail)}</p>` : ''}
+        <button class="btn primary small" data-choice data-answer="${esc(best.label)}" ${attr('disabled', locked)}>Use this</button></div>
+      <div class="q-more ${open ? 'open' : ''} ${moving('q-more')}"><button class="more-head" data-q-more="${esc(q.text)}" aria-expanded="${open}">${plural(rest.length, 'other option')}${icon('chev')}</button>
+        ${fold('', rest.map((c, i) => pick(c, i + 1)).join(''))}</div>`;
+  }
   const hint = choices.length ? 'Something else' : 'Type your answer';
   const own = `<form id="composer" class="own"><kbd>${choices.length ? choices.length + 1 : '›'}</kbd>
     <textarea id="msg" rows="1" aria-label="${hint}" placeholder="${hint}" ${attr('disabled', locked)}></textarea>
@@ -565,7 +588,19 @@ function reportCard(job) {
     : `<div class="choices">${partial ? btn('resume', 'Continue', 'primary', state.busy) : ''}
       ${partial && (state.versions || []).length > 1 ? btn('show-versions', 'Earlier versions', 'text') : ''}
       ${notes ? `<button class="btn text" data-open="${esc(notes.path)}">Notes</button>` : ''}</div>`;
-  return `<div class="report">${top}${parts}</div>${files ? `<div class="card deliver">${files}</div>` : ''}${choices}`;
+  return `<div class="report">${top}${parts}</div>${files ? `<div class="card deliver">${files}</div>` : ''}${sourcesHtml(report?.sources)}${choices}`;
+}
+
+// The facts the result rests on, folded: each with its file, where in it, what it was used for and its words as
+// written there.
+function sourcesHtml(sources) {
+  if (!sources?.length) return '';
+  const open = state.sourcesOpen === state.job.id;
+  const row = (s) => `<div class="src"><div class="src-where">${baseName(s.file).includes('.') ? `<span class="tag">${esc(s.file.split('.').pop())}</span>` : ''}${fileButton(s.file)}
+      ${s.where ? `<span class="at">${esc(s.where)}</span>` : ''}${s.used_for ? `<span class="used">${esc(s.used_for)}</span>` : ''}</div>
+      <q>${esc(s.quote)}</q></div>`;
+  return `<div class="sources ${open ? 'open' : ''} ${moving('sources')}"><button class="more-head" data-sources aria-expanded="${open}">Based on ${plural(sources.length, 'source')}${icon('chev')}</button>
+    ${fold('', `<div class="srcs">${sources.map(row).join('')}</div>`)}</div>`;
 }
 
 function endCard(job) {

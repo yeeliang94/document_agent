@@ -22,7 +22,6 @@ import hashlib
 import io
 import json
 import re
-import textwrap
 import time
 import zipfile
 from dataclasses import dataclass, field, replace
@@ -63,6 +62,7 @@ from .pastruns import open_run
 from .runstore import RunStore
 from .sandbox import Sandbox
 from .skills import RUN_LOG, load_skills, record_runs, skill_text
+from .text import brief
 
 OUTPUT_DIR = '/mnt/data/outputs'
 KEEPALIVE_SECONDS = 240
@@ -105,6 +105,13 @@ class ScoutReport(BaseModel):
     cross_file_notes: str = ''
 
 
+class Source(BaseModel):
+    file: str = Field(description='The packet file, as its path in the packet')
+    where: str = Field(description='Where in it, e.g. "sheet Staff, row 48" or "page 2"; may be empty')
+    quote: str = Field(description='The words or figures exactly as they are written there, short')
+    used_for: str = Field(description='What you used it for, in a few words, e.g. "Start date"')
+
+
 class JobSummary(BaseModel):
     status: Literal['complete', 'partial']
     headline: str = Field(description='One sentence: the result, as you would tell the person who asked')
@@ -116,6 +123,10 @@ class JobSummary(BaseModel):
         default=[], description='What the person should look at before sending the work on, most important first'
     )
     open_questions: list[str] = []
+    sources: list[Source] = Field(
+        default=[],
+        description='The few facts the result rests on most, up to six, so the person can check them at a glance',
+    )
     for_next_time: list[str] = Field(
         default=[],
         description='Only when the goal card says the client has no notes yet: a few short lines a later run for '
@@ -186,7 +197,7 @@ class Job:
     calls: int = 0  # model calls in the current stream; with turns_used, the step the run is on
     stage: str = 'reading'  # reading, filling, checking: how far the work has got, for the screen
     condensed_unsaid: bool = False  # the lead's history was condensed and it has not been told yet
-    plan: list = field(default_factory=list)  # the agent's checklist, [{'step', 'status'}]; see plan.py
+    plan: list = field(default_factory=list)  # the agent's checklist, [{'step', 'status', 'result'}]; see plan.py
 
 
 COORDINATOR = """You are a document-processing agent with a Python sandbox (the code interpreter). You own one job from start to finish: decide what matters, do the work, check it, and hand back a result a finance team can trust. The goal card at the end says what this job needs.
@@ -203,7 +214,7 @@ Besides the deliverables, save under {out}/:
 
 How to work:
 - Start from the goal: work out what the deliverables need, then which files can supply it.
-- Once you have had a first look at the files, write your plan with update_plan: three to eight steps in plain words, each a piece of work the person would recognise ("Match each employee to the bank file"), not a single script. As you go, tick each step done and mark the one you are on. Each update takes a step, so update it when a step of the plan finishes or the plan changes, ticking several at once when you can, not after every script. When the plan changes, send the new plan and say why in a sentence. The person sees the plan at the top of the run, and it is kept with the run: after the conversation is condensed, or when a run continues later, you are given it back.
+- Once you have had a first look at the files, write your plan with update_plan: three to eight steps in plain words, each a piece of work the person would recognise ("Match each employee to the bank file"), not a single script. As you go, tick each step done and mark the one you are on, and give each step done or under way its result in a count or a few words ("48 staff", "12 of 18 files"), so the person sees what each step came to. Each update takes a step, so update it when a step of the plan finishes or the plan changes, ticking several at once when you can, not after every script. When the plan changes, send the new plan and say why in a sentence. The person sees the plan at the top of the run, and it is kept with the run: after the conversation is condensed, or when a run continues later, you are given it back.
 - Keep notes.md from the start, not only at the end: write each finding there in a line when you reach it, before your first save (which file wins where two compete, where each output column comes from, what you excluded and why, each open doubt). Keep it short: a person should read it in a minute, and the time goes into the work, not the notes. In a long run the older part of this conversation is condensed and keeps only the gist, and a run that stops early continues in a fresh sandbox; your notes keep every word for both. When you are told the conversation was condensed, re-read notes.md before you carry on.
 - Read the real files before you decide anything. Extract the packet zip (every part, if it comes in parts) into /mnt/data/packet and explore with code: walk the tree, open workbooks with openpyxl (hidden sheets too) and pandas, read documents (python-docx, pypdf), open nested zips, and print compact summaries. Never print whole large sheets. You see any image your code shows, so you read a scan or a photo by eye: show the page as an image (draw a PDF page as a picture, enlarge the part you need) and take names, dates and figures from what you see. In a long stack of scans, show many pages small at once to find the ones that matter, then enlarge those; OCR can help find them too, but it misreads digits and drops faint or handwritten marks, so figures always come from your own look at the page. Work with what the sandbox already has: check once for a library you want, and if it is missing take another route rather than search for or install it. Cover a lot of ground per call; one script can profile many files. Open each script with a one-line comment that says in plain words what it is for; the user sees that line as your progress.
 - Read each template the same way before you fill it: where its instructions, tables, totals and lookup lists sit, and what is example or leftover content. Templates vary and can be messy; decide from what you see.
@@ -217,7 +228,7 @@ How to work:
 - Check the outcome, not just that a script ran. Before finishing, re-open what you saved and check it against the sources: rows per group, totals, duplicates, and anything that should have been excluded. Then look at each finished sheet as the person receiving it would, with look_at_output, which draws it as Excel shows it: every record inside the table it belongs to, totals covering them, nothing stranded below the template's notes, instructions and labels intact, headers, column widths (#### means a number does not fit), number and date formats.
 - Call save_outputs to copy your outputs to the user's run folder. It checks them on the user's machine and lists any problems. Fix them and call it again. You are done when save_outputs passes. It also lists template_changes: template content that moved or is no longer there as it was. Moves caused by rows you inserted are expected. Explain every other change in notes.md, or undo it if it was not deliberate. It also lists empty_rows: rows left empty among your records, with what each one holds. Fill each one, or say in notes.md why the template means it to stay empty; rows you have explained stay on the list. It also lists duplicate_rows: rows the same as another. Remove one, or if both are real records, keep both and say why in notes.md; rows you have explained stay on the list. It also lists totals: each total formula with the value it comes to, worked out on the user's machine; check them against your own sums. A formula that shows an error, or a total whose range leaves out a row of numbers next to it, is a problem to fix. It also lists looks: what will look wrong in Excel in the cells you wrote (#### where a number does not fit, numbers or dates stored as text, numbers with no number format, hidden rows of data). Fix each, or say in notes.md why it stays. It may list used_not_cited: files your document_map.json marks "used" that no row in provenance.json cites. Cite each on the rows it feeds; if it fed something other than rows (a memo, a heading), say what in its reason; if nothing was taken from it, mark it not_relevant. When more than ten, used_not_cited_more says how many more.
 
-Finish with status "complete" only if save_outputs passed on your final files. Your final answer is the report the user reads first, written for a finance user who will act on it, short and plain, naming files plainly and cells as Sheet!B4, or 'Sheet name'!B4 when the name has spaces (the screen turns both into links to that spot), without sandbox paths or links: a headline (the result, and the answer to anything they asked you), what you did, the decisions you made where the files left room (each with its reason; your assumptions are decisions), and what they should check before sending the work on. The report always covers the whole job, also when you finish again after a later check or review. List anything unresolved in open_questions.
+Finish with status "complete" only if save_outputs passed on your final files. Your final answer is the report the user reads first, written for a finance user who will act on it, short and plain, naming files plainly and cells as Sheet!B4, or 'Sheet name'!B4 when the name has spaces (the screen turns both into links to that spot), without sandbox paths or links: a headline (the result, and the answer to anything they asked you), what you did, the decisions you made where the files left room (each with its reason; your assumptions are decisions), and what they should check before sending the work on. In sources, give the few facts the result rests on most (up to six): each packet file, where in it, its words or figures exactly as written there, and what you used them for. The report always covers the whole job, also when you finish again after a later check or review. List anything unresolved in open_questions.
 
 {card}"""
 
@@ -575,6 +586,11 @@ async def remember(
 class PlanStep(BaseModel):
     step: str = Field(description='The step in a few plain words, e.g. "Match each employee to the bank file".')
     status: Literal['pending', 'in_progress', 'done']
+    result: str = Field(
+        description='For a step done or under way: what it came to so far, as a count or two to four words in the '
+        'person\'s terms, e.g. "48 staff", "12 of 18 files", "2 dates disagree"; no tool or file-system names. Empty '
+        'for a step not started.'
+    )
 
 
 @function_tool(failure_error_function=_tool_error)
@@ -585,7 +601,7 @@ async def update_plan(ctx: RunContextWrapper[Job], steps: list[PlanStep], why: s
 
     Args:
         steps: The whole plan in order, three to eight steps, each a short line the person reads at a glance: "done", "in_progress"
-            (the one step you are on) or "pending".
+            (the one step you are on) or "pending", with its result so far.
         why: When you add, drop or reword a step: why, in one plain sentence the person reads. Empty when you only
             tick steps off.
     """
@@ -1543,16 +1559,6 @@ async def run_job(
         store.event('run.finished', status=status, error=error, passed=bool(final_check and final_check['passed']))
     echo(f'Finished: {status}' + (f' ({error})' if error else '') + f'. Outputs in {store.outputs}')
     return store
-
-
-def brief(text: str, width: int) -> str:
-    """Text on one line, cut at a whole word with an ellipsis when longer than width, so a shortened line reads as
-    shortened. A single word longer than width is cut inside it."""
-    text = ' '.join(text.split())
-    if len(text) <= width:
-        return text
-    cut = textwrap.shorten(text, width, placeholder=' …')
-    return cut if cut != '…' else text[: width - 1] + '…'
 
 
 def code_summary(code: str) -> str:

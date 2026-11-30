@@ -10,7 +10,10 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 
+from .text import brief
+
 STATUSES = ('pending', 'in_progress', 'done')
+RESULT_CHARS = 40  # a step's result is a count or a few words, shown beside it (the tool's description says so)
 SIMILAR = 0.5  # how alike a step's old and new wording must be to count as the same step reworded
 
 
@@ -22,7 +25,8 @@ def clean(steps: list[dict]) -> tuple[list[dict], str]:
         status = step.get('status') if step.get('status') in STATUSES else 'pending'
         if not text:
             return [], f'Step {number} has no words. Give every step a few plain words.'
-        kept.append({'step': text, 'status': status})
+        result = brief(str(step.get('result') or ''), RESULT_CHARS) if status != 'pending' else ''
+        kept.append({'step': text, 'status': status, 'result': result})
     if not kept:
         return [], 'The plan has no steps. Send the whole plan, three to eight steps.'
     seen = set()
@@ -73,7 +77,11 @@ def counted(steps: list[dict]) -> str:
 def as_text(steps: list[dict]) -> str:
     """The plan as the agent reads it back: one line per step, with its status."""
     marks = {'done': '[done]', 'in_progress': '[doing now]', 'pending': '[to do]'}
-    return '\n'.join(f'{n}. {marks[s["status"]]} {s["step"]}' for n, s in enumerate(steps, 1))
+    lines = []
+    for n, s in enumerate(steps, 1):
+        result = f' ({s["result"]})' if s.get('result') else ''
+        lines.append(f'{n}. {marks[s["status"]]} {s["step"]}{result}')
+    return '\n'.join(lines)
 
 
 def keep(job, steps: list[dict], why: str = '') -> str:
