@@ -19,9 +19,6 @@ def _lines(value) -> list[str]:
     return [' '.join(str(v).split()) for v in value or () if str(v).strip()]
 
 
-MAX_SOURCES = 6
-
-
 def _sources(value) -> list[dict]:
     """The facts the result rests on: each with its file and the words as written there; others are left out."""
     kept = []
@@ -31,7 +28,7 @@ def _sources(value) -> list[dict]:
         source = {key: ' '.join(str(item.get(key) or '').split()) for key in ('file', 'where', 'quote', 'used_for')}
         if source['file'] and source['quote']:
             kept.append(source)
-    return kept[:MAX_SOURCES]
+    return kept
 
 
 def from_answer(answer: dict | None) -> dict | None:

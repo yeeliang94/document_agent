@@ -63,9 +63,9 @@ def test_each_step_keeps_what_it_came_to_and_the_agent_reads_it_back(tmp_path):
     plans.keep(job, sent)
     assert [s['result'] for s in job.plan] == ['48 staff', '12 of 18 files', '']
     assert '1. [done] Read the payroll input (48 staff)' in plans.as_text(job.plan)
-    # A long result is cut at a whole word, so it reads as shortened.
+    # A long result is kept whole; the screen shortens it where space is short.
     long = plans.clean([{'step': 'Match', 'status': 'done', 'result': 'Matched 46 of 48 staff; 2 not in the bank file'}])
-    assert long[0][0]['result'] == 'Matched 46 of 48 staff; 2 not in the …'
+    assert long[0][0]['result'] == 'Matched 46 of 48 staff; 2 not in the bank file'
     # A new result alone is an update the person sees, not "no change".
     sent[1]['result'] = '14 of 18 files'
     assert plans.keep(job, sent).startswith('Plan kept')

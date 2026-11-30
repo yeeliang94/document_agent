@@ -10,10 +10,7 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 
-from .text import brief
-
 STATUSES = ('pending', 'in_progress', 'done')
-RESULT_CHARS = 40  # a step's result is a count or a few words, shown beside it (the tool's description says so)
 SIMILAR = 0.5  # how alike a step's old and new wording must be to count as the same step reworded
 
 
@@ -25,7 +22,8 @@ def clean(steps: list[dict]) -> tuple[list[dict], str]:
         status = step.get('status') if step.get('status') in STATUSES else 'pending'
         if not text:
             return [], f'Step {number} has no words. Give every step a few plain words.'
-        result = brief(str(step.get('result') or ''), RESULT_CHARS) if status != 'pending' else ''
+        # What the step came to, kept whole: the screen shortens a long one where space is short.
+        result = ' '.join(str(step.get('result') or '').split()) if status != 'pending' else ''
         kept.append({'step': text, 'status': status, 'result': result})
     if not kept:
         return [], 'The plan has no steps. Send the whole plan, three to eight steps.'
