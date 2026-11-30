@@ -27,7 +27,7 @@ from ..modules import MODULE_LABELS
 from ..store import clean
 from . import plan as plans
 from . import report as finish
-from .agent import Control, run_job
+from .agent import Control, brief, run_job
 from .endpoint import Settings as Endpoint
 from .jobspec import DEFAULT_ANSWER, Answerer, Deliverable, JobSpec
 from .pastruns import PAST_LIMIT, past_files
@@ -292,9 +292,10 @@ def packet_zip(root: Path, files: list[dict], folder: Path) -> Path:
 
 
 def job_title(job: dict) -> str:
-    """One line that tells runs of a playbook apart: the month, and how the user's own goal begins."""
-    goal = ' '.join((job.get('instructions') or '').split())
-    return ' - '.join(part for part in (job.get('period') or '', goal[:80]) if part) or 'Untitled run'
+    """One line that tells runs of a playbook apart: the month, and how the user's own goal begins, cut at a whole
+    word with an ellipsis so a shortened goal reads as shortened."""
+    goal = brief(job.get('instructions') or '', 100)
+    return ' - '.join(part for part in (job.get('period') or '', goal) if part) or 'Untitled run'
 
 
 def choose_past_runs(store, job: dict) -> list[dict]:

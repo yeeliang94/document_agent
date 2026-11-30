@@ -863,7 +863,7 @@ button.file:hover {
   padding-left: 16px;
   border-left: 1px solid var(--line);
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 .stage.open > .stage-body {
   display: flex;
@@ -903,7 +903,7 @@ button.file:hover {
   max-width: 62ch;
 }
 .th-text p + p {
-  margin-top: 8px;
+  margin-top: 12px;
 }
 .th-text .th-sub {
   color: var(--text);
@@ -914,7 +914,7 @@ button.file:hover {
 .acts {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
 }
 .acts:empty {
   display: none;
@@ -1126,7 +1126,7 @@ button.file:hover {
   padding-left: 20px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   overflow-wrap: anywhere;
 }
 .card.deliver {
@@ -1246,7 +1246,7 @@ button.file:hover {
   flex: 1;
   overflow-wrap: anywhere;
 }
-.opt .detail {
+.opt-detail {
   color: var(--muted);
   font-size: 13px;
 }
@@ -3093,8 +3093,8 @@ button.chip:hover {
   white-space: pre-wrap;
 }
 .doc.md .md-blank {
-  min-height: 8px;
-  height: 8px;
+  min-height: 16px;
+  height: 16px;
 }
 .doc.md .md-h1,
 .doc.md .md-h2,

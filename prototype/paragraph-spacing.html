@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Paragraph spacing: before and after</title>
+<link rel="stylesheet" href="../web/styles.css">
+<style>
+  body { padding: 24px; background: var(--bg); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; max-width: 1400px; margin: 0 auto; }
+  .label { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+  .panel { display: flex; flex-direction: column; gap: 24px; }
+  .thread { max-width: none; }
+  .step .file { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The proposed change, applied only to the right-hand column */
+  .after .th-text p + p { margin-top: 12px; }
+  .after .acts { gap: 6px; }
+  .after .stage-body { gap: 8px; }
+  .after .report ul { gap: 8px; }
+  .after .doc.md .md-blank { min-height: 16px; height: 16px; }
+</style>
+<div class="cols">
+  <section class="panel before"><p class="label">Now</p><div id="a"></div></section>
+  <section class="panel after"><p class="label">Proposed</p><div id="b"></div></section>
+</div>
+<template id="t">
+  <div class="thread">
+    <div class="stage open">
+      <div class="stage-body">
+        <div class="thought open"><button class="th-head"><span>Analyzing bank transfer and payments</span></button>
+          <div class="th-text">
+            <p>It looks like the actual bank transfer occurred on July 3, suggesting the company paid before the 21st claim. If the payment list for the 21st includes these source documents, it might be worth listing all expenses from PV072607 with payments dated July 21.</p>
+            <p>The July 3 transfer shows that RM2,135 was already paid, which shouldn't be counted again as a 21st payment. I need to be careful to avoid duplicates, especially with expenses linked to earlier transactions.</p>
+          </div></div>
+        <div class="acts under">
+          <button class="step act"><span class="words">Using open past run</span></button>
+          <button class="step act"><span class="words">Looking at an earlier run: 2026-03 - fill in the central depository sheet for this client using the inputs from the folder …</span></button>
+          <button class="step act"><span class="words">Zoom scanned pages and receipts for visual confirmation of the payment-voucher notes and claim amounts.</span><time>14s</time><span class="step-files"><span class="file">PV072602_Goo… Farhana).pdf</span><span class="file">Underpaid on S…T amount.png</span><span class="more">and 7 more</span></span></button>
+          <button class="step act"><span class="words">Match each July invoice to its payment voucher and bank transfer, and list the ones with no match.</span><time>6s</time></button>
+        </div>
+      </div>
+    </div>
+    <div class="report">
+      <h2>The July payment listing is ready in a new tab, Jul'26 (July invoices).</h2>
+      <section><b>What to check</b>
+        <ul><li>De Wan receipt: only RM127.60 is claimed, because RM2,135.00 was already paid by ICMR.</li>
+          <li>TIME invoice 345769680 covers current charges of RM421.88 only.</li>
+          <li>The opening balance is left blank until you confirm it.</li></ul></section>
+    </div>
+  </div>
+  <div class="doc md">
+    <span class="ln md-h2">Notes</span>
+    <span class="ln">The July tab follows the June tab's layout. Rows 5 to 29 hold the 21 July payments.</span>
+    <span class="ln md-blank"></span>
+    <span class="ln">De Wan: the card image shows Shea-Fee paid the RM127.60 balance, so only that amount is claimed.</span>
+    <span class="ln md-blank"></span>
+    <span class="ln">Opening balance: not stated anywhere in the packet. Left blank for you to fill in.</span>
+  </div>
+</template>
+<script>
+  for (const id of ['a', 'b']) document.getElementById(id).append(document.getElementById('t').content.cloneNode(true));
+</script>

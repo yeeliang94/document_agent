@@ -1081,3 +1081,11 @@ def test_steps_given_too_late_for_a_run_do_not_carry_into_the_next(tmp_path):
         store.update(job['id'], status='running', more_turns=20)
         engine.settle(job['id'], {'status': ended}, waiting=False)
         assert store.get(job['id']).get('more_turns') == kept
+
+
+def test_a_long_line_is_cut_at_a_whole_word_and_a_long_word_inside_it():
+    from app.engine.agent import brief
+
+    assert brief('Read  the\npayroll register', 40) == 'Read the payroll register'
+    assert brief('word ' * 50, 30) == 'word word word word word …'
+    assert brief('x' * 300, 200) == 'x' * 199 + '…'

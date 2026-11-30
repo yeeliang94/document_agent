@@ -200,8 +200,16 @@ export function jobTitle(job) {
   const when = month ? new Date(year, month - 1).toLocaleString('en', { month: 'long', year: 'numeric' }) : '';
   // A run without a month is told apart by how its goal begins.
   const goal = String(job.title || job.instructions || '').split('\n')[0].trim();
-  if (!when && goal) return goal.length > 48 ? `${goal.slice(0, 47)}…` : goal;
+  if (!when && goal) return brief(goal, 48);
   return `${when} ${label.toLowerCase()}`.trim() || 'Run';
+}
+
+// Text cut at a whole word with an ellipsis when longer than width, so a shortened line reads as shortened; a single
+// word longer than width is cut inside it (the same rule as brief() in app/engine/agent.py).
+export function brief(text, width) {
+  if (text.length <= width) return text;
+  const cut = text.slice(0, width - 1).replace(/\s+\S*$/, '');
+  return cut.length < width - 1 ? `${cut} …` : `${cut}…`;
 }
 
 // Runs that would read the same in a list get the time they were started beside the name, so each can be told

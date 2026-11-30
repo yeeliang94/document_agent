@@ -341,3 +341,59 @@ def test_outputs_that_match_the_newest_version_are_not_kept_twice(tmp_path):
     (outputs / 'b.csv').write_text('new', encoding='utf-8')
     assert not versions.matches_latest(outputs, folder)
 
+
+
+def test_a_save_of_the_same_files_leaves_the_outputs_alone_and_a_held_file_is_waited_for(tmp_path, monkeypatch):
+    from app.engine import runstore
+
+    store = RunStore(tmp_path / 'runs')
+    store.replace_outputs({'a.xlsx': b'one', 'notes.md': b'n'})
+    renames = []
+    real = runstore.Path.rename
+
+    def held(self, target, failures=[1, 1]):  # noqa: B006 - counts down across calls
+        renames.append(self.name)
+        if failures:
+            failures.pop()
+            raise PermissionError('held by a scanner')
+        return real(self, target)
+
+    monkeypatch.setattr(runstore.Path, 'rename', held)
+    monkeypatch.setattr(runstore, 'RENAME_WAITS', (0, 0, 0))
+    assert store.replace_outputs({'a.xlsx': b'one', 'notes.md': b'n'}) == ['a.xlsx', 'notes.md']
+    assert renames == []  # same files: nothing replaced, so nothing a held file can block
+    store.replace_outputs({'a.xlsx': b'two'})
+    assert (store.outputs / 'a.xlsx').read_bytes() == b'two' and not (store.outputs / 'notes.md').exists()
+    assert len(renames) == 4  # two refusals waited out, then outputs aside and staging in
+
+
+def test_a_run_cut_short_mid_save_waits_for_the_save_to_finish(tmp_path, monkeypatch):
+    import time
+
+    store = RunStore(tmp_path / 'runs')
+    finished = []
+
+    def slow(files):
+        time.sleep(0.3)  # a held file being waited out
+        finished.append(sorted(files))
+
+    monkeypatch.setattr(store, 'replace_outputs', slow)
+    box = SimpleNamespace(list_files=_async([{'path': '/mnt/data/outputs/a.xlsx', 'id': 'f1'}]), download_id=_async(b'x'))
+
+    async def cut_short():
+        saving = asyncio.ensure_future(engine.sync_outputs(box, store))
+        await asyncio.sleep(0.05)
+        saving.cancel()
+        try:
+            await saving
+        except asyncio.CancelledError:
+            return finished[:]  # what had happened by the time the run moved on
+
+    assert asyncio.run(cut_short()) == [['a.xlsx']]
+
+
+def _async(value):
+    async def give(*_):
+        return value
+
+    return give

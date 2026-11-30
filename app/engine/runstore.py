@@ -17,10 +17,28 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+
+
+def _helper(path: Path) -> bool:
+    """A file Windows or Excel puts beside the user's files on its own: Excel's ~$ owner file, thumbnails, folder
+    settings. Not part of the outputs."""
+    return path.name.startswith('~$') or path.name.lower() in ('thumbs.db', 'desktop.ini')
+
+
+_SAVING: dict[str, threading.Lock] = {}
+_SAVING_GUARD = threading.Lock()
+
+
+def _saving(outputs: Path) -> threading.Lock:
+    """The lock for one outputs folder: one save at a time, also across runs of the same job. A save left running
+    in its thread when a run is cut short, or the next run starts, shares the staging folders with the next save."""
+    with _SAVING_GUARD:
+        return _SAVING.setdefault(str(outputs.resolve()), threading.Lock())
 
 
 class RunStore:
@@ -76,7 +94,14 @@ class RunStore:
 
     def replace_outputs(self, files: dict[str, bytes]) -> list[str]:
         """Make outputs/ exactly this set of files. Writes to a staging folder first, so a failure leaves the
-        previous outputs untouched, and files the agent deleted do not linger."""
+        previous outputs untouched, and files the agent deleted do not linger. Files that are already there, byte for
+        byte, are left alone: replacing them would gain nothing, and on Windows it fails while anything holds one open."""
+        with _saving(self.outputs):
+            return self._replace(files)
+
+    def _replace(self, files: dict[str, bytes]) -> list[str]:
+        if self._holds(files):
+            return sorted(files)
         staging = self.outputs.with_name(self.outputs.name + '.staging')
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir()
@@ -105,6 +130,20 @@ class RunStore:
         shutil.rmtree(previous, ignore_errors=True)
         return sorted(files)
 
+    def _holds(self, files: dict[str, bytes]) -> bool:
+        """True when outputs/ is exactly these files, byte for byte."""
+        try:
+            now = {
+                p.relative_to(self.outputs).as_posix(): p
+                for p in self.outputs.rglob('*')
+                if p.is_file() and not _helper(p)
+            }
+            return set(now) == set(files) and all(
+                now[name].stat().st_size == len(data) and now[name].read_bytes() == data for name, data in files.items()
+            )
+        except OSError:
+            return False
+
     def save_record(self, **updates):
         self.record.update(updates)
         self.record['elapsed_seconds'] = round(time.monotonic() - self.started, 1)
@@ -132,16 +171,20 @@ def lead_scripts(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.glob('*-main.py')) if folder.is_dir() else []
 
 
-def _rename(source: Path, target: Path, attempts: int = 3):
-    """Rename, retrying briefly: on Windows, antivirus or OneDrive can hold a file it just saw being written."""
-    for attempt in range(attempts):
+RENAME_WAITS = (0.25, 0.5, 1, 2, 3, 3)  # seconds; about ten in all
+
+
+def _rename(source: Path, target: Path):
+    """Rename, retrying for about ten seconds: on Windows, antivirus, OneDrive or a File Explorer preview can hold a
+    file it just saw being written, and a scan of a workbook can take seconds."""
+    for wait in (*RENAME_WAITS, None):
         try:
             source.rename(target)
             return
         except PermissionError:
-            if attempt == attempts - 1:
+            if wait is None:
                 raise
-            time.sleep(0.5)
+            time.sleep(wait)
 
 
 def _now() -> str:

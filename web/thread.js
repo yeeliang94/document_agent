@@ -448,7 +448,7 @@ function questionCard(q) {
   const picks = choices
     .map(
       (c, i) => `<button class="opt" data-answer="${esc(c.label)}" ${attr('disabled', locked)}><kbd>${i + 1}</kbd>
-        <span class="opt-body"><span>${esc(c.label)}</span>${c.detail ? `<span class="detail">${esc(c.detail)}</span>` : ''}</span>
+        <span class="opt-body"><span>${esc(c.label)}</span>${c.detail ? `<span class="opt-detail">${esc(c.detail)}</span>` : ''}</span>
         ${c.suggested ? pill('live', 'Suggested') : ''}</button>`,
     )
     .join('');

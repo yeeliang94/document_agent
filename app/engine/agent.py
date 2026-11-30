@@ -22,6 +22,7 @@ import hashlib
 import io
 import json
 import re
+import textwrap
 import time
 import zipfile
 from dataclasses import dataclass, field, replace
@@ -204,7 +205,7 @@ How to work:
 - Start from the goal: work out what the deliverables need, then which files can supply it.
 - Once you have had a first look at the files, write your plan with update_plan: three to eight steps in plain words, each a piece of work the person would recognise ("Match each employee to the bank file"), not a single script. As you go, tick each step done and mark the one you are on. Each update takes a step, so update it when a step of the plan finishes or the plan changes, ticking several at once when you can, not after every script. When the plan changes, send the new plan and say why in a sentence. The person sees the plan at the top of the run, and it is kept with the run: after the conversation is condensed, or when a run continues later, you are given it back.
 - Keep notes.md from the start, not only at the end: write each finding there in a line when you reach it, before your first save (which file wins where two compete, where each output column comes from, what you excluded and why, each open doubt). Keep it short: a person should read it in a minute, and the time goes into the work, not the notes. In a long run the older part of this conversation is condensed and keeps only the gist, and a run that stops early continues in a fresh sandbox; your notes keep every word for both. When you are told the conversation was condensed, re-read notes.md before you carry on.
-- Read the real files before you decide anything. Extract the packet zip (every part, if it comes in parts) into /mnt/data/packet and explore with code: walk the tree, open workbooks with openpyxl (hidden sheets too) and pandas, read documents (python-docx, pypdf), open nested zips, and print compact summaries. Never print whole large sheets. A scan or a photo has no text to pull out: recognise its text with code (OCR) to find the pages that matter, then look at those pages yourself (show the page, or the part you need enlarged, as an image) and take names, dates and figures from what you see. OCR misreads digits and drops faint or handwritten marks, so it finds the page; your eyes read it. Cover a lot of ground per call; one script can profile many files. Open each script with a one-line comment that says in plain words what it is for; the user sees that line as your progress.
+- Read the real files before you decide anything. Extract the packet zip (every part, if it comes in parts) into /mnt/data/packet and explore with code: walk the tree, open workbooks with openpyxl (hidden sheets too) and pandas, read documents (python-docx, pypdf), open nested zips, and print compact summaries. Never print whole large sheets. You see any image your code shows, so you read a scan or a photo by eye: show the page as an image (draw a PDF page as a picture, enlarge the part you need) and take names, dates and figures from what you see. In a long stack of scans, show many pages small at once to find the ones that matter, then enlarge those; OCR can help find them too, but it misreads digits and drops faint or handwritten marks, so figures always come from your own look at the page. Work with what the sandbox already has: check once for a library you want, and if it is missing take another route rather than search for or install it. Cover a lot of ground per call; one script can profile many files. Open each script with a one-line comment that says in plain words what it is for; the user sees that line as your progress.
 - Read each template the same way before you fill it: where its instructions, tables, totals and lookup lists sit, and what is example or leftover content. Templates vary and can be messy; decide from what you see.
 - Read a table the way the person who built it would. A row belongs to a table through the cells under that table's own headings; a note, source remark or label beside the table, outside those columns, does not make the row taken. Keep such notes where they are and fill the row if the table needs it. Leave a row inside a table empty only when the template's author clearly meant it (a spacer, a section break), and say why in notes.md.
 {scout_line}- Judge meaning, not formatting: a clear date stored as text is still a date, and a renamed column can still be the right one. An unfamiliar value is something to investigate, not something to accept or reject on sight.
@@ -696,7 +697,14 @@ async def sync_outputs(box: Sandbox, store: RunStore) -> list[str]:
     for item in await box.list_files():
         if item['path'].startswith(OUTPUT_DIR + '/'):
             files[item['path'][len(OUTPUT_DIR) + 1 :]] = await box.download_id(item['id'])
-    return store.replace_outputs(files)
+    # Off the event loop: a file held open on Windows can mean seconds of retries. A run cut short mid-save waits
+    # for the save to finish, so what comes next never finds the outputs folder moved aside.
+    saving = asyncio.ensure_future(asyncio.to_thread(store.replace_outputs, files))
+    try:
+        return await asyncio.shield(saving)
+    except asyncio.CancelledError:
+        await asyncio.wait({saving})
+        raise
 
 
 def _check(job: Job) -> dict:
@@ -1537,6 +1545,16 @@ async def run_job(
     return store
 
 
+def brief(text: str, width: int) -> str:
+    """Text on one line, cut at a whole word with an ellipsis when longer than width, so a shortened line reads as
+    shortened. A single word longer than width is cut inside it."""
+    text = ' '.join(text.split())
+    if len(text) <= width:
+        return text
+    cut = textwrap.shorten(text, width, placeholder=' …')
+    return cut if cut != '…' else text[: width - 1] + '…'
+
+
 def code_summary(code: str) -> str:
     """What a script is for, in the agent's own words: the comment it opens with. Empty when it has none, so the
     app never shows a line of code as progress."""
@@ -1544,7 +1562,7 @@ def code_summary(code: str) -> str:
         line = line.strip()
         if not line or line.startswith('#!'):
             continue
-        return line.lstrip('# ').strip()[:160] if line.startswith('#') else ''
+        return brief(line.lstrip('# '), 200) if line.startswith('#') else ''
     return ''
 
 
