@@ -123,3 +123,45 @@ def test_a_formula_the_calculator_cannot_work_out_is_counted_not_guessed(tmp_pat
     book.save(tmp_path / 'odd.xlsx')
     found = work_out(tmp_path / 'odd.xlsx')
     assert (found.problems, found.unsupported, found.totals) == ([], 1, [])
+
+
+def test_reading_a_workbook_leaves_its_file_closed(tmp_path):
+    """On Windows a file held open cannot be moved, which locks the run's outputs folder; a half-read row reader in
+    openpyxl's read-only mode holds the file even after the workbook is closed."""
+    import gc
+    import os
+    import shutil
+    import subprocess
+
+    import pytest
+
+    from app import preview
+
+    if not shutil.which('lsof'):
+        pytest.skip('lsof lists the open files here')
+    book = Workbook()
+    sheet = book.active
+    for r in range(1, 400):
+        sheet.append([f'Item {r}', r, f'=B{r}*2'])
+    sheet.append(['Total', '=SUM(B1:B399)', '=SUM(C1:C399)'])
+    path = tmp_path / 'held.xlsx'
+    book.save(path)
+    gc.disable()  # nothing is let go of by chance before the look
+    try:
+        found = work_out(path)
+        shown = preview._sheet(path, None)
+        listed = subprocess.run(['lsof', '-p', str(os.getpid())], capture_output=True, text=True).stdout
+    finally:
+        gc.enable()
+    assert found.totals and shown['rows']
+    assert str(path.name) not in listed
+
+
+def test_every_read_only_workbook_is_read_through_the_helper_that_closes_its_file():
+    from pathlib import Path
+
+    app = Path(__file__).parent.parent / 'app'
+    direct = [
+        str(p.relative_to(app)) for p in app.rglob('*.py') if p.name != 'books.py' and 'read_only=True' in p.read_text()
+    ]
+    assert direct == []  # use books.read_only: a direct load can hold the file open and lock the outputs on Windows

@@ -34,11 +34,10 @@ import re
 import shutil
 from pathlib import Path
 
-from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 
-from . import clients, preview, versioned
+from . import books, clients, preview, versioned
 from .cleaning import now
 from .engine.checks import DOCUMENT_MAP, PROVENANCE
 from .files import within
@@ -151,7 +150,7 @@ def _read_cells(path: Path, sheet: str, cells: set[tuple[int, int]]) -> dict[tup
     box = {'min_row': min(rows), 'max_row': max(rows), 'values_only': True}
     found: dict[tuple[int, int], object] = {}
     for data_only in (False, True):  # the stored results, read second, win where there are any
-        book = load_workbook(path, read_only=True, data_only=data_only)
+        book = books.read_only(path, data_only=data_only)
         try:
             for r, row in enumerate(book[sheet].iter_rows(**box), box['min_row']):
                 for c, value in enumerate(row, 1):
@@ -176,7 +175,7 @@ def _locate_one(root: Path, spot: dict) -> dict:
             rows = list(csv.reader(io.StringIO(preview._text(path))))
             now = _block_text(cell, lambda at: _csv_value(rows, at))
             return {'path': relative, 'kind': 'cell', 'cell': cell, 'where': named, 'now': now}
-        book = load_workbook(path, read_only=True)
+        book = books.read_only(path)
         try:
             names = book.sheetnames
         finally:
@@ -563,7 +562,7 @@ def open_pictures(store, job_id: str) -> list[dict]:
 def _cells_of(path: str, modified: int, size: int) -> dict[tuple[str, str], object]:
     """Every filled cell of a workbook as typed (formulas as text), keyed by sheet and cell. Kept for the files it
     was last asked about: a round's before-copy never changes, and is compared again after every save."""
-    book, cells = load_workbook(path, read_only=True, data_only=False), {}
+    book, cells = books.read_only(path, data_only=False), {}
     try:
         for sheet in book.worksheets:
             for r, row in enumerate(sheet.iter_rows(values_only=True), 1):

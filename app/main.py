@@ -20,12 +20,24 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
-from openpyxl import load_workbook
 from pydantic import BaseModel, Field
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import InvalidStatus
 
-from . import app_settings, cases, costs, feedback, jobstatus, links, plain_errors, preview, replay, tuning, voice
+from . import (
+    app_settings,
+    books,
+    cases,
+    costs,
+    feedback,
+    jobstatus,
+    links,
+    plain_errors,
+    preview,
+    replay,
+    tuning,
+    voice,
+)
 from .config import ROOT, Settings, settings
 from .engine import versions
 from .engine.agent import UPLOAD_LIMIT
@@ -508,7 +520,7 @@ def create_app(settings_override: Settings | None = None):
             if definition.suffix.lower() == '.json':
                 check_format_definition(json.loads(definition.read_text(encoding='utf-8-sig')))
             else:
-                load_workbook(definition, read_only=True).close()
+                books.read_only(definition).close()
         return manifest
 
     def job_view(found):

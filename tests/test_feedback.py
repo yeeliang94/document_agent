@@ -751,8 +751,8 @@ def test_a_comparison_that_cannot_be_made_is_told_to_the_agent_not_raised(tmp_pa
 def test_many_comments_on_a_large_sheet_are_read_in_one_pass(tmp_path, monkeypatch):
     store, job = job_with_outputs(tmp_path)
     opened = []
-    real = feedback.load_workbook
-    monkeypatch.setattr(feedback, 'load_workbook', lambda *a, **k: opened.append(k) or real(*a, **k))
+    real = feedback.books.read_only
+    monkeypatch.setattr(feedback.books, 'read_only', lambda *a, **k: opened.append(k) or real(*a, **k))
     spots = [
         {'path': 'outputs/upload.xlsx', 'sheet': 'Employees', 'cell': f'{c}{r}'} for r in (1, 2, 3) for c in 'ABCD'
     ]

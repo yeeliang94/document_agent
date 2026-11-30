@@ -16,8 +16,8 @@ import re
 from pathlib import Path, PurePosixPath
 
 from agents import ToolOutputImage, ToolOutputText
-from openpyxl import load_workbook
 
+from .. import books
 from ..sheet_picture import draw, tokens
 from .checks import RECORD_FILES, WORKBOOKS
 from .totals import work_out
@@ -77,7 +77,7 @@ async def look(job, file: str, sheet: str = '', cells: str = '') -> list:
 
 
 def _sheet_names(path: Path) -> list[str]:
-    book = load_workbook(path, read_only=True)
+    book = books.read_only(path)
     try:
         return [ws.title + ('' if ws.sheet_state == 'visible' else ' (hidden)') for ws in book.worksheets]
     finally:

@@ -13,10 +13,9 @@ from datetime import date, datetime, time
 from itertools import chain
 from pathlib import Path
 
-from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from . import cell_format, formula_calc
+from . import books, cell_format, formula_calc
 from .engine.checks import PROVENANCE, parse_rows
 from .files import within
 
@@ -84,8 +83,8 @@ def _trim(rows: list[list]) -> list[list]:
 
 def _sheet(path: Path, wanted: str | None) -> dict:
     # Formulas a program wrote have no stored result: work those out, and show the formula text only when that fails.
-    values = load_workbook(path, read_only=True, data_only=True)
-    formulas = load_workbook(path, read_only=True, data_only=False)
+    values = books.read_only(path, data_only=True)
+    formulas = books.read_only(path, data_only=False)
     try:
         names = [{'name': ws.title, 'hidden': ws.sheet_state != 'visible'} for ws in values.worksheets]
         if not names:
@@ -418,7 +417,7 @@ def _where_values(path: Path, groups: list[tuple[str, ...]]) -> tuple[dict[int, 
                 spots[g] = spot
 
     if kind in SHEETS:
-        book = load_workbook(path, read_only=True, data_only=True)
+        book = books.read_only(path, data_only=True)
         try:
             for ws in book.worksheets:
                 for r, cells in enumerate(ws.iter_rows(max_row=MAX_SEARCH_ROWS, values_only=True), 1):
