@@ -13,12 +13,9 @@ from datetime import date, datetime, time
 from itertools import chain
 from pathlib import Path
 
-from openpyxl import load_workbook
-from openpyxl.styles.numbers import is_date_format
 from openpyxl.utils import get_column_letter
-from openpyxl.utils.datetime import from_excel
 
-from . import cell_format, formula_calc
+from . import books, cell_format, formula_calc
 from .engine.checks import PROVENANCE, parse_rows
 from .files import within
 
@@ -46,6 +43,26 @@ def job_file(root: Path, relative: str) -> Path:
     return path
 
 
+def version_file(root: Path, number: int, relative: str) -> Path:
+    """An output as a kept version holds it (app/engine/versions.py): <job>/versions/v0001/files/, or the version's
+    own folder for versions kept before the files had a folder of their own. Only outputs are kept."""
+    folder, _, name = relative.partition('/')
+    base = root / 'versions' / f'v{number:04d}'
+    holder = base / 'files' if (base / 'files').is_dir() else base
+    if folder != 'outputs' or not name or number < 1:
+        raise FileNotFoundError(relative)
+    path = within(holder, name)
+    record = holder == base and path == base / 'version.json'  # the old layout keeps the record among the files
+    if record or not path.is_file() or path.name.endswith('.pending'):
+        raise FileNotFoundError(relative)
+    return path
+
+
+def any_file(root: Path, relative: str, version: int | None = None) -> Path:
+    """A job file as it is now, or an output as a version kept it."""
+    return job_file(root, relative) if version is None else version_file(root, version, relative)
+
+
 def _cell(value):
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
@@ -66,8 +83,8 @@ def _trim(rows: list[list]) -> list[list]:
 
 def _sheet(path: Path, wanted: str | None) -> dict:
     # Formulas a program wrote have no stored result: work those out, and show the formula text only when that fails.
-    values = load_workbook(path, read_only=True, data_only=True)
-    formulas = load_workbook(path, read_only=True, data_only=False)
+    values = books.read_only(path, data_only=True)
+    formulas = books.read_only(path, data_only=False)
     try:
         names = [{'name': ws.title, 'hidden': ws.sheet_state != 'visible'} for ws in values.worksheets]
         if not names:
@@ -85,7 +102,7 @@ def _sheet(path: Path, wanted: str | None) -> dict:
             zip(values[title].iter_rows(**box), formulas[title].iter_rows(**box, values_only=True), strict=False), 1
         ):
             shown = [
-                _shown(cell, typed, calc, title, r, c) for c, (cell, typed) in enumerate(zip(a, b, strict=False), 1)
+                formula_calc.shown_value(cell, typed, calc, title, r, c) for c, (cell, typed) in enumerate(zip(a, b, strict=False), 1)
             ]
             rows.append([_cell(value) for value, _ in shown])
             looks.append([_look(cell, styles, *pair) for cell, pair in zip(a, shown, strict=False)])
@@ -110,23 +127,6 @@ def _sheet(path: Path, wanted: str | None) -> dict:
         'more': more,
         **_columns(rows),
     }
-
-
-def _shown(cell, typed, calc: 'formula_calc.Calculator', sheet: str, row: int, col: int) -> tuple:
-    """A cell's value as Excel shows it, and its formula when the preview worked the value out itself."""
-    if cell.value is not None or not (isinstance(typed, str) and typed.startswith('=')):
-        return (cell.value if cell.value is not None else typed), None
-    try:
-        value = calc.result(sheet, row, col)
-    except Exception:  # noqa: BLE001 - a formula the calculator cannot work out keeps its text, and never stops the preview
-        return typed, None
-    code = getattr(cell, 'number_format', None)
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and code and is_date_format(code):
-        try:
-            value = from_excel(value)  # a date sum like =B2+30 comes out as a day number
-        except (ValueError, OverflowError):
-            pass
-    return value, typed
 
 
 def _look(cell, styles: 'cell_format.Styles', value, formula: str | None) -> dict:
@@ -222,8 +222,8 @@ def row_sources(outputs: Path, name: str, sheet: str | None, paths: list[str]) -
     return found
 
 
-def preview(root: Path, relative: str, sheet: str | None = None, paths: list[str] | None = None) -> dict:
-    path = job_file(root, relative)
+def preview(root: Path, relative: str, sheet: str | None = None, paths: list[str] | None = None, version: int | None = None) -> dict:
+    path = any_file(root, relative, version)
     kind = path.suffix.lower()
     try:
         if kind in SHEETS:
@@ -249,11 +249,11 @@ def preview(root: Path, relative: str, sheet: str | None = None, paths: list[str
     return {'path': relative, 'name': path.name, 'size': path.stat().st_size, **body}
 
 
-def page_png(root: Path, relative: str, page: int) -> bytes:
+def page_png(root: Path, relative: str, page: int, version: int | None = None) -> bytes:
     """One PDF page as a PNG, sized for reading on screen."""
     import pypdfium2 as pdfium
 
-    path = job_file(root, relative)
+    path = any_file(root, relative, version)
     with PDF_LOCK, pdfium.PdfDocument(path) as document:
         if page < 1 or page > len(document):
             raise ValueError('Invalid page')
@@ -281,7 +281,7 @@ NUMBER = re.compile(r'^\(?-?\s*(?:RM|MYR|USD|SGD|EUR|GBP|AUD|[A-Z]{0,2}\$|€|£
 
 
 def find_in_pdf(
-    root: Path, relative: str, needles: list[str], whole_words: bool = False
+    root: Path, relative: str, needles: list[str], whole_words: bool = False, version: int | None = None
 ) -> tuple[list[dict], bool, bool]:
     """Where each needle appears in a PDF, page by page: {page, x, y, w, h, needle} with the box as shares of the
     page's width and height. Also whether the search stopped before the end, and whether any page read has text: a
@@ -291,7 +291,7 @@ def find_in_pdf(
     whole app, so it is held one page at a time: page images for other people are not kept waiting for a search."""
     import pypdfium2 as pdfium
 
-    path = job_file(root, relative)
+    path = any_file(root, relative, version)
     if path.suffix.lower() != '.pdf':
         raise ValueError('Only a PDF can be searched this way')
     needles = [n.strip() for n in needles]
@@ -377,27 +377,103 @@ def _forms(value: str) -> list[str]:
 
 
 MAX_FORMS = 120  # ways of writing a row's values looked for in one source
+MAX_SEARCH_ROWS = 5000  # rows of each sheet, or lines of a text file, searched for a row's values
+
+
+def _spot(row: int, column: int, sheet: str | None = None) -> dict:
+    """Where a link opens for a value found at this cell: the cell itself while the preview shows it, else the sheet."""
+    spot = {'sheet': sheet} if sheet else {}
+    if row <= MAX_ROWS and column <= MAX_COLUMNS:
+        spot['cell'] = f'{get_column_letter(column)}{row}'
+    return spot
+
+
+def _where_values(path: Path, groups: list[tuple[str, ...]]) -> tuple[dict[int, str], dict[int, dict]]:
+    """Where each group of forms is first found in a workbook, CSV or text file, as the page names the place. A
+    number is matched as a number, so 4500 in a cell is found for 4,500.00; text is matched as a whole word or
+    number, as the page outlines it (2,500.85 is in "Total 2,500.85" but not in "12,500.85"). Also the exact spot of
+    each, for a link that opens the file there: {'sheet', 'cell'} in a workbook, {'cell'} in a CSV, {'line'} in text."""
+    kind = path.suffix.lower()
+    if kind not in SHEETS | TEXT | {'.csv', '.docx'}:
+        return {}, {}
+    wanted = {g: set(group) for g, group in enumerate(groups) if group}
+    patterns = {
+        g: re.compile(
+            r'(?<![\w.,])(?:' + '|'.join(re.escape(f) for f in group) + r')(?![\w]|[.,]\d)', re.IGNORECASE
+        )
+        for g, group in wanted.items()
+    }
+    places: dict[int, str] = {}
+    spots: dict[int, dict] = {}
+
+    def look(value, place: str, spot: dict) -> None:
+        if value is None or value == '' or isinstance(value, bool):
+            return
+        numbers = set(_forms(str(value))) if isinstance(value, (int, float)) else set()
+        text = str(_cell(value))
+        for g in [g for g in wanted if g not in places]:
+            if (numbers and numbers & wanted[g]) or (not numbers and patterns[g].search(text)):
+                places[g] = place
+                spots[g] = spot
+
+    if kind in SHEETS:
+        book = books.read_only(path, data_only=True)
+        try:
+            for ws in book.worksheets:
+                for r, cells in enumerate(ws.iter_rows(max_row=MAX_SEARCH_ROWS, values_only=True), 1):
+                    for c, value in enumerate(cells, 1):
+                        look(value, f'{ws.title}, row {r}', _spot(r, c, ws.title))
+                    if len(places) == len(wanted):
+                        return places, spots
+        finally:
+            book.close()
+    elif kind == '.csv':
+        for r, cells in enumerate(csv.reader(io.StringIO(_text(path)[:MAX_CHARS])), 1):
+            if r > MAX_SEARCH_ROWS:
+                break
+            for c, value in enumerate(cells, 1):
+                look(value, f'row {r}', _spot(r, c))
+    else:
+        for n, line in enumerate(text_of(path)[:MAX_CHARS].split('\n')[:MAX_SEARCH_ROWS], 1):
+            look(line, f'line {n}', {'line': n})
+    return places, spots
 
 
 def locate_values(root: Path, relative: str, values: list[str]) -> dict:
     """Where a row's values show up in one of its sources. `wanted` is every way of writing them that is looked
-    for, so the page can outline them in a sheet or text file too. For a PDF, also the page where most of them
-    appear and the boxes around them there; `page` is None when none is found, or for another kind of file."""
+    for, so the page can outline them in a sheet or text file too. `values` says where in the file each value given
+    was first found ("page 2", "Employees, row 4", "line 7"), so the page can say which value came from which file.
+    For a PDF, also the page where most of them appear and the boxes around them there; `page` is None when none is
+    found, or for another kind of file. A picture is not searched."""
     forms: dict[str, set[int]] = {}  # each way of writing a value, and which values it stands for
     groups = list(dict.fromkeys(tuple(_forms(v)) for v in dict.fromkeys(values)))
     for g, group in enumerate(groups):
         for form in group:
             forms.setdefault(form, set()).add(g)
     needles = list(forms)[:MAX_FORMS]
-    found = {'page': None, 'boxes': [], 'wanted': needles}
-    if not needles or job_file(root, relative).suffix.lower() != '.pdf':
+    found = {'page': None, 'boxes': [], 'wanted': needles, 'values': {}, 'spots': {}}
+    if not needles:
         return found
+    path = job_file(root, relative)
+    kind = path.suffix.lower()
+
+    def named(places: dict[int, str]) -> dict[str, str]:
+        return {v: places[g] for v in dict.fromkeys(values) if (g := groups.index(tuple(_forms(v)))) in places}
+
+    if kind != '.pdf':
+        places, spots = _where_values(path, groups)
+        return {**found, 'values': named(places), 'spots': named(spots)}
     hits, _, _ = find_in_pdf(root, relative, needles, whole_words=True)
     pages: dict[int, set[int]] = {}
-    for hit in hits:
-        pages.setdefault(hit['page'], set()).update(forms[needles[hit['needle']]])
+    first: dict[int, int] = {}  # the first page each value is on
+    for hit in sorted(hits, key=lambda h: h['page']):
+        for g in forms[needles[hit['needle']]]:
+            pages.setdefault(hit['page'], set()).add(g)
+            first.setdefault(g, hit['page'])
     if not pages:
         return found
+    found['values'] = named({g: f'page {p}' for g, p in first.items()})
+    found['spots'] = named({g: {'page': p} for g, p in first.items()})
     page = max(pages, key=lambda p: (len(pages[p]), -p))
     boxes = list(
         {tuple(round(h[k], 5) for k in 'xywh'): {k: h[k] for k in 'xywh'} for h in hits if h['page'] == page}.values()
