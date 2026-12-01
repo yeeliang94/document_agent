@@ -153,12 +153,14 @@ export function setupPage() {
     'What should the agent produce?',
     `<div class="box"><textarea id="run-instructions" aria-labelledby="setup-goal-title">${esc(state.instructions || '')}</textarea>${micButton('run-instructions')}</div>${voiceNote('run-instructions')}`,
   );
+  const client = clientRow(optionalRow);
   const book = part(
     'setup-playbook',
     'playbook',
     3,
     'Playbook',
-    `<div class="rows">${row('Playbook', playbookSelect())}${clientRow(optionalRow)}</div>`,
+    // The heading names the playbook box; with a Client row, the box lines up with the Client box under it.
+    client ? `<div class="rows">${row('', playbookSelect())}${client}</div>` : playbookSelect(),
     `<button class="btn text small" data-book="${esc(currentPlaybook()?.id || '')}">Open playbook</button>`,
   );
   return `<div class="page"><div class="setup">

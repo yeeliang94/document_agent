@@ -357,3 +357,17 @@ def test_the_checks_name_the_sheet_with_most_written_rows(tmp_path):
     template.save(tmp_path / 'out' / 'pay.xlsx')
     spec = job_for(tmp_path, {}).spec
     assert run_checks(tmp_path / 'out', spec, [], proof='file')['main_sheets'] == {'pay.xlsx': 'Jul'}
+
+
+def test_a_see_through_picture_is_shown_on_white_and_same_named_files_never_share_a_copy(tmp_path):
+    clear = Image.new('RGBA', (900, 900), (0, 0, 0, 0))  # black but fully see-through, with black text on it
+    ImageDraw.Draw(clear).rectangle((100, 100, 300, 140), fill=(0, 0, 0, 255))
+    clear.save(tmp_path / 'logo.png')
+    shown = page_picture.image(tmp_path / 'logo.png').images[0]
+    assert pixel(shown, 5, 5) == (255, 255, 255) and pixel(shown, 150, 100) == (0, 0, 0)
+    a, b = sample(tmp_path / 'a.xlsx', rows=2).read_bytes(), sample(tmp_path / 'b.xlsx', rows=5).read_bytes()
+    job = job_for(tmp_path, {'/mnt/data/packet/a/b/pay.xlsx': a, '/mnt/data/packet/a_b/pay.xlsx': b})
+    first = asyncio.run(looking.look(job, '/mnt/data/packet/a/b/pay.xlsx'))[0].text
+    second = asyncio.run(looking.look(job, '/mnt/data/packet/a_b/pay.xlsx'))[0].text
+    assert '(A1:D5)' in first and '(A1:D8)' in second
+    assert len({p.parent for p in (job.store.dir / 'looks').rglob('pay.xlsx')}) == 2

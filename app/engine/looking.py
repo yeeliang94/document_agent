@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import re
 from pathlib import Path, PurePosixPath
 
@@ -101,9 +102,11 @@ async def look(job, file: str, sheet: str = '', part: str = '', detail: str = 'n
         return [ToolOutputText(text=f'{path} is not in the sandbox. Check the path; files your code made or '
                                     'extracted are under /mnt/data/.')]  # fmt: skip
     folder = job.store.dir / 'looks'
-    # Kept by its sandbox folder, under its own name, which the drawer's messages use.
-    where = PurePosixPath(path.removeprefix(DATA_DIR + '/'))
-    local = folder / re.sub(r'[^A-Za-z0-9._-]+', '_', where.parent.as_posix()) / re.sub(r'[<>:"|?*\\]', '_', where.name)
+    # Each sandbox path gets its own folder, named from the whole path, so two files with the same name never share
+    # a copy; the file keeps its own name inside it, which the drawer's messages use.
+    where = PurePosixPath(path)
+    own = hashlib.sha256(path.encode()).hexdigest()[:12]
+    local = folder / own / re.sub(r'[<>:"|?*\\]', '_', where.name)
     await asyncio.to_thread(local.parent.mkdir, parents=True, exist_ok=True)
     await asyncio.to_thread(local.write_bytes, data)
     try:

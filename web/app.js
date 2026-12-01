@@ -347,6 +347,7 @@ async function reuseRun(id) {
 // The source files for the next run, from the folder or file pickers, a drop or a Remove; the client suggestion
 // follows the files.
 async function chooseSourceFiles(files) {
+  choices++; // a drop still being read loses to this choice
   state.files = files;
   render();
   await suggestClient(state.files);
@@ -376,7 +377,7 @@ async function droppedFiles(entries) {
 
 // While New run is on show, a file dropped anywhere on it is caught, so one that misses the drop area does not open
 // in the tab in place of the app (and wash away what was typed); only the drop area takes it.
-let drops = 0; // each drop counts one; a slow folder read that a later drop overtook is dropped
+let choices = 0; // each choice of source files counts one; a slow folder read that a later choice overtook is dropped
 const onSetup = () => Boolean($('#dropzone') || $('.picked'));
 document.addEventListener('dragover', (e) => {
   if (!onSetup() || !e.dataTransfer?.types?.includes('Files')) return;
@@ -393,10 +394,10 @@ document.addEventListener('drop', async (e) => {
   // that carries no folder entries (some apps drag plain files) gives its file list as it is.
   const entries = Array.from(e.dataTransfer.items).map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
   const plain = Array.from(e.dataTransfer.files);
-  const ticket = ++drops;
+  const ticket = ++choices;
   try {
     const files = entries.length ? await droppedFiles(entries) : plain;
-    if (ticket === drops && files.length) await chooseSourceFiles(files);
+    if (ticket === choices && files.length) await chooseSourceFiles(files);
   } catch {
     toast('Those files could not be read. Try Choose folder instead.');
   }

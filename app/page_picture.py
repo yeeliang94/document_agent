@@ -175,29 +175,38 @@ def pdf(path: Path, pages: str = '', detail: str = 'normal') -> Pages:
             document.close()
 
 
+def _flat(frame: Image.Image) -> Image.Image:
+    """The frame on white, as a page shows it: a see-through part is not turned black."""
+    if frame.mode in ('RGBA', 'LA', 'PA') or 'transparency' in frame.info:
+        frame = frame.convert('RGBA')
+        white = Image.new('RGB', frame.size, 'white')
+        white.paste(frame, mask=frame.getchannel('A'))
+        return white
+    return frame.convert('RGB')
+
+
 def image(path: Path, pages: str = '', detail: str = 'normal') -> Pages:
-    """A picture file, each frame a page (a scanned TIFF often holds several), made smaller when large. Only a close
-    look enlarges, and at most MAX_ENLARGE times."""
+    """A picture file, each frame a page (a scanned TIFF often holds several), made smaller when large. Only the
+    frames shown are read, one at a time. Only a close look enlarges, and at most MAX_ENLARGE times."""
     with Image.open(path) as opened:
-        frames = []
-        for i in range(getattr(opened, 'n_frames', 1)):
-            opened.seek(i)
-            frames.append(opened.convert('RGB'))
-    w, h = frames[0].size
+        count = getattr(opened, 'n_frames', 1)
+        w, h = opened.size
 
-    def render(number: int, short: int) -> Image.Image:
-        frame = frames[number - 1]
-        scale = min(MAX_ENLARGE if short > MODEL_SHORT_SIDE else 1, _fit(*frame.size, short))
-        if scale == 1:
-            return frame
-        return frame.resize((max(1, round(frame.width * scale)), max(1, round(frame.height * scale))), Image.LANCZOS)
+        def render(number: int, short: int) -> Image.Image:
+            opened.seek(number - 1)
+            frame = _flat(opened)
+            scale = min(MAX_ENLARGE if short > MODEL_SHORT_SIDE else 1, _fit(*frame.size, short))
+            if scale == 1:
+                return frame
+            size = (max(1, round(frame.width * scale)), max(1, round(frame.height * scale)))
+            return frame.resize(size, Image.LANCZOS)
 
-    if len(frames) > 1:
-        return _pictures(len(frames), render, pages, detail)
-    if detail == 'close':
-        return Pages([_encode(q) for q in _quarters(render(1, MODEL_SHORT_SIDE * 2))],
-                     f'{w}x{h} pixels, enlarged, in four quarters: top left, top right, bottom left, bottom right')  # fmt: skip
-    return Pages([_encode(render(1, MODEL_SHORT_SIDE))], f'{w}x{h} pixels')
+        if count > 1:
+            return _pictures(count, render, pages, detail)
+        if detail == 'close':
+            return Pages([_encode(q) for q in _quarters(render(1, MODEL_SHORT_SIDE * 2))],
+                         f'{w}x{h} pixels, enlarged, in four quarters: top left, top right, bottom left, bottom right')  # fmt: skip
+        return Pages([_encode(render(1, MODEL_SHORT_SIDE))], f'{w}x{h} pixels')
 
 
 # Word to PDF ---------------------------------------------------------------------------------------------------------
