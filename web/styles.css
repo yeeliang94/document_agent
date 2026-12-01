@@ -1,24 +1,35 @@
-/* Document Intelligence. Neutral greys, one accent, flat panels, pill buttons. Spacing scale: 4 8 12 16 24 32 48. */
+/* Document Intelligence. See DESIGN.md. Arial, four type sizes, two corners (8 for controls, 12 for panels),
+   spacing 4 8 16 24 32, flat grey panels on white and no divider lines. */
 :root {
   --bg: #ffffff;
   --panel: #f5f5f6;
   --sheet: #ffffff;
   --text: #18181b;
-  --muted: #6e6e76;
-  --faint: #a3a3ab;
-  --line: #e7e7ea;
+  --muted: #66666e;
+  --line: #e7e7ea; /* only the lines of a spreadsheet shown in the file viewer */
   --accent: #2f6fdb;
+  --accent-fg: #2557b0;
   --accent-bg: #e8f0fd;
   --ok-bg: #e6f3e6;
   --ok-fg: #24592a;
   --warn-bg: #fbf0dc;
   --warn-fg: #6b4206;
-  --bad-bg: #fbe9e9;
-  --bad-fg: #7a2020;
-  --grey-bg: #ececee;
-  --grey-fg: #55555c;
+  --bad-bg: #fdecea;
+  --bad-fg: #b42318;
+  --grey-bg: #e9e9ec;
+  --control-edge: #8a8a92; /* 3:1 on white and on the panel: switch off, plan step marks */
+  --hover-dark: #2e2e33;
+  --hover-grey: #dcdce0;
+  --scroll-hover: #a3a3ab;
+  --shadow: 0 8px 24px rgba(24, 24, 27, 0.12);
+  --fs-1: 1.25rem; /* 20: page titles */
+  --fs-2: 1rem; /* 16: section headings */
+  --fs-3: 0.875rem; /* 14: everything else */
+  --fs-4: 0.75rem; /* 12: status labels, file types, code */
+  --font: Arial, Helvetica, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  accent-color: var(--text);
 }
 * {
   box-sizing: border-box;
@@ -31,12 +42,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font:
-    400 14px/1.55 Geist,
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
+  font: 400 var(--fs-3) / 1.5 var(--font);
   -webkit-font-smoothing: antialiased;
 }
 /* Scroll bars: a thin, faint rounded bar with no track, darker under the pointer. Edge and Chrome draw the
@@ -53,10 +59,10 @@ body {
   background: #d4d4d8;
   background-clip: padding-box;
   border: 2px solid transparent;
-  border-radius: 999px;
+  border-radius: 8px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--faint);
+  background: var(--scroll-hover);
   background-clip: padding-box;
 }
 @supports not selector(::-webkit-scrollbar) {
@@ -96,16 +102,17 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-size: var(--fs-1);
+  font-weight: 700;
+  line-height: 1.4;
+  text-wrap: balance;
 }
 h2 {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: var(--fs-2);
+  font-weight: 700;
 }
 h3 {
-  font-size: 13px;
+  font-size: var(--fs-3);
   font-weight: 400;
   color: var(--muted);
 }
@@ -127,7 +134,7 @@ svg {
 /* Shell */
 .app {
   display: grid;
-  grid-template-columns: var(--side, 232px) 8px minmax(0, 1fr);
+  grid-template-columns: var(--side, 240px) 8px minmax(0, 1fr);
   height: 100dvh;
   position: relative;
 }
@@ -162,43 +169,28 @@ svg {
   content: '';
   width: 2px;
   height: 32px;
-  border-radius: 2px;
-  background: var(--line);
+  border-radius: 0;
+  background: transparent;
   transition: background 0.15s;
 }
 .grip:hover::after,
 .grip:focus-visible::after,
 .dragging .grip::after {
-  background: var(--faint);
+  background: var(--muted);
 }
-/* A full-height line between the run list and the page, with the drag handle on it; at the hidden list's rail
+/* The drag handle between the run list and the page, seen only when pointed at or focused; at the hidden list's rail
    the line sits at the rail's right edge, clear of the show button */
 #side-grip {
   position: relative;
-}
-#side-grip::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-  transform: translateX(-50%);
-  background: var(--line);
 }
 #side-grip::after {
   position: relative;
   width: 4px;
 }
-.app.slim #side-grip::before {
-  left: auto;
-  right: 0;
-  transform: none;
-}
 .grip:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-  border-radius: 4px;
+  border-radius: 8px;
 }
 .dragging {
   cursor: col-resize;
@@ -208,19 +200,24 @@ svg {
   transition: none;
 }
 .side {
-  padding: 24px 12px 16px;
+  padding: 24px 16px 16px;
   display: flex;
   flex-direction: column;
   gap: 24px;
   min-height: 0;
 }
 .brand {
-  font-weight: 500;
-  font-size: 15px;
-  padding: 0 12px;
+  font-weight: 700;
+  font-size: var(--fs-2);
+  padding: 0 16px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .side .add {
-  margin: 0 4px;
+  justify-content: flex-start;
 }
 .runs {
   display: flex;
@@ -231,15 +228,16 @@ svg {
   min-height: 0;
 }
 .runs h3 {
-  padding: 0 12px 8px;
+  padding: 0 16px 8px;
 }
 .item {
   display: flex;
   align-items: center;
   gap: 8px;
   text-align: left;
-  padding: 8px 12px;
-  border-radius: 12px;
+  padding: 0 16px;
+  min-height: 36px;
+  border-radius: 8px;
   color: var(--muted);
   transition: background 0.15s;
   flex: none;
@@ -258,20 +256,20 @@ svg {
   flex: 1;
 }
 .item time {
-  color: var(--faint);
-  font-size: 12px;
+  color: var(--muted);
+  font-size: var(--fs-3);
   white-space: nowrap;
 }
 .item i {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: 8px;
   background: var(--accent);
   flex: none;
   animation: pulse 1.4s ease-in-out infinite;
 }
 .item i.ask {
-  background: #c98a1b;
+  background: var(--warn-fg);
   animation: none;
 }
 .foot {
@@ -301,8 +299,9 @@ body.loading #main {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 8px 16px;
-  border-radius: 999px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
   white-space: nowrap;
   transition:
     background 0.15s,
@@ -315,7 +314,6 @@ body.loading #main {
 .btn.primary {
   background: var(--text);
   color: #fff;
-  font-weight: 500;
 }
 .dialog-body .muted {
   color: var(--muted);
@@ -326,16 +324,15 @@ body.loading #main {
   color: #fff;
 }
 .btn.primary:hover:not(:disabled) {
-  background: #2e2e33;
+  background: var(--hover-dark);
 }
 .btn.quiet {
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--grey-bg);
 }
-.btn.quiet:hover {
-  background: var(--panel);
+.btn.quiet:hover:not(:disabled) {
+  background: var(--hover-grey);
 }
 .btn.text {
-  padding: 8px 12px;
   color: var(--muted);
 }
 .btn.text:hover {
@@ -347,9 +344,9 @@ body.loading #main {
   transform: none;
 }
 .icon-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -364,19 +361,16 @@ body.loading #main {
   background: none;
 }
 .pill {
-  display: inline-block;
-  font-size: 12px;
-  line-height: 20px;
-  padding: 0 10px;
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-4);
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
   background: var(--grey-bg);
-  color: var(--grey-fg);
+  color: var(--text);
   white-space: nowrap;
   flex: none;
-}
-.pill.ok {
-  background: var(--ok-bg);
-  color: var(--ok-fg);
 }
 .pill.warn {
   background: var(--warn-bg);
@@ -388,11 +382,10 @@ body.loading #main {
 }
 .pill.live {
   background: var(--accent-bg);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .tag {
-  font-size: 10px;
-  letter-spacing: 0.04em;
+  font-size: var(--fs-4);
   color: var(--muted);
   width: 32px;
   flex: none;
@@ -400,14 +393,14 @@ body.loading #main {
 }
 .notice {
   margin: 16px 32px 0;
-  padding: 12px 16px;
+  padding: 16px 16px;
   border-radius: 12px;
   background: var(--warn-bg);
   color: var(--warn-fg);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
 }
 .notice.bad {
   background: var(--bad-bg);
@@ -416,7 +409,7 @@ body.loading #main {
 
 /* After a client's first run: one slim line, opened to list what to keep (clients.js offerHtml) */
 .offer {
-  margin: 0 32px 12px;
+  margin: 0 32px 16px;
   background: var(--panel);
   border-radius: 12px;
 }
@@ -424,9 +417,9 @@ body.loading #main {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px 6px 16px;
+  padding: 8px 8px 8px 16px;
   min-height: 44px;
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .offer-line .open {
   display: flex;
@@ -452,12 +445,12 @@ body.loading #main {
   padding: 0 16px 16px 36px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  font-size: 13px;
+  gap: 16px;
+  font-size: var(--fs-3);
 }
 .offer-body ul {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -468,7 +461,7 @@ body.loading #main {
 }
 @media (max-width: 1000px) {
   .offer {
-    margin: 0 16px 12px;
+    margin: 0 16px 16px;
   }
   .offer-body {
     padding-left: 16px;
@@ -499,9 +492,10 @@ body.loading #main {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 24px 32px 12px;
-  min-height: 72px;
+  gap: 8px 16px;
+  margin-top: 16px;
+  padding: 0 32px 8px;
+  min-height: 72px; /* the title's line sits 48px down, level with the Files panel heading */
 }
 .chat-head h1 {
   flex: 1 1 200px;
@@ -523,9 +517,9 @@ body.loading #main {
 .stages {
   display: flex;
   gap: 8px;
-  padding: 0 32px 12px;
-  color: var(--faint);
-  font-size: 13px;
+  padding: 0 32px 16px;
+  color: var(--muted);
+  font-size: var(--fs-3);
   flex-wrap: wrap;
 }
 .stages:empty {
@@ -544,7 +538,7 @@ body.loading #main {
 }
 /* The agent's plan, pinned under the stage line */
 .plan-wrap {
-  padding: 0 32px 12px;
+  padding: 0 32px 16px;
 }
 .plan-wrap:empty {
   display: none;
@@ -560,16 +554,16 @@ body.loading #main {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 12px 16px;
+  padding: 16px 16px;
   text-align: left;
   min-width: 0;
 }
 .plan-head h2 {
-  font-size: 14px;
+  font-size: var(--fs-3);
 }
 .plan-head .count {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
   white-space: nowrap;
 }
 .plan-head svg {
@@ -577,7 +571,7 @@ body.loading #main {
   height: 14px;
   margin-left: auto;
   flex: none;
-  color: var(--faint);
+  color: var(--muted);
   transition: transform 0.2s;
 }
 .plan.open .plan-head svg {
@@ -587,7 +581,7 @@ body.loading #main {
   display: flex;
   list-style: none;
   margin: 0;
-  padding: 0 16px 12px;
+  padding: 0 16px 16px;
   flex-direction: column;
 }
 /* Folded, only the step going on now shows; the others are tucked away and slide in when the plan opens. */
@@ -617,8 +611,8 @@ body.loading #main {
   flex-wrap: wrap; /* in a narrow column a step's result moves under it rather than shrink to a few letters */
   gap: 0 8px;
   align-items: flex-start;
-  font-size: 13px;
-  padding: 2px 0;
+  font-size: var(--fs-3);
+  padding: 4px 0;
 }
 /* Each step's mark: its number while it waits, a spinning ring round it while it goes on, a tick once done. */
 .plan li .mark {
@@ -626,12 +620,12 @@ body.loading #main {
   flex: none;
   width: 20px;
   height: 20px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--line);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px var(--control-edge);
   display: grid;
   place-items: center;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--fs-4);
+  font-weight: 700;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -650,7 +644,6 @@ body.loading #main {
 .plan li .what {
   flex: 1 1 16em;
   min-width: 0;
-  padding-top: 1px;
 }
 .plan li.done .what,
 .plan li.later .what {
@@ -663,8 +656,8 @@ body.loading #main {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 50%;
-  border: 1.5px solid transparent;
+  border-radius: 8px;
+  border: 2px solid transparent;
   border-top-color: var(--accent);
   animation: spin 0.8s linear infinite;
 }
@@ -675,29 +668,24 @@ body.loading #main {
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--mono);
-  font-size: 12px;
-  line-height: 20px;
+  font-size: var(--fs-4);
+  line-height: 1.25rem;
   color: var(--muted);
   white-space: nowrap;
 }
 .plan li s {
   display: block;
-  color: var(--faint);
-}
-.plan li .pill {
-  font-size: 11px;
-  line-height: 18px;
-  padding: 0 8px;
+  color: var(--muted);
 }
 .pill.new {
   background: var(--accent-bg);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .scroll {
   flex: 1;
   overflow: auto;
   min-height: 0;
-  padding: 12px 32px 24px;
+  padding: 16px 32px 24px;
 }
 .thread {
   max-width: 720px;
@@ -725,7 +713,7 @@ body.loading #main {
   max-width: 80%;
   background: var(--panel);
   border-radius: 12px;
-  padding: 12px 16px;
+  padding: 16px 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -761,7 +749,7 @@ body.loading #main {
   transform: rotate(90deg);
 }
 .grp-head time {
-  color: var(--faint);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .grp-head .flagged {
@@ -769,9 +757,8 @@ body.loading #main {
 }
 .grp-body {
   display: flex;
-  margin: 4px 0 4px 6px;
-  padding-left: 16px;
-  border-left: 1px solid var(--line);
+  margin: 4px 0;
+  padding-left: 24px;
   flex-direction: column;
   gap: 4px;
 }
@@ -782,7 +769,7 @@ body.loading #main {
   column-gap: 8px;
   align-items: baseline;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
   min-width: 0;
 }
 .step .words {
@@ -793,7 +780,7 @@ body.loading #main {
   grid-column: 2;
   display: flex;
   flex-wrap: wrap;
-  gap: 0 12px;
+  gap: 0 16px;
   min-width: 0;
 }
 .step .file {
@@ -803,10 +790,10 @@ body.loading #main {
   max-width: 180px;
 }
 button.file:hover {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .step .more {
-  color: var(--faint);
+  color: var(--muted);
   flex: none;
 }
 .step.flag,
@@ -817,7 +804,7 @@ button.file:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-3);
   min-height: 24px;
 }
 .live b {
@@ -833,7 +820,7 @@ button.file:hover {
   white-space: nowrap;
 }
 .live time {
-  color: var(--faint);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
   flex: none;
 }
@@ -848,7 +835,7 @@ button.file:hover {
   grid-column: 3;
   grid-row: 1;
   padding-left: 8px;
-  color: var(--faint);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 /* A run's work folded by stage, each action readable in full */
@@ -877,7 +864,7 @@ button.file:hover {
   transform: rotate(90deg);
 }
 .stage-head .name {
-  font-weight: 500;
+  font-weight: 700;
   white-space: nowrap;
 }
 .stage-head .sum {
@@ -896,15 +883,14 @@ button.file:hover {
   color: var(--warn-fg);
 }
 .stage-head time {
-  color: var(--faint);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .stage-body {
   display: flex;
-  margin: 4px 0 4px 6px;
-  padding-left: 16px;
-  border-left: 1px solid var(--line);
+  margin: 4px 0;
+  padding-left: 24px;
   flex-direction: column;
   gap: 8px;
 }
@@ -917,16 +903,16 @@ button.file:hover {
 .th-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  padding: 2px 0;
+  gap: 4px;
+  font-size: var(--fs-3);
+  padding: 4px 0;
   text-align: left;
 }
 .th-head svg {
   width: 12px;
   height: 12px;
   flex: none;
-  color: var(--faint);
+  color: var(--muted);
   transition: transform 0.2s;
 }
 .thought.open .th-head svg {
@@ -937,12 +923,12 @@ button.file:hover {
 }
 .th-text {
   color: var(--muted);
-  font-size: 13px;
-  padding: 4px 0 4px 18px;
+  font-size: var(--fs-3);
+  padding: 4px 0 4px 16px;
   max-width: 62ch;
 }
 .th-text p + p {
-  margin-top: 12px;
+  margin-top: 16px;
 }
 .th-text .th-sub {
   color: var(--text);
@@ -950,19 +936,19 @@ button.file:hover {
 .acts {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .acts:empty {
   display: none;
 }
 .acts.under {
-  padding-left: 18px;
+  padding-left: 16px;
 }
 .change {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-size: 13px;
+  gap: 4px;
+  font-size: var(--fs-3);
   color: var(--muted);
   padding: 8px 0 4px;
 }
@@ -973,7 +959,7 @@ button.file:hover {
 .step.act {
   width: calc(100% + 16px);
   margin: 0 -8px;
-  padding: 2px 8px;
+  padding: 4px 8px;
   border-radius: 8px;
   text-align: left;
 }
@@ -987,13 +973,13 @@ button.file:hover {
 }
 .detail {
   background: var(--panel);
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 8px 8px;
   margin: 0 -8px 8px;
   padding: 4px 16px 16px;
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
-  gap: 12px 16px;
-  font-size: 13px;
+  gap: 16px 16px;
+  font-size: var(--fs-3);
 }
 .detail dt {
   color: var(--muted);
@@ -1011,8 +997,9 @@ button.file:hover {
 }
 .detail .chip {
   max-width: 100%;
-  padding: 2px 10px;
-  font-size: 12px;
+  padding: 4px 8px;
+  min-height: 0;
+  font-size: var(--fs-4);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1022,8 +1009,8 @@ button.file:hover {
   margin: 0;
   background: var(--sheet);
   border-radius: 12px;
-  padding: 12px;
-  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  padding: 16px;
+  font: var(--fs-4)/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 260px;
@@ -1031,10 +1018,10 @@ button.file:hover {
 }
 .detail .back {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 16px;
 }
 .detail .faint {
-  color: var(--faint);
+  color: var(--muted);
 }
 .detail .code {
   color: var(--muted);
@@ -1049,7 +1036,7 @@ button.file:hover {
   flex: none;
   display: grid;
   place-items: center;
-  color: var(--faint);
+  color: var(--muted);
 }
 .step .sm {
   grid-column: 1;
@@ -1068,15 +1055,15 @@ button.file:hover {
   content: '';
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: #c98a1b;
+  border-radius: 8px;
+  background: var(--warn-fg);
 }
 .sm.now::before {
   content: '';
   width: 10px;
   height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  border: 2px solid var(--control-edge);
   border-top-color: var(--accent);
   animation: spin 0.8s linear infinite;
 }
@@ -1148,7 +1135,7 @@ button.file:hover {
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 .card.ask,
 .card.warn {
@@ -1170,12 +1157,12 @@ button.file:hover {
 .card details summary {
   cursor: pointer;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
   width: fit-content;
 }
 .card details pre {
   margin: 8px 0 0;
-  font: 12px/1.5 var(--mono);
+  font: var(--fs-4)/1.5 var(--mono);
   color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1195,12 +1182,11 @@ button.file:hover {
 .filerow {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
 }
 .filerow + .filerow {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+  padding-top: 8px;
 }
 /* A file card's name takes the room left; when the card is narrow, the name keeps its own line and the status and
    Download move under it. */
@@ -1222,11 +1208,11 @@ button.file:hover {
 .file-acts {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   flex: none;
 }
 .filerow .name:hover {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 /* The report a finished run ends with (thread.js reportCard) */
 .report {
@@ -1249,18 +1235,18 @@ button.file:hover {
 }
 .report ul {
   margin: 0;
-  padding-left: 20px;
+  padding-left: 24px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   overflow-wrap: anywhere;
 }
 .card.deliver {
-  padding: 12px 16px;
+  padding: 16px 16px;
 }
 .report .spent {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
   font-variant-numeric: tabular-nums;
   margin-top: -8px;
 }
@@ -1272,11 +1258,11 @@ button.file:hover {
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 .question h2 {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: var(--fs-2);
+  font-weight: 700;
   margin: 0;
   text-wrap: pretty;
 }
@@ -1287,7 +1273,7 @@ button.file:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--fs-3);
   color: var(--muted);
 }
 .q-facts li {
@@ -1306,7 +1292,7 @@ button.file:hover {
   overflow-wrap: anywhere;
 }
 .q-facts .where {
-  color: var(--faint);
+  color: var(--muted);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1327,22 +1313,22 @@ button.file:hover {
 .opt,
 .own {
   display: flex;
-  gap: 12px;
+  gap: 16px;
   width: 100%;
   background: var(--bg);
-  border-radius: 12px;
-  border: 1px solid transparent;
+  border-radius: 8px;
 }
 .opt {
   align-items: flex-start;
   text-align: left;
-  padding: 12px;
+  padding: 16px;
 }
 .opt:hover:not(:disabled) {
-  border-color: var(--line);
+  background: var(--grey-bg);
 }
 .own:focus-within {
-  border-color: var(--text);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .opt:disabled {
   cursor: default;
@@ -1351,13 +1337,13 @@ button.file:hover {
 .opt kbd,
 .best kbd,
 .own kbd {
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 20px;
+  font-size: var(--fs-4);
+  font-weight: 700;
+  line-height: 24px;
   font-family: inherit;
-  width: 20px;
-  height: 20px;
-  border-radius: 999px;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
   background: var(--panel);
   color: var(--muted);
   text-align: center;
@@ -1375,11 +1361,11 @@ button.file:hover {
 }
 .opt-detail {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .own {
   align-items: center;
-  padding: 8px 8px 8px 12px;
+  padding: 8px 8px 8px 16px;
 }
 .own textarea {
   flex: 1;
@@ -1387,8 +1373,9 @@ button.file:hover {
   background: none;
   resize: none;
   outline: none;
-  padding: 6px 0;
-  height: 34px;
+  padding: 8px 0;
+  line-height: 1.25rem;
+  height: calc(1.25rem + 16px);
   max-height: 140px;
 }
 .q-foot {
@@ -1399,7 +1386,7 @@ button.file:hover {
 .q-foot .skip {
   margin-left: auto;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .q-foot .skip:hover:not(:disabled) {
   color: var(--text);
@@ -1409,7 +1396,7 @@ button.file:hover {
 .best {
   background: var(--bg);
   border-radius: 12px;
-  padding: 12px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1417,7 +1404,7 @@ button.file:hover {
 .best-top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
 }
 .best-top > span:nth-child(2) {
   flex: 1;
@@ -1432,8 +1419,8 @@ button.file:hover {
 .more-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 4px;
+  font-size: var(--fs-3);
   color: var(--muted);
   padding: 4px 0;
 }
@@ -1463,7 +1450,7 @@ button.file:hover {
 .src {
   background: var(--panel);
   border-radius: 12px;
-  padding: 12px 16px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1474,7 +1461,7 @@ button.file:hover {
   flex-wrap: wrap; /* where and what it was used for move under a long file name rather than squeeze it */
   align-items: center;
   gap: 0 8px;
-  font-size: 13px;
+  font-size: var(--fs-3);
   min-width: 0;
 }
 .src-where .file {
@@ -1484,7 +1471,7 @@ button.file:hover {
   white-space: nowrap;
 }
 .src-where .at {
-  color: var(--faint);
+  color: var(--muted);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1493,7 +1480,7 @@ button.file:hover {
 .src-where .used {
   margin-left: auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-3);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1501,7 +1488,7 @@ button.file:hover {
 }
 .src q {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-4);
   quotes: none;
   overflow-wrap: anywhere;
 }
@@ -1519,18 +1506,15 @@ button.file:hover {
   background: var(--panel);
   border-radius: 12px;
   padding: 8px;
-  transition: box-shadow 0.15s;
 }
 .composer .line {
   display: flex;
   align-items: flex-end;
   gap: 8px;
 }
-.composer .line .icon-btn {
-  height: 34px;
-}
 .composer form:focus-within {
-  box-shadow: inset 0 0 0 1px var(--faint);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .composer textarea {
   flex: 1;
@@ -1538,17 +1522,18 @@ button.file:hover {
   background: none;
   resize: none;
   outline: none;
-  padding: 6px 0;
-  height: 34px;
+  padding: 8px 0;
+  line-height: 1.25rem;
+  height: calc(1.25rem + 16px);
   max-height: 140px;
 }
 .composer textarea:disabled {
-  color: var(--faint);
+  color: var(--muted);
 }
 .send {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   background: var(--text);
   color: #fff;
   display: grid;
@@ -1589,7 +1574,7 @@ button.file:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   min-height: 40px;
 }
 /* A heading with controls beside it that may drop to a second line on a narrow screen */
@@ -1602,7 +1587,7 @@ button.file:hover {
 .row-end {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   flex: none;
 }
 .page-head .controls {
@@ -1638,18 +1623,15 @@ button.file:hover {
   padding: 4px 16px;
 }
 .rows > h2 {
-  padding: 12px 0 4px;
+  padding: 16px 0 4px;
 }
 .row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 0;
+  padding: 16px 0;
   min-height: 56px;
-}
-.row + .row {
-  border-top: 1px solid var(--line);
 }
 .row > span:first-child {
   color: var(--muted);
@@ -1674,8 +1656,9 @@ button.file:hover {
 .field {
   border: 0;
   background: var(--sheet);
-  border-radius: 12px;
-  padding: 8px 12px;
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 0 16px;
   min-width: 0;
 }
 .row input[type='number'] {
@@ -1689,12 +1672,12 @@ button.file:hover {
 .seg {
   display: inline-flex;
   background: var(--sheet);
-  border-radius: 999px;
-  padding: 4px;
+  border-radius: 8px;
 }
 .seg button {
-  padding: 4px 12px;
-  border-radius: 999px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
   color: var(--muted);
 }
 .seg button.on {
@@ -1704,8 +1687,8 @@ button.file:hover {
 .switch {
   width: 36px;
   height: 20px;
-  border-radius: 999px;
-  background: #cfcfd4;
+  border-radius: 8px;
+  background: var(--control-edge);
   position: relative;
   flex: none;
   transition: background 0.15s;
@@ -1717,7 +1700,7 @@ button.file:hover {
   left: 2px;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
+  border-radius: 8px;
   background: #fff;
   transition: transform 0.15s;
 }
@@ -1733,13 +1716,12 @@ button.file:hover {
   align-items: center;
   gap: 4px;
   background: var(--sheet);
-  border-radius: 999px;
-  padding: 2px;
+  border-radius: 8px;
 }
 .stepper button {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
 }
 .stepper button:hover:not(:disabled) {
   background: var(--panel);
@@ -1778,7 +1760,7 @@ button.file:hover {
   flex-basis: 100%;
   text-align: right;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .start-row .hint:empty {
   display: none;
@@ -1789,10 +1771,11 @@ button.file:hover {
   flex-wrap: wrap;
 }
 .filter button {
-  padding: 4px 12px;
-  border-radius: 999px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .filter button.on {
   background: var(--sheet);
@@ -1805,32 +1788,40 @@ button.file:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 .toolbar input {
   border: 0;
   background: var(--panel);
-  border-radius: 12px;
-  padding: 8px 12px;
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 0 16px;
   width: 240px;
   max-width: 100%;
 }
 .table {
-  width: 100%;
-  border-collapse: collapse;
+  width: calc(100% + 32px);
+  margin-inline: -16px; /* the cells' padding frames the hover fill; the text still lines up with the page */
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .table th {
   text-align: left;
   font-weight: 400;
   color: var(--muted);
-  padding: 0 12px 12px 0;
+  padding: 0 16px 8px;
   white-space: nowrap;
 }
 .table td {
-  padding: 12px 12px 12px 0;
-  border-top: 1px solid var(--line);
+  padding: 8px 16px;
   vertical-align: top;
+}
+.table td:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.table td:last-child {
+  border-radius: 0 8px 8px 0;
 }
 .table tbody tr {
   cursor: pointer;
@@ -1854,12 +1845,12 @@ button.file:hover {
   gap: 4px 24px;
   background: var(--panel);
   border-radius: 12px;
-  padding: 12px 16px;
+  padding: 16px 16px;
 }
 .facts div {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   padding: 4px 0;
 }
 .facts span {
@@ -1867,7 +1858,7 @@ button.file:hover {
 }
 .empty {
   color: var(--muted);
-  padding: 12px 0;
+  padding: 16px 0;
 }
 
 /* Files panel */
@@ -1886,8 +1877,8 @@ button.file:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 16px 16px 12px 24px;
-  min-height: 60px;
+  padding: 0 16px 0 24px;
+  min-height: 64px;
 }
 .files-head h2 {
   flex: 1 1 0;
@@ -1922,8 +1913,8 @@ button.file:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
+  min-height: 36px;
+  padding: 4px 0;
   text-align: left;
   width: 100%;
   min-width: 0;
@@ -1936,19 +1927,17 @@ button.file:hover {
   white-space: nowrap;
 }
 .list .empty {
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
+  padding: 8px 0;
 }
 .folder {
-  color: var(--faint);
-  font-size: 12px;
-  padding: 12px 0 4px;
+  color: var(--muted);
+  font-size: var(--fs-4);
+  padding: 16px 0 4px;
   overflow-wrap: anywhere;
 }
 .fix {
   margin: 0;
-  padding: 10px 0 0 20px;
-  border-top: 1px solid var(--line);
+  padding: 8px 0 0 24px;
   color: var(--warn-fg);
   display: flex;
   flex-direction: column;
@@ -1958,12 +1947,12 @@ button.file:hover {
 
 /* A run with many files: compact rows, names cut in the middle, folders that fold, a find box and filter chips */
 button.frow {
-  border-top: 0;
-  padding: 5px 8px;
+  min-height: 28px;
+  padding: 4px 8px;
   margin: 0 -8px;
   width: calc(100% + 16px);
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 button.frow:hover {
   background: var(--grey-bg);
@@ -1987,8 +1976,8 @@ div.frow button.name {
 /* A comment waiting to be sent that is a note on a file the agent was given, not a change */
 .frow .kind {
   flex: none;
-  color: var(--faint);
-  font-size: 13px;
+  color: var(--muted);
+  font-size: var(--fs-3);
 }
 /* A file name cut in the middle (core.js nameHtml): the start gives way, down to a few letters; the end and the
    file type stay. */
@@ -2011,10 +2000,9 @@ div.frow button.name {
 .frow mark {
   background: var(--warn-bg);
   color: inherit;
-  border-radius: 2px;
 }
 .list .count {
-  color: var(--faint);
+  color: var(--muted);
   font-weight: 400;
 }
 .sift {
@@ -2028,9 +2016,9 @@ div.frow button.name {
   align-items: center;
   gap: 8px;
   background: var(--sheet);
-  border-radius: 12px;
-  padding: 4px 12px;
-  color: var(--faint);
+  border-radius: 8px;
+  padding: 4px 16px;
+  color: var(--muted);
 }
 .source-find svg {
   width: 16px;
@@ -2044,11 +2032,12 @@ div.frow button.name {
   outline: none;
   background: none;
   padding: 4px 0;
-  font-size: 13px;
+  font-size: var(--fs-3);
   color: var(--text);
 }
 .source-find:focus-within {
-  box-shadow: 0 0 0 2px var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .chips {
   display: flex;
@@ -2056,9 +2045,10 @@ div.frow button.name {
   flex-wrap: wrap;
 }
 .chips button {
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: 12px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: var(--fs-4);
   color: var(--muted);
 }
 .chips button[aria-pressed='true'] {
@@ -2068,13 +2058,13 @@ div.frow button.name {
 .fold {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   width: calc(100% + 16px);
   margin: 0 -8px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: 8px;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--fs-3);
   color: var(--muted);
 }
 .fold:hover {
@@ -2097,19 +2087,19 @@ div.frow button.name {
   white-space: nowrap;
 }
 .fold .count {
-  font-size: 12px;
-  color: var(--faint);
+  font-size: var(--fs-4);
+  color: var(--muted);
 }
 .fold.checks {
   color: var(--text);
-  font-weight: 500;
+  font-weight: 700;
 }
 .inside {
-  padding-left: 14px;
+  padding-left: 16px;
 }
 .check-list {
-  padding: 0 0 4px 18px;
-  font-size: 13px;
+  padding: 0 0 4px 16px;
+  font-size: var(--fs-3);
 }
 .check-list div {
   display: flex;
@@ -2119,7 +2109,7 @@ div.frow button.name {
   padding: 4px 0;
 }
 .list .folder {
-  padding: 8px 0 2px;
+  padding: 8px 0 4px;
 }
 
 /* Under an open file's name: sheet tabs that scroll sideways, what the agent made of the file, and Changes */
@@ -2142,9 +2132,10 @@ div.frow button.name {
   display: none;
 }
 .file-bar .tabs button {
-  padding: 2px 12px;
-  border-radius: 999px;
-  font-size: 13px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: var(--fs-3);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -2157,8 +2148,8 @@ div.frow button.name {
 }
 .reason {
   color: var(--muted);
-  font-size: 13px;
-  margin: -12px 0 0;
+  font-size: var(--fs-3);
+  margin: -16px 0 0;
 }
 .comment-btn[aria-pressed='true'],
 .comment-btn[aria-pressed='true']:hover {
@@ -2173,7 +2164,7 @@ div.frow button.name {
   align-items: center;
   flex-wrap: wrap;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .sheet {
   background: var(--sheet);
@@ -2191,7 +2182,7 @@ div.frow button.name {
 }
 .grid {
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-3);
   min-width: 100%;
 }
 /* The sheet shows lines between columns, like Excel. They are drawn as inset shadows, not borders, so a file's
@@ -2207,13 +2198,13 @@ div.frow button.name {
     inset 0 -1px 0 var(--line),
     var(--col);
   font-weight: 400;
-  color: var(--faint);
-  padding: 8px 12px;
+  color: var(--muted);
+  padding: 8px 16px;
   text-align: left;
   z-index: 1;
 }
 .grid td {
-  padding: 8px 12px;
+  padding: 8px 16px;
   border-top: 1px solid var(--line);
   box-shadow: var(--col);
   white-space: nowrap;
@@ -2223,7 +2214,7 @@ div.frow button.name {
 }
 .grid td:first-child,
 .grid th:first-child {
-  color: var(--faint);
+  color: var(--muted);
   text-align: right;
   position: sticky;
   left: 0;
@@ -2254,7 +2245,7 @@ div.frow button.name {
     var(--col);
 }
 .grid tbody tr.sel td:first-child {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .proof {
   display: flex;
@@ -2267,7 +2258,7 @@ div.frow button.name {
   background: var(--sheet);
   border-radius: 12px;
   padding: 32px;
-  font-size: 13px;
+  font-size: var(--fs-3);
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2286,15 +2277,14 @@ div.frow button.name {
   max-width: 100%;
   height: auto;
   display: block;
-  border-radius: 4px;
 }
 .pager {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 16px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 
 /* Playbooks: the list, instructions with a proposed change, skills and history */
@@ -2315,12 +2305,12 @@ div.frow button.name {
   text-align: left;
 }
 .row.link svg {
-  color: var(--faint);
+  color: var(--muted);
 }
 .row .name {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   flex: 1;
   color: var(--text);
@@ -2328,11 +2318,11 @@ div.frow button.name {
 }
 .row.link:hover .name > span:first-child,
 .name.link:hover > span:first-child {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .name .desc {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2356,12 +2346,12 @@ div.frow button.name {
 }
 .row .when {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
   white-space: nowrap;
 }
 .btn.small {
-  padding: 4px 12px;
-  font-size: 13px;
+  min-height: 28px;
+  padding: 0 8px;
 }
 /* The instructions box leaves room under it for the request box and Save, so both stay in view. */
 .box.tall.book textarea {
@@ -2376,7 +2366,8 @@ div.frow button.name {
   gap: 8px;
 }
 .ask:focus-within {
-  box-shadow: inset 0 0 0 1px var(--faint);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .ask input {
   flex: 1;
@@ -2384,7 +2375,7 @@ div.frow button.name {
   border: 0;
   background: none;
   outline: none;
-  padding: 6px 0;
+  padding: 8px 0;
 }
 .saved {
   display: flex;
@@ -2403,7 +2394,7 @@ div.frow button.name {
 .diff {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 .diff p {
   white-space: pre-wrap;
@@ -2411,8 +2402,7 @@ div.frow button.name {
 }
 .diff .del,
 .diff .add {
-  border-radius: 4px;
-  padding: 2px 4px;
+  padding: 0 4px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
@@ -2450,7 +2440,7 @@ div.frow button.name {
   color: var(--muted);
 }
 .version-head .title p {
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .version-head .steps {
   display: flex;
@@ -2459,44 +2449,42 @@ div.frow button.name {
 }
 .version .seg {
   background: var(--panel);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .viewbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 .legend {
   display: flex;
-  gap: 12px;
-  font-size: 13px;
+  gap: 16px;
+  font-size: var(--fs-3);
   color: var(--muted);
 }
 .legend span::before {
   content: '';
   display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  margin-right: 6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  margin-right: 8px;
   vertical-align: -1px;
 }
 .legend .back::before {
-  background: var(--ok-bg);
-  box-shadow: inset 0 0 0 1px var(--ok-fg);
+  background: var(--ok-fg);
 }
 .legend .gone::before {
-  background: var(--bad-bg);
-  box-shadow: inset 0 0 0 1px var(--bad-fg);
+  background: var(--bad-fg);
 }
 .version .end {
   align-items: center;
   flex-wrap: wrap;
 }
 .version .hint {
-  font-size: 13px;
+  font-size: var(--fs-3);
   text-align: right;
 }
 .dialog-body {
@@ -2514,16 +2502,14 @@ div.frow button.name {
 .dialog-body .field {
   border: 0;
   background: var(--panel);
-  border-radius: 12px;
-  padding: 8px 12px;
   color: var(--text);
 }
 .dialog-body .field.bad {
-  box-shadow: inset 0 0 0 1px var(--bad-fg);
+  background: var(--bad-bg);
 }
 .dialog-body .problem {
   margin: -8px 0 0;
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 
 /* Comments pinned to a file: the spots, the pins, the box to write one in, and the strip that sends them */
@@ -2541,9 +2527,6 @@ div.frow button.name {
   background: var(--ok-bg) !important;
   color: var(--ok-fg) !important;
 }
-.doc .ln {
-  border-radius: 4px;
-}
 .doc .ln.changed {
   background: var(--ok-bg);
   color: var(--ok-fg);
@@ -2558,11 +2541,11 @@ div.frow button.name {
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 50%;
+  border-radius: 8px;
   background: var(--accent);
   color: #fff;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-4);
+  font-weight: 700;
   font-style: normal;
   text-decoration: none;
   line-height: 1;
@@ -2585,8 +2568,8 @@ div.frow button.name {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px 16px 24px;
+  gap: 16px;
+  padding: 16px 16px 16px 24px;
   color: var(--muted);
 }
 .catch {
@@ -2604,10 +2587,8 @@ div.frow button.name {
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 12px 32px rgba(24, 24, 27, 0.16);
+  gap: 16px;
+  box-shadow: var(--shadow);
 }
 /* Below 560 wide the comment box is a sheet along the bottom, and what it is about scrolls up above it */
 .pop.sheet {
@@ -2631,15 +2612,16 @@ div.frow button.name {
 .pop textarea {
   width: 100%;
   border: 0;
-  border-radius: 12px;
-  padding: 8px 12px;
+  border-radius: 8px;
+  padding: 8px 16px;
   background: var(--panel);
   resize: none;
   height: 88px;
   outline: none;
 }
 .pop textarea:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--faint);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .pop .line {
   display: flex;
@@ -2654,7 +2636,7 @@ div.frow button.name {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   white-space: normal;
 }
 .notes li {
@@ -2665,12 +2647,12 @@ div.frow button.name {
 .notes .file {
   color: var(--text);
   text-decoration: underline;
-  text-decoration-color: var(--faint);
-  text-underline-offset: 3px;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 4px;
 }
 .notes .where {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
   margin: 0 8px;
 }
 
@@ -2678,6 +2660,7 @@ div.frow button.name {
 dialog {
   border: 0;
   border-radius: 12px;
+  box-shadow: var(--shadow);
   padding: 0;
   width: min(760px, calc(100vw - 32px));
   max-height: calc(100dvh - 64px);
@@ -2690,7 +2673,7 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 16px 12px 24px;
+  padding: 16px 16px 16px 24px;
   position: sticky;
   top: 0;
   background: var(--sheet);
@@ -2698,7 +2681,7 @@ dialog::backdrop {
 dialog pre {
   margin: 0;
   padding: 0 24px 24px;
-  font: 12px/1.6 var(--mono);
+  font: var(--fs-4)/1.6 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2717,8 +2700,11 @@ dialog > h3 {
   transform: translate(-50%, 16px);
   background: var(--text);
   color: #fff;
-  padding: 8px 16px;
-  border-radius: 999px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-radius: 8px;
   opacity: 0;
   pointer-events: none;
   transition:
@@ -2766,7 +2752,7 @@ dialog > h3 {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 12px 16px;
+    padding: 16px 16px;
   }
   .topnav .brand {
     padding: 0;
@@ -2778,8 +2764,9 @@ dialog > h3 {
   .topnav select {
     border: 0;
     background: var(--panel);
-    border-radius: 999px;
-    padding: 8px 12px;
+    border-radius: 8px;
+    min-height: 36px;
+    padding: 0 16px;
     max-width: 140px;
   }
   .work,
@@ -2809,7 +2796,7 @@ dialog > h3 {
     display: none;
   }
   .chat-head {
-    padding: 12px 16px;
+    padding: 16px 16px;
     min-height: 0;
   }
   .chat-head h1 {
@@ -2829,7 +2816,7 @@ dialog > h3 {
     padding: 24px 16px;
   }
   .notice {
-    margin: 12px 16px 0;
+    margin: 16px 16px 0;
   }
   .row {
     flex-wrap: wrap;
@@ -2901,7 +2888,6 @@ dialog > h3 {
   position: absolute;
   border: 2px solid var(--accent);
   background: rgba(47, 111, 219, 0.08);
-  border-radius: 2px;
   pointer-events: none;
 }
 .stage .area.held {
@@ -2916,7 +2902,6 @@ dialog > h3 {
   max-width: 100%;
   border-radius: 8px;
   background-repeat: no-repeat;
-  border: 1px solid var(--line);
 }
 .grid td.held.sel {
   background-color: var(--accent-bg) !important; /* the block being picked shows over a waiting one */
@@ -2927,9 +2912,9 @@ dialog > h3 {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 0 24px 12px;
-  padding: 4px 4px 4px 12px;
-  border-radius: 12px;
+  margin: 0 24px 16px;
+  padding: 0 0 0 16px;
+  border-radius: 8px;
   background: var(--sheet);
   color: var(--muted);
 }
@@ -2955,7 +2940,7 @@ dialog > h3 {
   display: none;
 }
 .find .count {
-  font-size: 13px;
+  font-size: var(--fs-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -2965,7 +2950,6 @@ dialog > h3 {
 mark.hit {
   background: #fff3b0;
   color: inherit;
-  border-radius: 2px;
 }
 mark.hit.now {
   background: #ffd24d;
@@ -2982,10 +2966,10 @@ mark.hit.now {
 .stage .area.found {
   box-sizing: content-box;
   margin: -4px 0 0 -4px;
-  padding: 2px;
-  border-color: var(--accent);
+  padding: 4px;
+  border-color: var(--accent-fg);
   background: rgba(47, 111, 219, 0.06);
-  border-radius: 4px;
+  border-radius: 8px;
 }
 .grid td.found,
 .doc .ln.found {
@@ -2994,7 +2978,7 @@ mark.hit.now {
 }
 .proof .where {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
   flex: none;
 }
 
@@ -3006,8 +2990,8 @@ mark.hit.now {
   gap: 16px;
   min-height: 32px;
   color: var(--muted);
-  font-size: 13px;
-  margin-bottom: -12px; /* sits close above the sheet it describes */
+  font-size: var(--fs-3);
+  margin-bottom: -16px; /* sits close above the sheet it describes */
 }
 .changes .count {
   display: inline-flex;
@@ -3019,15 +3003,15 @@ mark.hit.now {
   align-items: center;
   gap: 8px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .grid td .was {
-  color: var(--faint);
+  color: var(--muted);
   margin-right: 8px;
 }
 .doc .gap,
 .doc .ln.gone {
-  color: var(--faint);
+  color: var(--muted);
 }
 
 /* Files added to a message: waiting in the message box, and on a sent message */
@@ -3049,10 +3033,11 @@ mark.hit.now {
   align-items: center;
   gap: 4px;
   max-width: 240px;
+  min-height: 28px;
   background: var(--sheet);
-  border-radius: 999px;
-  padding: 4px 4px 4px 12px;
-  font-size: 13px;
+  border-radius: 8px;
+  padding: 0 4px 0 8px;
+  font-size: var(--fs-3);
 }
 .chip > span {
   overflow: hidden;
@@ -3060,9 +3045,9 @@ mark.hit.now {
   white-space: nowrap;
 }
 .chip button {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -3076,18 +3061,14 @@ mark.hit.now {
   height: 12px;
 }
 button.chip {
-  padding: 4px 12px;
+  padding: 0 8px;
 }
 button.chip:hover {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 /* A message the agent has not read yet */
 .me.queued {
-  background: var(--sheet);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.me.queued .chip {
-  background: var(--panel);
+  color: var(--muted);
 }
 .queue-foot {
   align-self: flex-end;
@@ -3106,8 +3087,8 @@ button.chip:hover {
   border-radius: 12px;
   background: rgba(232, 240, 253, 0.92);
   box-shadow: inset 0 0 0 2px var(--accent);
-  color: var(--accent);
-  font-weight: 500;
+  color: var(--accent-fg);
+  font-weight: 700;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -3118,16 +3099,15 @@ button.chip:hover {
 .zoom {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
+  gap: 0;
+  border-radius: 8px;
   background: var(--sheet);
   flex: none;
 }
 .zoom button {
-  height: 28px;
-  min-width: 28px;
-  border-radius: 999px;
+  height: 36px;
+  min-width: 36px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -3143,17 +3123,17 @@ button.chip:hover {
   min-width: 52px;
   padding: 0 8px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-3);
   font-variant-numeric: tabular-nums;
 }
 .zoom .fit {
-  padding: 0 10px;
-  font-size: 13px;
+  padding: 0 8px;
+  font-size: var(--fs-3);
 }
 .zoom .fit[aria-pressed='true'],
 .zoom .fit[aria-pressed='true']:hover:not(:disabled) {
   background: var(--accent-bg);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .shot {
   overflow: auto;
@@ -3193,7 +3173,6 @@ button.chip:hover {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  border-right: 1px solid var(--line);
 }
 .pane {
   display: flex;
@@ -3202,7 +3181,7 @@ button.chip:hover {
   min-height: 0;
 }
 .work.full .files-head {
-  padding: 16px 24px 12px 32px;
+  padding: 16px 24px 16px 32px;
 }
 .work.full .files-body {
   padding: 0 32px 24px;
@@ -3240,12 +3219,10 @@ button.chip:hover {
     z-index: 6;
     top: calc(100% + 4px);
     right: 0;
-    padding: 4px;
+    padding: 8px;
     border-radius: 12px;
     background: var(--bg);
-    box-shadow:
-      0 0 0 1px var(--line),
-      0 8px 32px rgba(24, 24, 27, 0.12);
+    box-shadow: var(--shadow);
   }
   .tools .zoom {
     background: var(--panel);
@@ -3269,18 +3246,17 @@ button.chip:hover {
 .came-from {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .came-from td {
-  padding: 12px 0;
-  box-shadow: inset 0 1px 0 var(--line);
+  padding: 8px 0;
   vertical-align: top;
   overflow-wrap: anywhere;
 }
 .came-from td:first-child {
   color: var(--muted);
   width: 120px;
-  padding-right: 12px;
+  padding-right: 16px;
 }
 .came-from td.num {
   text-align: right;
@@ -3307,7 +3283,7 @@ button.chip:hover {
 }
 .pop .seg button {
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 
 /* A Markdown file shown formatted: each line is still its own piece, drawn by its role */
@@ -3327,14 +3303,11 @@ button.chip:hover {
 .doc.md .md-h1,
 .doc.md .md-h2,
 .doc.md .md-h3 {
-  font-weight: 500;
+  font-weight: 700;
   padding-top: 8px;
 }
 .doc.md .md-h1 {
-  font-size: 16px;
-}
-.doc.md .md-h2 {
-  font-size: 14px;
+  font-size: var(--fs-2);
 }
 .doc.md .md-item {
   position: relative;
@@ -3356,18 +3329,17 @@ button.chip:hover {
 }
 .doc.md .md-quote {
   box-shadow: inset 2px 0 0 var(--line);
-  padding-left: 12px;
+  padding-left: 16px;
   color: var(--muted);
 }
 .doc.md .md-code,
 .doc.md .md-table,
 .doc.md code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 .doc.md code {
   background: var(--panel);
-  border-radius: 4px;
   padding: 0 4px;
 }
 .doc.md .md-rule {
@@ -3376,13 +3348,13 @@ button.chip:hover {
   background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat;
 }
 .doc.md strong {
-  font-weight: 500;
+  font-weight: 700;
 }
 
 /* A cell or file the agent names: plain text in the accent colour, so a sentence still reads as a sentence */
 .ref {
   display: inline;
-  color: var(--accent);
+  color: var(--accent-fg);
   text-align: left;
   text-decoration: underline;
   text-decoration-color: rgba(47, 111, 219, 0.3);
@@ -3390,7 +3362,7 @@ button.chip:hover {
   white-space: normal;
 }
 .ref:hover {
-  text-decoration-color: var(--accent);
+  text-decoration-color: var(--accent-fg);
 }
 
 /* The one dropdown: the file's Version menu and what Changes compares with */
@@ -3402,9 +3374,10 @@ button.chip:hover {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 8px 4px 12px;
-  border-radius: 999px;
-  font-size: 13px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: var(--fs-3);
   color: var(--text);
   white-space: nowrap;
 }
@@ -3428,21 +3401,19 @@ button.chip:hover {
   overflow: auto;
   background: var(--bg);
   border-radius: 12px;
-  padding: 4px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 8px 32px rgba(24, 24, 27, 0.12);
+  box-shadow: var(--shadow);
 }
 .drop button {
   display: flex;
   gap: 16px;
-  align-items: baseline;
+  align-items: center;
   text-align: left;
-  padding: 8px 12px;
+  min-height: 36px;
+  padding: 0 8px;
   border-radius: 8px;
-  font-size: 14px;
   color: var(--text);
 }
 .drop button:hover,
@@ -3457,7 +3428,7 @@ button.chip:hover {
   white-space: nowrap;
 }
 .drop .when {
-  font-size: 13px;
+  font-size: var(--fs-3);
   color: var(--muted);
   flex: none;
 }
@@ -3467,7 +3438,7 @@ button.chip:hover {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 16px;
   background: var(--sheet);
   border-radius: 12px;
   padding: 8px 8px 8px 16px;
@@ -3483,17 +3454,17 @@ button.chip:hover {
   background: var(--ok-fg);
 }
 .pin.left {
-  background: var(--grey-fg);
+  background: var(--muted);
 }
 .pin.wait {
-  background: var(--faint);
+  background: var(--muted);
 }
 /* A sent comment's number grows to "1.2" once there is more than one round */
 .pin.still {
   min-width: 20px;
   width: auto;
-  padding: 0 6px;
-  border-radius: 999px;
+  padding: 0 8px;
+  border-radius: 8px;
 }
 .comments .pin,
 .me.round .pin {
@@ -3507,7 +3478,7 @@ button.chip:hover {
   animation: ring 1.2s 2;
 }
 .stage .area.ring {
-  border-color: var(--accent);
+  border-color: var(--accent-fg);
   background: none;
   animation: ring 1.2s 2;
 }
@@ -3533,7 +3504,7 @@ button.chip:hover {
 }
 .me.round .spot {
   display: flex;
-  gap: 12px;
+  gap: 16px;
   align-items: flex-start;
   width: 100%;
   text-align: left;
@@ -3560,7 +3531,7 @@ button.chip:hover {
 .comments-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   min-height: 32px;
 }
 .comments-head h2 {
@@ -3569,7 +3540,7 @@ button.chip:hover {
 .c {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   padding: 16px;
   margin: 0 -16px;
   border-radius: 12px;
@@ -3580,8 +3551,8 @@ button.chip:hover {
 .c-top {
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 13px;
+  gap: 16px;
+  font-size: var(--fs-3);
   color: var(--muted);
 }
 .c-top .where {
@@ -3603,8 +3574,6 @@ button.chip:hover {
 }
 .answer {
   margin-left: 32px;
-  padding-left: 16px;
-  box-shadow: inset 2px 0 0 var(--line);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -3614,7 +3583,7 @@ button.chip:hover {
   overflow-wrap: anywhere;
 }
 .answer .who {
-  font-size: 13px;
+  font-size: var(--fs-3);
   color: var(--muted);
 }
 .answer.pending p {
@@ -3626,7 +3595,7 @@ button.chip:hover {
 .live-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: 8px;
   background: var(--accent);
   animation: pulse 1.4s infinite;
   flex: none;
@@ -3640,8 +3609,8 @@ button.chip:hover {
 .reply textarea {
   border: 0;
   background: var(--sheet);
-  border-radius: 12px;
-  padding: 12px;
+  border-radius: 8px;
+  padding: 16px;
   min-height: 72px;
   resize: none;
   outline: none;
@@ -3666,10 +3635,10 @@ button.chip:hover {
 .resolved {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   padding: 8px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .resolved span:nth-child(2) {
   flex: 1;
@@ -3682,8 +3651,8 @@ button.chip:hover {
 /* The run list: each run's name, its status and a menu to rename or delete it */
 .item.run {
   cursor: pointer;
-  padding: 4px 4px 4px 12px;
-  min-height: 40px;
+  padding: 0 4px 0 16px;
+  min-height: 36px;
   position: relative;
 }
 .run-open {
@@ -3723,9 +3692,10 @@ button.chip:hover {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 36px;
   background: var(--sheet);
-  border-radius: 12px;
-  padding: 0 12px;
+  border-radius: 8px;
+  padding: 0 16px;
   width: 200px;
   flex: none;
   margin-left: auto; /* a field that wraps under its label on a phone stays on the right */
@@ -3734,7 +3704,8 @@ button.chip:hover {
   border: 0;
   background: none;
   border-radius: 0;
-  padding: 8px 0;
+  min-height: 36px;
+  padding: 0;
   width: 100%;
   min-width: 0;
   outline: none;
@@ -3746,16 +3717,16 @@ button.chip:hover {
   text-align: left; /* a price reads "$ 0.40", the sign beside the number */
 }
 .unit:focus-within {
-  box-shadow: 0 0 0 2px var(--accent-bg);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .unit span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-3);
   white-space: nowrap;
 }
-.unit.bad,
-.unit.bad:focus-within {
-  box-shadow: inset 0 0 0 1px var(--bad-fg);
+.unit.bad {
+  background: var(--bad-bg);
 }
 /* A setting's control stays beside its label on a phone: the label wraps onto more lines first. */
 .row.keep > span:first-child {
@@ -3777,7 +3748,7 @@ button.chip:hover {
 }
 .row > .row-note {
   flex-basis: 100%;
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .row-note.muted {
   color: var(--muted);
@@ -3785,15 +3756,15 @@ button.chip:hover {
 .row.err > p {
   flex-basis: 100%;
   text-align: right;
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 
 /* Speak instead of type (web/voice.js): one microphone button on every box. Grey at rest; while listening it is a
    stop button in the accent colour with a soft ring; while the words are written out it spins. */
 .mic {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -3824,7 +3795,7 @@ button.chip:hover {
   animation: mic-ring 1.2s ease-in-out infinite;
 }
 .mic.working {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .mic.working svg {
   animation: mic-spin 1s linear infinite;
@@ -3844,15 +3815,10 @@ button.chip:hover {
   }
 }
 .mic-time {
-  font-size: 13px;
+  font-size: var(--fs-3);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   align-self: center;
-}
-.composer .line .mic,
-.own .mic {
-  height: 34px;
-  width: 34px;
 }
 /* Inside a writing box the button sits in the top-right corner, clear of the text and the resize grip. */
 .box {
@@ -3866,8 +3832,8 @@ button.chip:hover {
 .box > .mic-time {
   position: absolute;
   right: 8px;
-  top: 44px;
-  width: 32px;
+  top: 48px;
+  width: 36px;
   text-align: center;
 }
 .box > textarea {
@@ -3883,13 +3849,13 @@ button.chip:hover {
   top: 4px;
 }
 .mic-box > textarea {
-  padding-right: 40px;
+  padding-right: 48px;
 }
 .mic-box > .mic-time {
   position: absolute;
   right: 4px;
-  top: 40px;
-  width: 32px;
+  top: 44px;
+  width: 36px;
   text-align: center;
 }
 /* A note sits close under its own box, not halfway to the next section. */
@@ -3900,13 +3866,13 @@ button.chip:hover {
 .voice-note {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   border-radius: 12px;
   padding: 8px 8px 8px 16px;
   margin-top: 8px;
   background: var(--bad-bg);
   color: var(--bad-fg);
-  font-size: 13px;
+  font-size: var(--fs-3);
 }
 .voice-note.hint {
   background: none;
@@ -3933,8 +3899,63 @@ button.chip:hover {
   white-space: nowrap;
 }
 .run-open .when {
-  color: var(--faint);
-  font-size: 12px;
-  line-height: 16px;
+  color: var(--muted);
+  font-size: var(--fs-3);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* Windows high contrast: the browser drops fills and shadows, so controls, fields and floating panels get a
+   system-coloured edge to stay visible. */
+@media (forced-colors: active) {
+  .btn,
+  .icon-btn,
+  .send,
+  .mic,
+  .pill,
+  .chip,
+  .seg,
+  .stepper,
+  .zoom,
+  .field,
+  .row input,
+  .row select,
+  .unit,
+  .toolbar input,
+  .source-find,
+  .find,
+  .composer form,
+  .ask,
+  .own,
+  .opt,
+  .pop,
+  .drop,
+  .tools.open,
+  dialog,
+  .card,
+  .question,
+  .files,
+  .rows,
+  .box {
+    border: 1px solid CanvasText;
+  }
+  .switch {
+    border: 1px solid CanvasText;
+  }
+  .switch.on::after {
+    background: Highlight;
+  }
+  .item.on,
+  .chips button[aria-pressed='true'],
+  .file-bar .tabs button.on,
+  .zoom .fit[aria-pressed='true'],
+  .comment-btn[aria-pressed='true'],
+  .seg button.on,
+  .filter button.on,
+  button.frow[aria-current='true'] {
+    outline: 2px solid Highlight;
+  }
 }

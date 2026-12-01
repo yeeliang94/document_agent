@@ -1,0 +1,144 @@
+# Document Agent design
+
+How every screen in this app looks and reads. Read this before you build, change or prototype any screen, popover, dialog or prototype HTML.
+
+This file is specific to Document Agent. Where it is silent, `~/.agents/taste/ui.md` fills the gap. Where the two disagree, this file wins. The live values are in `web/styles.css`; if you change a value there, change it here in the same commit. The owner approved this design on 1 Dec 2026; the boards are in the "Document Agent design system" Claude Design canvas.
+
+## The feel
+
+Clean, minimal and modern. Flat grey panels on a white page, black main buttons, one blue accent. No divider lines: group with space and soft grey fills. Calm enough to read documents in for an hour.
+
+## Copy
+
+- Professional business English. Not casual, no exclamation marks.
+- The label is the copy. Each control gets a short label and nothing else. If a label needs explaining, rewrite the label.
+- Say each thing once. A title appears in one place, not again in a subtitle, badge or panel header.
+- Sentence case everywhere. Bold is for headings only.
+- Never join facts with " · " or dashes. Use commas, colons, separate columns or new lines.
+- Remove on sight: eyebrows (small labels above titles), helper sentences under fields, captions that explain a section, status written as small print, decorative dots and glyphs.
+
+## Colour
+
+Use the variables, never raw hex, in new code.
+
+| Variable | Value | Use |
+|---|---|---|
+| `--bg` | `#ffffff` | Page background, popovers, dialogs |
+| `--panel` | `#f5f5f6` | Panels, settings lists, composer, hover fill |
+| `--sheet` | `#ffffff` | Fields and controls sitting on a panel |
+| `--grey-bg` | `#e9e9ec` | Secondary button, neutral and complete status |
+| `--hover-grey` | `#dcdce0` | Secondary button under the pointer |
+| `--hover-dark` | `#2e2e33` | Main button under the pointer |
+| `--control-edge` | `#8a8a92` | Switch when off, plan step marks (3:1 on white and on a panel) |
+| `--scroll-hover` | `#a3a3ab` | Scroll bar under the pointer (never text) |
+| `--text` | `#18181b` | Body text, main button, switch on, chosen option, toast |
+| `--muted` | `#66666e` | Labels, secondary text, table headers, times (4.5:1 on every grey fill, including hover) |
+| `--accent` | `#2f6fdb` | Keyboard focus ring, selection edges in the file viewer |
+| `--accent-fg` | `#2557b0` | Links and blue text (passes 4.5:1 on the tint too) |
+| `--accent-bg` | `#e8f0fd` | Running status, selected cells |
+| `--line` | `#e7e7ea` | Only the cell lines of a spreadsheet in the file viewer |
+
+Status labels are a pale fill with dark text from the same family. Use them only where they carry meaning.
+
+| Status | Fill | Text | Example |
+|---|---|---|---|
+| neutral (no class, or `.ok`) | `--grey-bg` | `--text` | Finished, Checked, Current, Queued |
+| live | `--accent-bg` | `--accent-fg` | Running |
+| warn | `--warn-bg` `#fbf0dc` | `--warn-fg` `#6b4206` | Review required, Draft |
+| bad | `--bad-bg` `#fdecea` | `--bad-fg` `#b42318` | Failed |
+
+Green (`--ok-bg` `#e6f3e6`, `--ok-fg` `#24592a`) marks changed or added content only: changed cells, added text, the "Back" legend.
+
+Blue is never a button fill or an "on" state. Chosen and on states read black.
+
+## Type
+
+- Font: Arial (`Arial, Helvetica, sans-serif`). Nothing is downloaded.
+- Four sizes, set in rem so text follows the browser's text-size setting:
+
+| Variable | Size | Use |
+|---|---|---|
+| `--fs-1` | 1.25rem (20px), bold | Page title (`h1`) |
+| `--fs-2` | 1rem (16px), bold | Section heading (`h2`), the app name |
+| `--fs-3` | 0.875rem (14px), regular | Everything else |
+| `--fs-4` | 0.75rem (12px), regular | Status labels, file type tags, code |
+
+- Two weights: 400 and 700. Line height 1.5 for body, 1.4 for titles, unitless. Two exceptions: the one-line message boxes use 1.25rem, so they are 36px tall at the normal text size and grow with it, and an opened document uses 1.7 for long reading.
+- A file's own bold text shows at 700, because Arial has no in-between weight.
+- Titles use `text-wrap: balance`, long text `text-wrap: pretty`. Paragraphs stay under about 80 characters wide.
+- Numbers use `tabular-nums`; in tables they are right-aligned (`.num`).
+- Monospace (`--mono`) only for file paths, code and logs.
+
+## Space, corners, heights, depth
+
+- Spacing: 4, 8, 16, 24, 32 (and 48 for page top and bottom). 4 only inside a control or between tight list lines; 8 inside a group; 16 between items and as panel padding; 24 between groups; 32 for page sides.
+- Corners: two only. 8px for every control (buttons, fields, status labels, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles.
+- Heights: 36px for buttons, fields, segmented controls, icon buttons and sidebar rows; 28px for small controls (chips, tabs, filters, `.btn.small`); 24px for status labels. Anything holding text uses `min-height`, never a fixed height, so text is never cut off. Icon-only buttons are fixed 36px squares.
+- Side-by-side headers share one line: the run title and the Files panel heading both sit 48px from the top.
+- Depth is flat. No borders and no divider lines anywhere in the app's own interface. Panels are `--panel` on `--bg`; fields are `--sheet` on a panel. The one shadow (`--shadow`) is for things that float: menus, popovers, dialogs.
+- Alignment is strict. Items in a column share one left edge; side-by-side controls share one height; text inside sidebar rows lines up with the app name and the "Recent" heading.
+
+## Accessibility (from Google's Modern Web Guidance)
+
+- Text at least 4.5:1 against its background; icons and control states at least 3:1. Do not bring back the old pale grey (`#a3a3ab`) for text.
+- Keyboard focus: a 2px `--accent` outline, offset 2px. Text boxes show it on the whole box (`:focus-within`).
+- Fields have no border, by the owner's choice. In Windows high-contrast mode a `forced-colors` block gives controls, fields and floating panels a system-coloured edge.
+- Use the browser's own elements: `<button>`, `<dialog>`, `<select>`. Checkboxes and radios take `accent-color`.
+- A blocking dialog only for deleting or overwriting. Everything else is a popover, a menu or inline.
+- Reduced motion turns off animations and transitions.
+
+## Layout
+
+- Shell: run list on the left (240px, resizable, can collapse to a 40px rail), a grip that shows only when pointed at, then the main area.
+- Pages: `.narrow` (704px max) for forms and settings, `.wide` (1104px max) for tables and files. 48px top and bottom, 32px sides, 24px between sections.
+- Panels grow to fill the space. A panel scrolls only when its content truly exceeds the window.
+- Side-by-side panels share the same top line for their headers.
+- Desktop only. Do not design or test for phone widths.
+
+## Components
+
+One component per job. Reuse the class before making a new one.
+
+| Need | Use | Notes |
+|---|---|---|
+| Main action | `.btn.primary` | Black, white text. One per view. |
+| Secondary action | `.btn.quiet` | `--grey-bg` fill, no outline. |
+| Low-key action | `.btn.text` | Muted text, grey fill on hover. |
+| Destructive confirm | `.btn.danger` | Red fill, only inside a confirm dialog. |
+| Small action | `.btn.small` | 28px high. |
+| Icon action | `.icon-btn` | 36px square, 8px corners. Icons appear only on buttons. |
+| Status | `.pill` + `.ok` / `.warn` / `.bad` / `.live` | 24px high, 8px corners, 12px text. |
+| Banner | `.notice` (`.bad` for errors) | 12px corners, warn tint by default. |
+| On/off setting | `.switch` | Grey when off, black when on. |
+| Pick one of a few | `.seg` | White track, chosen option black, 36px. |
+| Small whole number | `.stepper` | Minus, value, plus, 36px. |
+| Settings list | `.rows` > `.row` | Label left in `--muted`, control right, no line between rows. |
+| Text input on a panel | `.field` or `.row input` | White fill, no border, 8px corners, 36px. |
+| Big text | `.box` with a textarea | Panel fill, no border. |
+| Data table | `.table` | No lines. Muted headers; the row under the pointer gets a grey fill with 8px corners. |
+| Key facts | `.facts` | Grid of label and value pairs on a panel. |
+| Nothing to show | `.empty` | One plain sentence, such as "No runs yet." |
+| Dropdown menu | `.drop` | White, 12px corners, 8px padding, `--shadow`, 36px items. |
+| Popover | `.pop` | 320px, white, 12px corners, `--shadow`. |
+| Dialog | `<dialog>` | 760px max, 12px corners, `--shadow`, 30% dark backdrop. |
+| Brief confirmation | `#toast` | Black, 8px corners, 36px, bottom centre. |
+| Chat input | `.composer` + `.send` | Panel box, black 36px send button. |
+
+Icons are 16px line icons: `stroke-width` 1.8, round caps and joins, `currentColor`.
+
+What a file shows stays as the file has it: a spreadsheet keeps its cell lines, and Markdown keeps its quote bar and rules.
+
+## Motion
+
+Short and quiet: 0.15s for colour and background, 0.1s press-in (`scale(0.98)`) on buttons, 0.2s for the toast. No bouncing, no slides longer than that. None at all when reduced motion is on.
+
+## States to check
+
+Every screen change is checked in the browser in each state it has: each page, dropdown, popover, dialog, empty state, error state, disabled state and keyboard focus.
+
+## How screen work runs
+
+1. Read this file.
+2. Build an HTML prototype using these values and get the owner's approval.
+3. Change the app code, reusing the components above.
+4. If you add a component or change a value, update this file in the same change.
