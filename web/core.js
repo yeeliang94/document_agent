@@ -2,6 +2,10 @@
 // app.js owns rendering and the event wiring.
 
 export const $ = (selector) => document.querySelector(selector);
+// The first child of every <select>: a button showing the chosen option, so a long name is cut short with "…"
+// beside the arrow (styles.css, Drop-downs).
+export const SELECT_BUTTON = '<button type="button"><selectedcontent></selectedcontent></button>';
+
 export const esc = (value) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -11,7 +15,6 @@ export const attr = (name, on) => (on ? name : '');
 
 const icons = {
   plus: 'M12 5v14M5 12h14',
-  send: 'M12 19V5M6 11l6-6 6 6',
   x: 'M6 6l12 12M18 6L6 18',
   back: 'M15 6l-6 6 6 6',
   chev: 'M9 6l6 6-6 6',
@@ -274,13 +277,28 @@ export function toast(message, action = '') {
 }
 export const hideToast = () => $('#toast').classList.remove('visible');
 
-// One Cancel stands for the requests refused with it, so the box does not come straight back for each of them.
+// The app's own small dialog asks for the access token. Requests refused at the same moment share one dialog,
+// and one Cancel stands for all of them, so the box does not come straight back for each.
 let declinedAt = 0;
+let asking = null;
 function askToken() {
-  if (Date.now() - declinedAt < 2000) return null;
-  const token = window.prompt('Application access token');
-  if (!token) declinedAt = Date.now();
-  return token;
+  if (Date.now() - declinedAt < 2000) return Promise.resolve(null);
+  return (asking ||= new Promise((done) => {
+    const box = document.createElement('dialog');
+    box.innerHTML = `<div class="dialog-head"><h2>Access token</h2></div>
+      <form class="dialog-body" method="dialog"><input class="field" name="token" type="password" aria-label="Access token" autocomplete="off" required>
+        <div class="end"><button type="button" class="btn quiet" data-token-cancel>Cancel</button><button class="btn primary" value="ok">Continue</button></div></form>`;
+    box.querySelector('[data-token-cancel]').addEventListener('click', () => box.close(''));
+    box.addEventListener('close', () => {
+      const token = box.returnValue === 'ok' ? box.querySelector('input').value.trim() : '';
+      if (!token) declinedAt = Date.now();
+      asking = null;
+      box.remove();
+      done(token || null);
+    });
+    document.body.append(box);
+    box.showModal();
+  }));
 }
 
 export async function request(path, options = {}) {
@@ -293,7 +311,7 @@ export async function request(path, options = {}) {
   let res = await fetch(path, { ...options, headers });
   if (res.status === 401) {
     // Several requests refused at once ask once: those after the first use the token it was given.
-    const token = state.token && state.token !== sent ? state.token : askToken();
+    const token = state.token && state.token !== sent ? state.token : await askToken();
     if (token) {
       state.token = token;
       sessionStorage.setItem('di-token', token);

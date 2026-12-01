@@ -3,7 +3,7 @@
 // A client's notes apply to all of their work, on top of the playbook. They are kept as versions the way a
 // playbook's instructions are, so this page reuses the playbook page's pieces (playbooks.js).
 
-import { $, api, attr, btn, esc, icon, inGroup, jobTitle, jobUrl, plural, state, toast } from './core.js';
+import { $, api, attr, btn, esc, icon, inGroup, jobTitle, jobUrl, plural, SELECT_BUTTON, state, toast } from './core.js';
 import { micButton, voiceNote } from './voice.js';
 import { base, dialog, historyBody, nameField, showVersion, startDraft, unsaved, versionClick, versionLabel } from './playbooks.js';
 
@@ -205,7 +205,7 @@ export function clientRow(row) {
   const suggestion = hint
     ? `<span class="when">Suggested: ${esc(hint.name)}</span><button class="btn quiet small" data-use-client="${esc(hint.id)}">Use</button>`
     : '';
-  return row('Client', `<div class="val wraps">${suggestion}<select class="field pick" aria-label="Client" data-run-client>${options}</select></div>`);
+  return row('Client', `<div class="val wraps">${suggestion}<select class="field pick" aria-label="Client" data-run-client>${SELECT_BUTTON}${options}</select></div>`);
 }
 
 export function chooseRunClient(id) {

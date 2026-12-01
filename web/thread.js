@@ -478,7 +478,7 @@ function questionCard(q) {
   const hint = choices.length ? 'Something else' : 'Type your answer';
   const own = `<form id="composer" class="own"><kbd>${choices.length ? choices.length + 1 : '›'}</kbd>
     <textarea id="msg" rows="1" aria-label="${hint}" placeholder="${hint}" ${attr('disabled', locked)}></textarea>
-    ${micButton('msg', locked)}<button class="send" aria-label="Send" disabled>${icon('send')}</button></form>${voiceNote('msg')}`;
+    ${micButton('msg', locked)}<button class="send" disabled>Send</button></form>${voiceNote('msg')}`;
   return `<section class="question" aria-label="Question from the agent"><h2>${esc(q.text)}</h2>${facts}
     <div class="opts" role="group" aria-label="Choices">${picks}${own}</div>
     <div class="q-foot"><button class="skip" data-answer="${esc(LET_AGENT_DECIDE)}" ${attr('disabled', locked)}>Let the agent decide</button></div></section>`;
@@ -714,5 +714,5 @@ export function composerHtml() {
   return `<form id="composer">${chips}<div class="line">
     <button type="button" class="icon-btn" data-action="attach" aria-label="Add files" title="Add files" ${attr('disabled', !usable)}>${icon('clip')}</button>
     <textarea id="msg" rows="1" aria-label="${hint}" placeholder="${hint}" ${attr('disabled', !usable)}></textarea>
-    ${micButton('msg', !usable)}<button class="send" aria-label="Send" disabled>${icon('send')}</button></div>${voiceNote('msg')}</form>`;
+    ${micButton('msg', !usable)}<button class="send" disabled>Send</button></div>${voiceNote('msg')}</form>`;
 }

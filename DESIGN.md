@@ -49,7 +49,7 @@ Status labels are a pale fill with dark text from the same family. Use them only
 
 Green (`--ok-bg` `#e6f3e6`, `--ok-fg` `#24592a`) marks changed or added content only: changed cells, added text, the "Back" legend.
 
-Blue is never a button fill or an "on" state. Chosen and on states read black.
+Blue is never a button fill or an "on" state. Chosen, pressed and on states read black (`--text` fill, white text): a chosen option, a pressed toggle such as Comment or Fit, the microphone while it listens.
 
 ## Type
 
@@ -72,8 +72,8 @@ Blue is never a button fill or an "on" state. Chosen and on states read black.
 ## Space, corners, heights, depth
 
 - Spacing: 4, 8, 16, 24, 32 (and 48 for page top and bottom). 4 only inside a control or between tight list lines; 8 inside a group; 16 between items and as panel padding; 24 between groups; 32 for page sides.
-- Corners: two only. 8px for every control (buttons, fields, status labels, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles.
-- Heights: 36px for buttons, fields, segmented controls, icon buttons and sidebar rows; 28px for small controls (chips, tabs, filters, `.btn.small`); 24px for status labels. Anything holding text uses `min-height`, never a fixed height, so text is never cut off. Icon-only buttons are fixed 36px squares.
+- Corners: two only. 8px for every control (buttons, fields, status labels, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles. The one exception is the switch, which follows the board: a rounded track with a round knob.
+- Heights: 36px for buttons, fields, segmented controls, icon buttons and sidebar rows; 28px for small controls (chips, tabs, filters, `.btn.small`); 24px for status labels; table headers 36px and table rows at least 44px. Anything holding text uses `min-height`, never a fixed height, so text is never cut off. Icon-only buttons are fixed 36px squares.
 - Side-by-side headers share one line: the run title and the Files panel heading both sit 48px from the top.
 - Depth is flat. No borders and no divider lines anywhere in the app's own interface. Panels are `--panel` on `--bg`; fields are `--sheet` on a panel. The one shadow (`--shadow`) is for things that float: menus, popovers, dialogs.
 - Alignment is strict. Items in a column share one left edge; side-by-side controls share one height; text inside sidebar rows lines up with the app name and the "Recent" heading.
@@ -84,7 +84,10 @@ Blue is never a button fill or an "on" state. Chosen and on states read black.
 - Keyboard focus: a 2px `--accent` outline, offset 2px. Text boxes show it on the whole box (`:focus-within`).
 - Fields have no border, by the owner's choice. In Windows high-contrast mode a `forced-colors` block gives controls, fields and floating panels a system-coloured edge.
 - Use the browser's own elements: `<button>`, `<dialog>`, `<select>`. Checkboxes and radios take `accent-color`.
-- A blocking dialog only for deleting or overwriting. Everything else is a popover, a menu or inline.
+- A `<select>` is drawn to the Dropdown board with `appearance: base-select`: the closed box like a field with a 16px chevron, the open list white with 12px corners, 8px padding, `--shadow` and 36px options, the chosen one on `--panel`, no tick.
+- Never `alert()`, `confirm()` or `prompt()`: ask in an app dialog.
+- A blocking dialog for deleting, overwriting or a short form (a name, the access token). These are a compact 480px card. Reading a skill or an event's details uses the wide 760px one. Everything else is a popover, a menu or inline.
+- Hover hints: write them as a `title` attribute; `tips.js` shows them in the app's style, never the system's grey box. An icon-only button also needs an `aria-label`.
 - Reduced motion turns off animations and transitions.
 
 ## Layout
@@ -93,7 +96,7 @@ Blue is never a button fill or an "on" state. Chosen and on states read black.
 - Pages: `.narrow` (704px max) for forms and settings, `.wide` (1104px max) for tables and files. 48px top and bottom, 32px sides, 24px between sections.
 - Panels grow to fill the space. A panel scrolls only when its content truly exceeds the window.
 - Side-by-side panels share the same top line for their headers.
-- Desktop only. Do not design or test for phone widths.
+- Desktop only, in Chrome and Edge. Do not design or test for phone widths, Firefox or Safari.
 
 ## Components
 
@@ -104,25 +107,29 @@ One component per job. Reuse the class before making a new one.
 | Main action | `.btn.primary` | Black, white text. One per view. |
 | Secondary action | `.btn.quiet` | `--grey-bg` fill, no outline. |
 | Low-key action | `.btn.text` | Muted text, grey fill on hover. |
-| Destructive confirm | `.btn.danger` | Red fill, only inside a confirm dialog. |
+| Destructive confirm | `.btn.danger` | Red fill, only inside a confirm dialog. Its label names the thing: "Delete run", "Remove skill". |
+| Cancel in a dialog | `.btn.quiet` | Grey fill, left of the main button. |
 | Small action | `.btn.small` | 28px high. |
-| Icon action | `.icon-btn` | 36px square, 8px corners. Icons appear only on buttons. |
+| Icon action | `.icon-btn` (and the microphone, `.mic`) | 36px square, 8px corners, `--grey-bg` fill, `--hover-grey` on hover. Icons appear only on buttons. |
 | Status | `.pill` + `.ok` / `.warn` / `.bad` / `.live` | 24px high, 8px corners, 12px text. |
-| Banner | `.notice` (`.bad` for errors) | 12px corners, warn tint by default. |
+| Banner | `.notice` (`.bad` for errors) | 8px corners, 8px by 16px padding, warn tint by default. A voice problem (`.voice-note`) has the same shape. |
 | On/off setting | `.switch` | Grey when off, black when on. |
+| Pick from a list | `<select class="field">` starting with `${SELECT_BUTTON}` | See Accessibility: drawn to the Dropdown board. The button shows the chosen name, cut short with "…" beside the arrow. |
 | Pick one of a few | `.seg` | White track, chosen option black, 36px. |
 | Small whole number | `.stepper` | Minus, value, plus, 36px. |
 | Settings list | `.rows` > `.row` | Label left in `--muted`, control right, no line between rows. |
 | Text input on a panel | `.field` or `.row input` | White fill, no border, 8px corners, 36px. |
-| Big text | `.box` with a textarea | Panel fill, no border. |
-| Data table | `.table` | No lines. Muted headers; the row under the pointer gets a grey fill with 8px corners. |
+| Big text | `.box` with a textarea | Panel fill, no border, no padding of its own, grows with what is written (no drag handle), then scrolls; the playbook instructions box keeps Save in view. |
+| Search box | `input type="search"` | No browser clear button. |
+| Data table | `.table` | No lines. Muted headers 36px high, rows at least 44px; the row under the pointer gets a grey fill with 8px corners. |
 | Key facts | `.facts` | Grid of label and value pairs on a panel. |
 | Nothing to show | `.empty` | One plain sentence, such as "No runs yet." |
 | Dropdown menu | `.drop` | White, 12px corners, 8px padding, `--shadow`, 36px items. |
 | Popover | `.pop` | 320px, white, 12px corners, `--shadow`. |
-| Dialog | `<dialog>` | 760px max, 12px corners, `--shadow`, 30% dark backdrop. |
+| Dialog | `<dialog>` | 480px for a question or short form, 760px for reading; 12px corners, `--shadow`, 30% dark backdrop. |
+| Hover hint | `title` attribute, shown by `#tip` | Black, white 12px text, 8px corners, 320px max. |
 | Brief confirmation | `#toast` | Black, 8px corners, 36px, bottom centre. |
-| Chat input | `.composer` + `.send` | Panel box, black 36px send button. |
+| Chat input | `.composer` + `.send` | Panel box, black "Send" word button, 36px high. |
 
 Icons are 16px line icons: `stroke-width` 1.8, round caps and joins, `currentColor`.
 

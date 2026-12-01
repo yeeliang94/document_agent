@@ -2,7 +2,7 @@
 // A playbook is what the agent follows on every run of one kind of work. Every change to its instructions is a
 // version; the agent can propose a rewrite, and nothing is saved until the person accepts it.
 
-import { $, api, attr, btn, esc, facts, hideToast, icon, jobTitle, money, pill, plural, playbooks, state, toast } from './core.js';
+import { $, api, attr, btn, esc, facts, hideToast, icon, jobTitle, money, pill, plural, playbooks, SELECT_BUTTON, state, toast } from './core.js';
 import { pageAddress } from './routes.js';
 import { micButton, voiceNote } from './voice.js';
 
@@ -116,7 +116,7 @@ function instructionsTab(book) {
     ${saved}
     ${waiting ? `<div class="me">${esc(tune.ask)}</div><div class="live"><span class="sm now"></span><b>Rewriting the instructions</b></div>` : ''}
     <form class="ask" id="tune-form"><input id="tune" aria-label="Ask the agent to change the instructions" placeholder="Ask the agent to change the instructions" autocomplete="off" ${attr('disabled', waiting || !state.config?.configured)}>
-      ${micButton('tune', waiting || !state.config?.configured, 'the request')}<button class="send" aria-label="Send" ${attr('disabled', waiting || !state.config?.configured)}>${icon('send')}</button></form>${voiceNote('tune')}
+      ${micButton('tune', waiting || !state.config?.configured, 'the request')}<button class="send" ${attr('disabled', waiting || !state.config?.configured)}>Send</button></form>${voiceNote('tune')}
     <div class="end">${btn('playbook-save', 'Save', 'primary', state.busy || waiting)}</div>`;
 }
 
@@ -388,7 +388,7 @@ export function syncPlaybook() {
 export function dialog(title, body, action, label) {
   $('#details').innerHTML = `<div class="dialog-head"><h2>${esc(title)}</h2></div>
     <form class="dialog-body" id="book-form" data-does="${action}">${body}
-      <div class="end"><button type="button" class="btn text" data-close>Cancel</button><button class="btn primary">${esc(label)}</button></div></form>`;
+      <div class="end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">${esc(label)}</button></div></form>`;
   $('#details').showModal();
 }
 
@@ -399,7 +399,7 @@ export const playbookDialogs = {
   'new-playbook': () =>
     dialog(
       'New playbook',
-      `${nameField()}<label>Start from<select class="field" name="copy_of"><option value="">Blank</option>
+      `${nameField()}<label>Start from<select class="field" name="copy_of">${SELECT_BUTTON}<option value="">Blank</option>
         ${playbooks().map((p) => `<option value="${esc(p.id)}">Copy of ${esc(p.name)}</option>`).join('')}</select></label>`,
       'create',
       'Create',
@@ -412,7 +412,7 @@ export const playbookDialogs = {
     const stays = runs ? `Its ${plural(runs, 'run')} stay, and still open.` : 'It has no runs.';
     $('#details').innerHTML = `<div class="dialog-head"><h2>Delete ${esc(name)}?</h2></div>
       <form class="dialog-body" id="book-form" data-does="delete-playbook"><p class="muted">Its instructions, skills, past corrections and history go, and can't be brought back. ${stays}</p>
-        <div class="end"><button type="button" class="btn text" data-close>Cancel</button><button class="btn danger">Delete playbook</button></div></form>`;
+        <div class="end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn danger">Delete playbook</button></div></form>`;
     $('#details').showModal();
   },
 };
@@ -420,7 +420,7 @@ export const playbookDialogs = {
 function removeDialog(name) {
   $('#details').innerHTML = `<div class="dialog-head"><h2>Remove ${esc(name)}?</h2></div>
     <form class="dialog-body" id="book-form" data-does="remove-skill" data-name="${esc(name)}">
-      <div class="end"><button type="button" class="btn text" data-close>Cancel</button><button class="btn primary">Remove</button></div></form>`;
+      <div class="end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn danger">Remove skill</button></div></form>`;
   $('#details').showModal();
 }
 

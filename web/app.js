@@ -3,7 +3,7 @@
 
 import {
   $, api, attr, baseName, btn, currentPlaybook, download, duration, esc, fileUrl, icon, inGroup, isActive, jobStatus, jobTitle, telling,
-  jobUrl, keepPlanOpen, state, toast,
+  jobUrl, keepPlanOpen, SELECT_BUTTON, state, toast,
 } from './core.js'; // prettier-ignore
 import {
   MAX_BLOCK, blockCells, chooseRemember, columnName, commentAction, commenting, dropComment, editPin, forget, keepComment,
@@ -16,6 +16,7 @@ import {
 } from './clients.js'; // prettier-ignore
 import { backFile, closeFile, filesHtml, loadMap, openFile, openSpot, proofHtml, turnPage } from './files.js';
 import { loadLinks } from './links.js';
+import './tips.js';
 import { applyWidths } from './panels.js';
 import { logPage, settingProblem, settingsChanged, settingsPage, settingsValues, setupPage, startBlocked, startWhy } from './pages.js';
 import {
@@ -82,7 +83,7 @@ function topnavHtml() {
     option('job:' + j.id, `${jobTitle(j)}, ${when[j.id] || new Date(j.created_at).toLocaleDateString('en', { day: 'numeric', month: 'short' })}`),
   );
   return `<div class="brand">Document Intelligence</div>
-    <select aria-label="Go to" data-nav>${option('new', 'New run')}${runs.join('')}${state.job ? option('log', 'Technical log') : ''}${option('clients', 'Clients')}${option('playbooks', 'Playbooks')}${option('settings', 'Settings')}</select>`;
+    <select aria-label="Go to" data-nav>${SELECT_BUTTON}${option('new', 'New run')}${runs.join('')}${state.job ? option('log', 'Technical log') : ''}${option('clients', 'Clients')}${option('playbooks', 'Playbooks')}${option('settings', 'Settings')}</select>`;
 }
 
 function noticesHtml() {
@@ -851,13 +852,13 @@ document.addEventListener('keydown', (e) => {
     state.fileQuery = ''; // Esc in the find box clears it first
     return render();
   }
-  if (e.key === 'Escape' && state.full && state.view === 'run' && !$('#details').open) {
+  if (e.key === 'Escape' && state.full && state.view === 'run' && !document.querySelector('dialog[open]')) {
     state.full = false;
     return render();
   }
   // Esc on an opened version of a playbook's or client's History goes back to the list, as Back does.
   const rec = { playbook: state.book, client: state.client }[state.view];
-  if (e.key === 'Escape' && rec?.tab === 'history' && rec.open && !$('#details').open) return void leaveVersion(rec, render);
+  if (e.key === 'Escape' && rec?.tab === 'history' && rec.open && !document.querySelector('dialog[open]')) return void leaveVersion(rec, render);
   // Ctrl/Cmd with +, - or 0 zooms the file on show, in place of the browser's zoom of the whole page.
   const zoomKey = { '=': 'in', '+': 'in', '-': 'out', 0: 'reset' }[e.key];
   if (zoomKey && (e.metaKey || e.ctrlKey) && !e.altKey && state.view === 'run' && state.open && canZoom()) {

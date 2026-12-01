@@ -27,10 +27,10 @@ export function runItems() {
   });
 }
 
-function dialog(title, body, does, id, label) {
+function dialog(title, body, does, id, label, tone = 'primary') {
   $('#details').innerHTML = `<div class="dialog-head"><h2>${esc(title)}</h2></div>
     <form class="dialog-body" id="run-form" data-does="${does}" data-id="${esc(id)}">${body}
-      <div class="end"><button type="button" class="btn text" data-close>Cancel</button><button class="btn primary">${esc(label)}</button></div></form>`;
+      <div class="end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn ${tone}">${esc(label)}</button></div></form>`;
   $('#details').showModal();
 }
 
@@ -53,7 +53,7 @@ export function deleteRun(id) {
   const job = listed(id);
   if (!job) return;
   if (inGroup('active', statusOf(job))) return toast(STILL_GOING);
-  dialog(`Delete "${jobTitle(job)}"?`, '<p>Its files, results and history are removed for good.</p>', 'delete', id, 'Delete');
+  dialog(`Delete "${jobTitle(job)}"?`, '<p>Its files, results and history are removed for good.</p>', 'delete', id, 'Delete run', 'danger');
 }
 
 // Start over sets the current files aside (they are kept as a version first), so it asks before it does.

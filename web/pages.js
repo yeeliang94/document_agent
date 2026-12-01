@@ -1,7 +1,7 @@
 // The pages around a run: starting a new one, the reusable instructions, Settings and the technical log.
 
 import {
-  attr, btn, bytes, currentPlaybook, esc, fmtTime, icon, isWarning, playbooks, state,
+  attr, btn, bytes, currentPlaybook, esc, fmtTime, icon, isWarning, playbooks, SELECT_BUTTON, state,
 } from './core.js'; // prettier-ignore
 import { notifyNote } from './alerts.js';
 import { micButton, voiceNote } from './voice.js';
@@ -11,7 +11,7 @@ const page = (width, body) => `<div class="page"><div class="${width}">${body}</
 const row = (label, control) => `<div class="row"><span>${esc(label)}</span>${control}</div>`;
 // The full name shows on hover; the box keeps the Client box's width (.pick), cutting a long name at its end.
 const playbookSelect = () =>
-  `<select class="field pick" aria-label="Playbook" title="${esc(currentPlaybook()?.name || '')}" data-playbook>${playbooks()
+  `<select class="field pick" aria-label="Playbook" title="${esc(currentPlaybook()?.name || '')}" data-playbook>${SELECT_BUTTON}${playbooks()
     .map((p) => `<option value="${esc(p.id)}" ${attr('selected', p.id === currentPlaybook()?.id)}>${esc(p.name)}</option>`)
     .join('')}</select>`;
 

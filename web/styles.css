@@ -349,12 +349,12 @@ body.loading #main {
   border-radius: 8px;
   display: grid;
   place-items: center;
-  color: var(--muted);
+  background: var(--grey-bg);
+  color: var(--text);
   flex: none;
 }
 .icon-btn:hover {
-  background: var(--grey-bg);
-  color: var(--text);
+  background: var(--hover-grey);
 }
 .icon-btn:disabled {
   opacity: 0.35;
@@ -393,8 +393,8 @@ body.loading #main {
 }
 .notice {
   margin: 16px 32px 0;
-  padding: 16px 16px;
-  border-radius: 12px;
+  padding: 8px 16px;
+  border-radius: 8px;
   background: var(--warn-bg);
   color: var(--warn-fg);
   display: flex;
@@ -1531,11 +1531,11 @@ button.file:hover {
   color: var(--muted);
 }
 .send {
-  width: 36px;
-  height: 36px;
+  min-height: 36px;
+  padding: 0 16px;
   border-radius: 8px;
   background: var(--text);
-  color: #fff;
+  color: var(--bg);
   display: grid;
   place-items: center;
   transition:
@@ -1543,7 +1543,7 @@ button.file:hover {
     opacity 0.15s;
 }
 .send:active {
-  transform: scale(0.94);
+  transform: scale(0.98);
 }
 .send:disabled {
   opacity: 0.25;
@@ -1610,9 +1610,13 @@ button.file:hover {
   width: 100%;
   border: 0;
   background: none;
-  resize: vertical;
+  padding: 0;
+  resize: none;
+  field-sizing: content; /* grows with what is written, so it needs no drag handle, then scrolls */
   outline: none;
   min-height: 96px;
+  max-height: 60vh;
+  overflow-y: auto;
 }
 .box.tall textarea {
   min-height: max(320px, calc(100dvh - 344px));
@@ -1687,7 +1691,7 @@ button.file:hover {
 .switch {
   width: 36px;
   height: 20px;
-  border-radius: 8px;
+  border-radius: 10px; /* the board's switch: a rounded track with a round knob */
   background: var(--control-edge);
   position: relative;
   flex: none;
@@ -1700,8 +1704,8 @@ button.file:hover {
   left: 2px;
   width: 16px;
   height: 16px;
-  border-radius: 8px;
-  background: #fff;
+  border-radius: 50%;
+  background: var(--bg);
   transition: transform 0.15s;
 }
 /* On reads black, like a chosen option and the main button; blue is kept for links and focus. */
@@ -1748,7 +1752,6 @@ button.file:hover {
   width: 220px;
   max-width: 55vw;
   flex: none;
-  text-overflow: ellipsis;
 }
 /* Why Start run is greyed out, under the buttons; gone once it can be pressed. */
 .start-row {
@@ -1810,12 +1813,15 @@ button.file:hover {
   text-align: left;
   font-weight: 400;
   color: var(--muted);
-  padding: 0 16px 8px;
+  height: 36px;
+  padding: 0 16px;
+  vertical-align: middle;
   white-space: nowrap;
 }
 .table td {
+  height: 44px; /* a table cell's height is its least, so long text still grows the row */
   padding: 8px 16px;
-  vertical-align: top;
+  vertical-align: middle;
 }
 .table td:first-child {
   border-radius: 8px 0 0 8px;
@@ -2153,8 +2159,8 @@ div.frow button.name {
 }
 .comment-btn[aria-pressed='true'],
 .comment-btn[aria-pressed='true']:hover {
-  background: var(--accent);
-  color: #fff;
+  background: var(--text);
+  color: var(--bg);
 }
 
 /* File viewer */
@@ -2356,6 +2362,7 @@ div.frow button.name {
 /* The instructions box leaves room under it for the request box and Save, so both stay in view. */
 .box.tall.book textarea {
   min-height: max(240px, calc(100dvh - 440px));
+  max-height: max(240px, calc(100dvh - 440px));
 }
 .ask {
   background: var(--panel);
@@ -2666,6 +2673,10 @@ dialog {
   max-height: calc(100dvh - 64px);
   color: var(--text);
 }
+/* A question or a short form is a compact card; a skill or an event's details keep the wide one. */
+dialog:has(> .dialog-body) {
+  width: min(480px, calc(100vw - 32px));
+}
 dialog::backdrop {
   background: rgba(24, 24, 27, 0.3);
 }
@@ -2936,7 +2947,76 @@ dialog > h3 {
   color: var(--text);
   padding: 4px 4px;
 }
-.find input::-webkit-search-cancel-button {
+/* Drop-downs: the browser's own <select>, drawn to the Dropdown board where the browser allows it
+   (Chrome, Edge, Safari). Elsewhere the closed box keeps this look and the list is the system's. */
+select,
+::picker(select) {
+  appearance: base-select;
+}
+/* The closed box looks like any field (.field); the name it shows stays on one line and is cut short with "…". */
+select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+select > button {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+}
+selectedcontent {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+select::picker-icon {
+  flex: none;
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") center / 16px no-repeat;
+  transition: rotate 0.15s;
+}
+select:open::picker-icon {
+  rotate: 180deg;
+}
+::picker(select) {
+  border: 0;
+  border-radius: 12px;
+  padding: 8px;
+  margin-block: 4px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+option {
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  color: var(--text);
+  white-space: nowrap;
+}
+option::checkmark {
+  display: none;
+}
+option:checked,
+option:hover,
+option:focus-visible {
+  background: var(--panel);
+}
+option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+input[type='search']::-webkit-search-cancel-button {
   display: none;
 }
 .find .count {
@@ -3132,8 +3212,8 @@ button.chip:hover {
 }
 .zoom .fit[aria-pressed='true'],
 .zoom .fit[aria-pressed='true']:hover:not(:disabled) {
-  background: var(--accent-bg);
-  color: var(--accent-fg);
+  background: var(--text);
+  color: var(--bg);
 }
 .shot {
   overflow: auto;
@@ -3759,21 +3839,21 @@ button.chip:hover {
   font-size: var(--fs-3);
 }
 
-/* Speak instead of type (web/voice.js): one microphone button on every box. Grey at rest; while listening it is a
-   stop button in the accent colour with a soft ring; while the words are written out it spins. */
+/* Speak instead of type (web/voice.js): one microphone button on every box, shaped like an icon button. While
+   listening it is a black stop button with a soft grey ring; while the words are written out it spins. */
 .mic {
   width: 36px;
   height: 36px;
   border-radius: 8px;
   display: grid;
   place-items: center;
-  color: var(--muted);
+  background: var(--grey-bg);
+  color: var(--text);
   flex: none;
   position: relative;
 }
 .mic:hover:not(:disabled) {
-  background: var(--grey-bg);
-  color: var(--text);
+  background: var(--hover-grey);
 }
 .mic:disabled {
   opacity: 0.35;
@@ -3785,8 +3865,8 @@ button.chip:hover {
 }
 .mic.listening,
 .mic.listening:hover {
-  background: var(--accent);
-  color: #fff;
+  background: var(--text);
+  color: var(--bg);
 }
 .mic.listening svg path {
   fill: currentColor;
@@ -3803,10 +3883,10 @@ button.chip:hover {
 @keyframes mic-ring {
   0%,
   100% {
-    box-shadow: 0 0 0 2px var(--accent-bg);
+    box-shadow: 0 0 0 2px var(--grey-bg);
   }
   50% {
-    box-shadow: 0 0 0 6px var(--accent-bg);
+    box-shadow: 0 0 0 6px var(--hover-grey);
   }
 }
 @keyframes mic-spin {
@@ -3867,8 +3947,8 @@ button.chip:hover {
   display: flex;
   align-items: center;
   gap: 16px;
-  border-radius: 12px;
-  padding: 8px 8px 8px 16px;
+  border-radius: 8px;
+  padding: 8px 16px;
   margin-top: 8px;
   background: var(--bad-bg);
   color: var(--bad-fg);
@@ -3910,6 +3990,12 @@ button.chip:hover {
 
 /* Windows high contrast: the browser drops fills and shadows, so controls, fields and floating panels get a
    system-coloured edge to stay visible. */
+/* Its own rule: a browser that did not know ::picker would drop a whole list it sat in. */
+@media (forced-colors: active) {
+  ::picker(select) {
+    border: 1px solid CanvasText;
+  }
+}
 @media (forced-colors: active) {
   .btn,
   .icon-btn,
@@ -3921,6 +4007,8 @@ button.chip:hover {
   .stepper,
   .zoom,
   .field,
+  select,
+  #tip,
   .row input,
   .row select,
   .unit,
@@ -3958,4 +4046,24 @@ button.chip:hover {
   button.frow[aria-current='true'] {
     outline: 2px solid Highlight;
   }
+}
+
+/* Hover hint (tips.js): the words an element's title holds, in the app's own style. */
+#tip {
+  position: fixed;
+  z-index: 100;
+  max-width: 320px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--fs-4);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+#tip.visible {
+  opacity: 1;
 }
