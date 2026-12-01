@@ -4205,6 +4205,11 @@ button.chip:hover {
   min-width: 0;
   flex: 0 1 auto; /* in a narrow column the box gives way, never its label */
 }
+/* The Playbook and Client boxes keep the picker width, so they line up whatever their labels say. */
+.setup-step .row select.pick {
+  width: 220px;
+  flex: none;
+}
 .setup-step .seg button {
   white-space: nowrap;
 }

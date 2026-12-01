@@ -160,7 +160,7 @@ export function setupPage() {
     3,
     'Playbook',
     // The heading names the playbook box; with a Client row, the box lines up with the Client box under it.
-    client ? `<div class="rows">${row('', playbookSelect())}${client}</div>` : playbookSelect(),
+    client ? `<div class="rows">${row('', `<div class="val wraps">${playbookSelect()}</div>`)}${client}</div>` : playbookSelect(),
     `<button class="btn text small" data-book="${esc(currentPlaybook()?.id || '')}">Open playbook</button>`,
   );
   return `<div class="page"><div class="setup">
