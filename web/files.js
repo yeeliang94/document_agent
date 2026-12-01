@@ -222,7 +222,7 @@ const BORDER = /^[1-3]px (solid|double) #[0-9a-f]{6}$/i;
 // One of the sheet's styles from the file (bold, colours, alignment, borders) as an inline style.
 function lookStyle(look) {
   const css = [];
-  if (look.bold) css.push('font-weight:500');
+  if (look.bold) css.push('font-weight:700');
   if (look.italic) css.push('font-style:italic');
   const lines = [look.underline ? 'underline' : '', look.strike ? 'line-through' : ''].filter(Boolean).join(' ');
   if (lines) css.push(`text-decoration:${lines}`);

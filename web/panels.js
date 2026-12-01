@@ -6,7 +6,7 @@ import { $, icon, state } from './core.js';
 
 const KEY = 'di-widths';
 const GRIP = 8; // the divider's own width, as in styles.css
-const SIDE = { min: 180, max: 400, start: 232 };
+const SIDE = { min: 180, max: 400, start: 240 };
 const FILES_MIN = { list: 340, viewer: 440 }; // an open file's header needs room for its buttons
 const CHAT_MIN = 360; // the conversation never gets narrower than this
 const STEP = 16;
