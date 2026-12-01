@@ -24,6 +24,24 @@ def test_upload_nested_inputs_persists_job_and_serves_frontend(tmp_path):
         assert client.get(f'/api/jobs/{job["id"]}').json()['period'] == '2026-10'
 
 
+def test_a_run_can_be_named_as_it_is_made(tmp_path):
+    with TestClient(base_url=LOCAL, app=create_app(Settings(data_dir=tmp_path, api_key=''))) as client:
+        def upload(name):
+            return client.post(
+                '/api/jobs',
+                data={'playbook_id': 'payroll', 'period': '2026-10', 'name': name},
+                files=[('template', ('template.xlsx', workbook_bytes())), ('files', ('a.txt', b'a'))],
+            )
+
+        made = upload('  July   payables ')
+        assert made.status_code == 201, made.text
+        assert client.get(f'/api/jobs/{made.json()["id"]}').json()['name'] == 'July payables'
+        # A name that is too long is refused before any run is made, so nothing half-made is left in the list.
+        before = len(client.get('/api/jobs').json())
+        assert upload('x' * 81).status_code == 400
+        assert len(client.get('/api/jobs').json()) == before
+
+
 def test_start_without_key_has_actionable_error(tmp_path):
     with TestClient(base_url=LOCAL, app=create_app(Settings(data_dir=tmp_path, api_key=''))) as client:
         job = create_job(client)

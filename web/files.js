@@ -11,7 +11,7 @@ import {
   canFind, changedOnly, changeInFocus, changesBarHtml, changesOn, findBarHtml, isFound, loadChanges, marked, pageMarksHtml,
   placeHtml, rowProof, searchPdf, startMarks,
 } from './review.js'; // prettier-ignore
-import { versionMenuHtml } from './versions.js';
+import { versionMenuHtml, versionsOf } from './versions.js';
 import { inline, lineLook, lineRoles, plainFor } from './markdown.js';
 import { fullHtml, resetZoom, zoomHtml } from './zoom.js';
 
@@ -551,7 +551,7 @@ export function closeFile() {
 export async function openFile(path, draw, { sheet = null, row = null, back = null, found = null, page = 1, version = null, ring = null } = {}) {
   dropImage();
   // Back to a row brings that row into view again, as it was when the person left it.
-  const view = { path, data: null, page: 1, image: null, error: '', back, found, hits: null, changes: null, version, ring: ring && { ...ring, jump: true }, rowJump: Boolean(row) };
+  const view = { path, data: null, page: 1, image: null, error: '', back, found, hits: null, changes: null, version, ring: ring && { ...ring, jump: true }, rowJump: Boolean(row), seen: version ? undefined : versionsOf(path)[0]?.number };
   state.menu = null;
   if (state.open !== path) resetZoom();
   state.open = path;
@@ -590,6 +590,31 @@ export function backFile(draw) {
 }
 
 const versionOf = (view) => (view.version ? `&version=${view.version}` : '');
+
+// An output open at its latest version is fetched again when the run saves a newer one, so the panel never shows an
+// older version's contents under the newer version's label. The sheet and page on show stay; a workbook or text file
+// is swapped in place, so it is not closed or blanked while the new contents load.
+export async function freshenOpenFile(draw) {
+  const view = state.preview;
+  if (!view?.data || view.error || view.version || !String(view.path).startsWith('outputs/')) return;
+  const newest = versionsOf(view.path)[0]?.number;
+  if (!newest || newest === view.seen) return; // seen: the version it was opened at, or last fetched
+  if (view.data.kind === 'pages' || view.data.kind === 'image') {
+    return openFile(view.path, draw, { sheet: view.data.sheet || null, back: view.back, page: view.page });
+  }
+  const sheet = view.data.sheet ? `&sheet=${encodeURIComponent(view.data.sheet)}` : '';
+  try {
+    const data = await api(fileUrl('preview', view.path, sheet));
+    if (state.preview !== view) return; // another file was opened meanwhile
+    view.seen = newest;
+    view.data = data;
+    view.changes = null;
+    draw();
+    loadChanges(view, draw);
+  } catch {
+    // the file may be mid-write; seen is unchanged, so the next look tries again
+  }
+}
 
 // Open a file at a spot: a sent comment's, or a cell or file the agent named. The spot is ringed and scrolled into
 // view; a file already on show (the latest, at that sheet and page) is not loaded again.

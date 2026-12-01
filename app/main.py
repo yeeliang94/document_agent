@@ -425,6 +425,7 @@ def create_app(settings_override: Settings | None = None):
         instructions: str = Form(''),
         context: str = Form(''),
         client_id: str = Form(''),  # optional: the client whose notes the run follows on top of its playbook
+        name: str = Form(''),  # optional: the run's own name; empty, it is named from its month and playbook
         template: UploadFile | None = File(None),  # optional: a workbook to fill, or a written format
         files: list[UploadFile] = File(...),
     ):
@@ -448,6 +449,9 @@ def create_app(settings_override: Settings | None = None):
             raise HTTPException(400, 'Choose source files')
         if len(instructions) > MAX_TEXT_CHARS or len(context) > MAX_TEXT_CHARS:
             raise HTTPException(400, 'Instructions are too long')
+        name = ' '.join(name.split())
+        if len(name) > MAX_NAME:
+            raise HTTPException(400, f'Use a name of at most {MAX_NAME} characters')
         # The job keeps its own copy of the instructions, so a later edit to the playbook never changes this run.
         # Text sent with the upload that differs from the playbook's (an unsaved edit, a stale tab) is used as
         # sent, and the job then names no version: a version is named only when its exact text was used.
@@ -456,6 +460,8 @@ def create_app(settings_override: Settings | None = None):
         if custom:
             used['edited_from'] = playbook['version']
         job_id = store.create(playbook['id'], period, instructions, context or playbook['text'], used)['id']
+        if name:
+            store.update(job_id, name=name)
         try:
             manifest = await save_uploads(store.path(job_id), template, files)
             mark_duplicates(manifest)

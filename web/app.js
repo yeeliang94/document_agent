@@ -3,22 +3,22 @@
 
 import {
   $, api, attr, baseName, btn, currentPlaybook, download, duration, esc, fileUrl, icon, inGroup, isActive, jobStatus, jobTitle, telling,
-  jobUrl, keepPlanOpen, SELECT_BUTTON, state, toast,
+  jobUrl, keepPlanOpen, playbooks, SELECT_BUTTON, state, toast,
 } from './core.js'; // prettier-ignore
 import {
   MAX_BLOCK, blockCells, chooseRemember, columnName, commentAction, commenting, dropComment, editPin, forget, keepComment,
   loadRounds, placePop, popHtml, resolveComment, sendComments, sendReply, sentComment, syncPop, syncReply, writeAt,
 } from './comments.js'; // prettier-ignore
 import {
-  chooseRunClient, clientActions, clientClick, clientDialogs, clientPage, clientsPage, offerHtml, offerLocal, offerServer,
+  chooseRunClient, clientActions, clientClick, clientDialogs, clientPage, clients, clientsPage, offerHtml, offerLocal, offerServer,
   openClient, refreshClients,
   submitClientDialog, suggestClient, syncClient, typeNotes,
 } from './clients.js'; // prettier-ignore
-import { backFile, closeFile, filesHtml, loadMap, openFile, openSpot, proofHtml, turnPage } from './files.js';
+import { backFile, closeFile, filesHtml, freshenOpenFile, loadMap, openFile, openSpot, proofHtml, turnPage } from './files.js';
 import { loadLinks } from './links.js';
 import './tips.js';
 import { applyWidths } from './panels.js';
-import { logPage, settingProblem, settingsChanged, settingsPage, settingsValues, setupPage, startBlocked, startWhy } from './pages.js';
+import { logPage, settingProblem, settingsChanged, settingsPage, settingsValues, setupPage, syncSetup } from './pages.js';
 import {
   applyPlace, canFind, closeFind, foundFor, loadChanges, locateRow, openFind, revealMarks, stepChange, stepFind, typed,
 } from './review.js'; // prettier-ignore
@@ -315,11 +315,92 @@ async function loadJob(id) {
   }
 }
 
+// The setup typed so far (goal, files, template, client, month) stays until a run is made from it.
 function newRun() {
   leaveRun();
-  Object.assign(state, { job: null, files: [], template: null, view: 'run', notice: '' });
-  Object.assign(state, { runClient: '', clientSuggestion: null, clientDecided: false });
+  Object.assign(state, { job: null, view: 'run', notice: '' });
 }
+
+// Fills New run from a past run: its playbook, goal and client, and the month after its month. Files and the
+// template are chosen afresh, since a new run works on new files.
+// A goal already typed is kept; a client or playbook that no longer exists is left unset.
+async function reuseRun(id) {
+  if (state.busy) return;
+  state.busy = true;
+  render();
+  try {
+    const job = await api(`/api/jobs/${encodeURIComponent(id)}`);
+    if (playbooks().some((p) => p.id === job.module)) state.playbook = job.module;
+    else toast('That run\'s playbook no longer exists, so the playbook is unchanged.');
+    if (!(state.instructions || '').trim()) state.instructions = job.instructions || '';
+    const known = clients().some((c) => c.id === job.client?.id);
+    Object.assign(state, { runClient: '', clientSuggestion: null, clientDecided: false });
+    if (known) chooseRunClient(job.client.id);
+    const [year, month] = String(job.period || '').split('-').map(Number);
+    state.period = year && month ? (month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, '0')}`) : '';
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
+// The source files for the next run, from the folder or file pickers, a drop or a Remove; the client suggestion
+// follows the files.
+async function chooseSourceFiles(files) {
+  state.files = files;
+  render();
+  await suggestClient(state.files);
+  render();
+}
+
+// The files under a dropped folder, each keeping its path inside the folder as a chosen folder's files do.
+async function droppedFiles(entries) {
+  const files = [];
+  const walk = async (entry, path) => {
+    if (entry.isFile) {
+      const file = await new Promise((done, fail) => entry.file(done, fail));
+      if (path) Object.defineProperty(file, 'webkitRelativePath', { value: path + file.name });
+      files.push(file);
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((done, fail) => reader.readEntries(done, fail)); // up to 100 at a time
+        if (!batch.length) break;
+        await Promise.all(batch.map((child) => walk(child, `${path}${entry.name}/`)));
+      }
+    }
+  };
+  await Promise.all(entries.map((entry) => walk(entry, '')));
+  return files;
+}
+
+// While New run is on show, a file dropped anywhere on it is caught, so one that misses the drop area does not open
+// in the tab in place of the app (and wash away what was typed); only the drop area takes it.
+let drops = 0; // each drop counts one; a slow folder read that a later drop overtook is dropped
+const onSetup = () => Boolean($('#dropzone') || $('.picked'));
+document.addEventListener('dragover', (e) => {
+  if (!onSetup() || !e.dataTransfer?.types?.includes('Files')) return;
+  e.preventDefault();
+  $('#dropzone')?.classList.toggle('over', Boolean(e.target.closest?.('#dropzone')));
+});
+document.addEventListener('dragleave', (e) => e.target.closest?.('#dropzone')?.classList.remove('over'));
+document.addEventListener('drop', async (e) => {
+  if (!onSetup() || !e.dataTransfer?.types?.includes('Files')) return;
+  e.preventDefault();
+  $('#dropzone')?.classList.remove('over');
+  if (!e.target.closest?.('#dropzone')) return;
+  // The browser empties a drop once its handler first waits, so its entries and files are copied out now. A drop
+  // that carries no folder entries (some apps drag plain files) gives its file list as it is.
+  const entries = Array.from(e.dataTransfer.items).map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+  const plain = Array.from(e.dataTransfer.files);
+  const ticket = ++drops;
+  try {
+    const files = entries.length ? await droppedFiles(entries) : plain;
+    if (ticket === drops && files.length) await chooseSourceFiles(files);
+  } catch {
+    toast('Those files could not be read. Try Choose folder instead.');
+  }
+});
 
 async function uploadAndStart() {
   if (!state.job) {
@@ -327,13 +408,15 @@ async function uploadAndStart() {
     // The server copies the playbook's instructions and skills into the run; only its id is sent.
     form.append('playbook_id', currentPlaybook().id);
     if (state.period) form.append('period', state.period);
-    form.append('instructions', state.instructions[currentPlaybook().id] || '');
+    form.append('instructions', state.instructions || '');
     if (state.runClient) form.append('client_id', state.runClient); // only a client the person chose
+    if ((state.runName || '').trim()) form.append('name', state.runName.trim());
     for (const f of state.files) form.append('files', f, f.webkitRelativePath || f.name);
     if (state.template) form.append('template', state.template, state.template.name);
     const job = await api('/api/jobs', { method: 'POST', body: form });
     leaveRun();
     Object.assign(state, { job, files: [], template: null, runClient: '', clientSuggestion: null, clientDecided: false });
+    Object.assign(state, { instructions: '', period: '', runName: '' }); // the next New run starts blank
   }
   if (state.config?.configured) await api(jobUrl('/start'), { method: 'POST' });
   else toast('Files uploaded. Add OPENAI_API_KEY to .env and restart to run.');
@@ -398,7 +481,6 @@ async function goBack(list) {
 const localActions = {
   'start-over': () => confirmStartOver(state.job.id),
   new: newRun,
-  'more-options': () => (state.moreOptions = !state.moreOptions),
   'no-template': () => (state.template = null),
   run: () => (state.view = 'run'),
   log: () => (state.view = 'log'),
@@ -700,6 +782,7 @@ document.addEventListener('click', async (e) => {
     else if ((el = target('[data-continue]'))) await action('continue', Number(el.dataset.continue));
     else if (await playbookClick(target, render)) return;
     else if (await clientClick(target, render)) return;
+    else if ((el = target('[data-remove-file]'))) await chooseSourceFiles(state.files.filter((_, i) => i !== Number(el.dataset.removeFile))); else if ((el = target('[data-reuse-run]'))) await reuseRun(el.dataset.reuseRun);
     else if ((el = target('[data-use-client]'))) {
       chooseRunClient(el.dataset.useClient);
       render();
@@ -1043,11 +1126,8 @@ document.addEventListener('input', (e) => {
     syncComposer();
   }
   if (id === 'run-instructions') {
-    state.instructions[currentPlaybook()?.id] = value;
-    const start = $('[data-action="start"]'); // a goal in words is enough to start, so the button follows the typing
-    if (start) start.disabled = startBlocked();
-    const why = $('#start-why');
-    if (why) why.textContent = startWhy();
+    state.instructions = value;
+    syncSetup(); // a goal in words is enough to start, so the marks and Start run follow the typing
   }
   if (id === 'note' && state.commentDraft) state.commentDraft.text = value;
   if (id === 'reply-text' && state.reply) {
@@ -1067,9 +1147,9 @@ document.addEventListener('input', (e) => {
   if (id === 'playbook-text' || id === 'tune') syncPlaybook();
   if (id === 'period') {
     state.period = value;
-    $('[data-action="start"]').disabled = startBlocked();
-    $('[data-action="more-options"]').style.display = value || state.template ? 'none' : ''; // nothing to fold away
+    syncSetup();
   }
+  if (id === 'run-name') state.runName = value;
   if (e.target.dataset.setting) {
     state.settingsDraft[e.target.dataset.setting] = value;
     const save = $('[data-action="save-settings"]'); // Save is lit once something differs from what is saved
@@ -1108,10 +1188,9 @@ document.addEventListener('change', async (e) => {
       toast(err.message);
     }
   } else if (e.target.id === 'folder-picker' || e.target.id === 'files-picker') {
-    state.files = Array.from(e.target.files);
+    const files = Array.from(e.target.files);
     e.target.value = '';
-    render();
-    await suggestClient(state.files); // the names may point to a known client, offered beside the client box
+    await chooseSourceFiles(files); // the names may point to a known client, offered beside the client box
   } else if (e.target.id === 'attach-picker') {
     const files = Array.from(e.target.files);
     e.target.value = '';
@@ -1275,6 +1354,7 @@ async function fetchJob() {
   // The agent added a lesson to the playbook: its new version is needed at once, to offer Undo beside the lesson.
   if (fresh.some((ev) => ev.name === 'lesson.saved')) [state.config] = await Promise.all([api('/api/config'), refreshClients()]);
   await Promise.all([loadMap(), loadRounds(), loadVersions()]);
+  await freshenOpenFile(render); // a file on show follows the run's newest save
   if (statusChanged) state.jobs = await api('/api/jobs');
 }
 
