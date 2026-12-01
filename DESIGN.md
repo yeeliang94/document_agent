@@ -127,7 +127,7 @@ One component per job. Reuse the class before making a new one.
 | Key facts | `.facts` | Grid of label and value pairs on a panel. |
 | A numbered part of a form | `.setup-step` | Panel with a step mark (number, then a tick once filled in), a heading and its controls. |
 | Drop files | `.dropzone` | White on the panel, 160px tall, no border; the accent edge shows while files are dragged over. |
-| Chosen files | `.picked` | White list on the panel: type, name, size and Remove per file, the count below. |
+| Chosen files | `.picked` | White list on the panel: type, name, size and Remove per file, the count below. Past 50 files, one muted line says how many more are not listed. |
 | A chosen file in a row | `.chosen` | White, its name cut short with "…", and a Remove text button. |
 | What a start needs | `.ready` | Labels only, each with a step mark; no status text under them. |
 | Nothing to show | `.empty` | One plain sentence, such as "No runs yet." |

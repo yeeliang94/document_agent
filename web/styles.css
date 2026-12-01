@@ -4265,6 +4265,16 @@ button.chip:hover {
 .picked-file .num {
   color: var(--muted);
 }
+/* Past the first 50 files: one line saying how many more, lined up with the names above it. */
+.picked-file.more {
+  display: block;
+  padding-left: 56px;
+  line-height: 36px;
+  color: var(--muted);
+}
+.picked-file.more:hover {
+  background: none;
+}
 .picked-foot {
   display: flex;
   align-items: center;
