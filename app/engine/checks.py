@@ -115,6 +115,7 @@ def _list_values(formula: str, workbook) -> list | None:
 MAX_ROW = 1_048_576  # Excel's last row
 FORMULA = '='  # index key for "a formula sits in this column"
 MAX_CHANGES = 20  # per sheet
+TABLE_HEADING = 3  # filled cells in a row shared with a template sheet that make an added sheet a copy of its table
 
 
 def _formula(value) -> bool:
@@ -484,6 +485,7 @@ class TemplateCheck:
     alignments: dict[str, Alignment]  # per sheet
     gaps: list[str]  # rows left empty among the agent's records: fill them or say why they stay empty
     duplicates: list[str]  # rows the same as another: remove one, or keep both and say why
+    added: dict[str, set[int]] = field(default_factory=dict)  # per sheet the agent added, the rows it wrote there
 
 
 def check_template(out, template: Path) -> TemplateCheck:
@@ -503,7 +505,18 @@ def check_template(out, template: Path) -> TemplateCheck:
         issues += _validation_issues(tpl, sheet, alignment)
         duplicates += _duplicate_rows(sheet.title, alignment)
         gaps += _gaps(sheet.title, alignment)
-    return TemplateCheck(issues, changes, alignments, gaps, duplicates)
+    added = {}
+    for target in out.worksheets:
+        if target.title in tpl.sheetnames or target.sheet_state != 'visible':
+            continue
+        # A sheet the agent added as a copy of one it follows (the next month after the last) shares a table's
+        # heading row with it: the rows that are not as they were on that sheet are the rows it wrote, which need
+        # their sources. A sheet like none in the template (workings, notes), or one sharing only a title, is the
+        # agent's own and is not held to row sources. Either way the job's rules still read every row of it.
+        best = max((align(sheet, target) for sheet in tpl.worksheets), key=lambda a: len(a.rows))
+        if best.written and any(len(best.before[t]) >= TABLE_HEADING for t in best.rows):
+            added[target.title] = best.written
+    return TemplateCheck(issues, changes, alignments, gaps, duplicates, added)
 
 
 def _open(path: Path):
@@ -535,7 +548,7 @@ def check_deliverable(outputs: Path, deliverable: Deliverable, job_rules) -> Del
     if deliverable.template:
         template = check_template(wb, deliverable.template)
         issues, changes, alignments = template.issues, template.changes, template.alignments
-        written = {title: a.written for title, a in alignments.items() if a.written}
+        written = {title: a.written for title, a in alignments.items() if a.written} | template.added
         # The template's own rows (instructions, labels, totals) are not records, so the job's rules skip them, and a
         # rule's header row is wherever the template's header row now sits.
         skip = {title: set(a.rows.values()) - a.written for title, a in alignments.items()}
@@ -848,6 +861,13 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
     )
     result = {'passed': not issues, 'issues': shown, 'template_changes': changes, 'empty_rows': gaps, 'duplicate_rows': doubles,
               'totals': totals_lines, 'looks': looks, 'summary': summary, 'issue_count': len(issues)}  # fmt: skip
+    # The sheet of each workbook the agent wrote most rows on: the one a picture of its work should show, which in a
+    # workbook of monthly tabs is the new month, not the first tab. For the app; the agent is not sent it.
+    most = {}
+    for (book, sheet), rows in written.items():
+        if len(rows) > len(written.get((book, most.get(book)), ())):
+            most[book] = sheet
+    result['main_sheets'] = most
     if used_not_cited:
         result['used_not_cited'] = used_not_cited
     if uncited_more:

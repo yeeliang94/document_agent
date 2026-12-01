@@ -472,7 +472,11 @@ export function sentHtml(path) {
   const toggle = done.length
     ? `<button type="button" class="switch-label" role="switch" aria-checked="${state.showResolved}" data-show-resolved><span class="switch ${state.showResolved ? 'on' : ''}"></span>Resolved (${done.length})</button>`
     : '';
-  return `<section class="comments" aria-label="Comments"><div class="comments-head"><h2>Comments</h2>${toggle}</div>
+  // The comments fold away to their heading, and the line above them drags to share the room with the file; both
+  // are kept in this browser and put back after each redraw (panels.js).
+  return `<div class="grip rows" id="comments-grip" role="separator" aria-orientation="horizontal" aria-label="Resize the comments" tabindex="0"></div>
+    <section class="comments" aria-label="Comments"><div class="comments-head">
+      <h2><button type="button" class="fold" data-fold-comments aria-expanded="true">${icon('chev')}<span class="name">Comments</span>${open.length ? `<span class="count">${open.length} open</span>` : ''}</button></h2>${toggle}</div>
     ${open.map(item).join('') || '<p class="empty">No open comments.</p>'}
     ${state.showResolved ? done.map(doneRow).join('') : ''}</section>`;
 }

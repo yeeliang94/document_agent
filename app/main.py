@@ -850,7 +850,7 @@ def create_app(settings_override: Settings | None = None):
                 raise HTTPException(404, 'That version is no longer kept.') from None
             raise HTTPException(409, plain_errors.sentence(error)) from None
         # The plan described the work after that version too, which was set aside: the agent writes a new one.
-        store.update(job_id, resume_from=version, start_over=None, error=None, plan=None,
+        store.update(job_id, resume_from=version, start_over=None, error=None, plan=None, rules_held=None,
                      artifacts=runner.engine.artifacts(job_id, False))  # fmt: skip
         store.event(job_id, 'user.continue_from', f'Continuing from version {number}: {version["description"]}',
                     type='user', version=number)  # fmt: skip
@@ -889,7 +889,7 @@ def create_app(settings_override: Settings | None = None):
         except OSError as error:
             store.update(job_id, status=before['status'])
             raise HTTPException(409, plain_errors.sentence(error)) from None
-        store.update(job_id, start_over=True, resume_from=None, error=None, artifacts=[], plan=None)
+        store.update(job_id, start_over=True, resume_from=None, error=None, artifacts=[], plan=None, rules_held=None)
         store.event(job_id, 'user.start_over', 'Starting over from the beginning', type='user')
         await runner.enqueue(job_id)
         return get(job_id)
@@ -1258,7 +1258,7 @@ def create_app(settings_override: Settings | None = None):
                 async for part in voice.transcribe_file(client, values['voice_file_model'], name, bytes(data)):
                     yield json.dumps(part) + '\n'
             except Exception as error:
-                failed = voice.refused(getattr(error, 'message', None) or str(error))
+                failed = error if isinstance(error, voice.VoiceError) else voice.refused(getattr(error, 'message', None) or str(error))
                 yield json.dumps({'type': 'error', 'message': str(failed), 'action': failed.action}) + '\n'
 
         return StreamingResponse(lines(), media_type='application/x-ndjson')

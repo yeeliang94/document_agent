@@ -258,14 +258,16 @@ def round_message(number: int, entries: list[dict], lessons: bool = False, clien
     user wrote. What comes from a file or from the user is quoted, so it can only ever be read as content."""
     lines = [
         f'Round {number} of comments from the user, each at an exact spot in a file. Make the change each comment '
-        'calls for, and whatever follows from it, such as a total; leave everything else as it is. A comment that '
-        'speaks of every row, or states a rule, reaches every place the same thing occurs, not only its pin. After you save, '
+        'calls for, and whatever follows from it, such as a total; leave everything else as it is. The pin marks where '
+        'the user was looking; the words decide how far a comment reaches. A comment that speaks of all, every or the '
+        'whole table, or states a rule, reaches every place the same thing occurs, not only its pin: "remove all '
+        'borders" pinned on one cell means every border of that table. After you save, '
         'save_outputs also returns comment_changes: which of these spots changed, and what else changed since these '
         'comments were made. With your save, pass answers: for every comment, by its number (e.g. '
         f'"{number}.1"), one or two plain sentences the user reads under their comment, saying what you changed, or why '
         "you left the spot as it was. Name cells as Sheet!B4 (or 'Sheet name'!B4) and files by their name. comment_changes "
-        'lists any '
-        'comment still unanswered.'
+        'lists any comment still unanswered. Where it shows that a spot did not change the way your answer says, '
+        'fix the spot or correct the answer, and save again: the last answer you give is the one the user reads.'
     ]
     if lessons:
         lines[0] += (
@@ -579,6 +581,51 @@ def _cells(path: Path) -> dict[tuple[str, str], object]:
     return _cells_of(str(path), stat.st_mtime_ns, stat.st_size)
 
 
+def _looks(path: Path, sheet: str, cell: str) -> dict[tuple[int, int], tuple]:
+    """How each cell of a commented spot looks in Excel: its whole font, fill, alignment, protection and number
+    format, and each edge as drawn. Excel draws the line between two cells from either one, so an edge with no line
+    of its own takes the facing edge of the cell beside it. Only the spot and the cells around it are read."""
+    (r1, c1), (r2, c2) = _row_column(cell.partition(':')[0]), _row_column(cell.partition(':')[2] or cell)
+    top, left = max(r1 - 1, 1), max(c1 - 1, 1)
+    book, styles = books.read_only(path, data_only=False), {}
+    try:
+        if sheet in book.sheetnames:
+            rows = book[sheet].iter_rows(min_row=top, max_row=r2 + 1, min_col=left, max_col=c2 + 1)
+            for r, row in enumerate(rows, top):
+                for c, found in enumerate(row, left):
+                    if getattr(found, 'has_style', False):
+                        styles[(r, c)] = found
+    finally:
+        book.close()
+
+    def side(at, name):
+        found = styles.get(at)
+        edge = getattr(found.border, name, None) if found is not None else None
+        return repr(edge) if edge is not None and edge.style else ''
+
+    looks = {}
+    for r, c in _block(cell):
+        found = styles.get((r, c))
+        own = (
+            (repr(found.font), repr(found.fill), repr(found.alignment), repr(found.protection), found.number_format,
+             side((r, c), 'diagonal'))
+            if found is not None else ()
+        )  # fmt: skip
+        edges = tuple(
+            side((r, c), mine) or side(beside, facing)
+            for mine, beside, facing in (('top', (r - 1, c), 'bottom'), ('bottom', (r + 1, c), 'top'),
+                                         ('left', (r, c - 1), 'right'), ('right', (r, c + 1), 'left'))
+        )  # fmt: skip
+        looks[(r, c)] = (own, edges)
+    return looks
+
+
+def _look_changed(before: Path, after: Path, sheet: str, cell: str) -> list[str]:
+    """The cells of a commented spot whose look in Excel changed."""
+    was, is_now = _looks(before, sheet, cell), _looks(after, sheet, cell)
+    return [f'{get_column_letter(c)}{r}' for (r, c) in is_now if was[(r, c)] != is_now[(r, c)]]
+
+
 def _digest(path: Path | None) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path else None
 
@@ -772,13 +819,22 @@ def change_report(store, job_id: str) -> dict | None:
                     )
                 else:
                     changed.append(f'{label}: {_change(differs[name][hits[0]])}')
+            elif restyled := _look_changed(before_folder / name, outputs / name, comment['sheet'], comment['cell']):
+                touched.update((name, (comment['sheet'], cell)) for cell in restyled)
+                changed.append(
+                    f'{label}: the look of {len(restyled)} of its cells changed (borders, fill, font, alignment or '
+                    'number format); their content is as it was'
+                    if ':' in comment['cell']
+                    else f'{label}: its look changed (borders, fill, font, alignment or number format); its content '
+                    'is as it was'
+                )
             else:
                 unchanged.append(
                     f'{label}: '
                     + (
-                        "these cells' own content is as it was"
+                        "these cells' own content and look are as they were"
                         if ':' in comment['cell']
-                        else "this cell's own content is as it was"
+                        else "this cell's own content and look are as they were"
                     )
                 )
             spots.append({'round': entry['number'], 'n': comment['n'], 'changed': len(changed) > before})

@@ -266,9 +266,9 @@ function columnText(value, text, places) {
 // `picked` is its place in a block being commented on: 'held' for a block with a comment waiting, or the edges
 // ('sel t l') of the block being picked. `was` is what it showed before the agent's last rework, when that changed;
 // `found` says it holds a value of the row this source was opened from. `shown` is the text it shows, worked out once.
-function cell(value, { spot = '', changed = false, mark = '', look = {}, css = '', picked = '', was = null, found = false, ring = false, shown = shownText(value, look.text) } = {}) {
+function cell(value, { spot = '', changed = false, mark = '', look = {}, css = '', picked = '', was = null, found = false, ring = '', shown = shownText(value, look.text) } = {}) {
   const plain = typeof look.text === 'string' ? plainText(value) : shown;
-  const cls = [typeof value === 'number' ? 'num' : '', changed || was ? 'changed' : '', found ? 'found' : '', ring ? 'ring' : '', picked].filter(Boolean).join(' ');
+  const cls = [typeof value === 'number' ? 'num' : '', changed || was ? 'changed' : '', found ? 'found' : '', ring, picked].filter(Boolean).join(' ');
   // A value the preview worked out from a formula shows that formula on hover.
   const tip = typeof look.formula === 'string' ? look.formula : typeof value === 'string' || shown !== plain ? shown : '';
   const title = tip ? ` title="${esc(tip)}"` : '';
@@ -294,12 +294,19 @@ function sheetHtml(view) {
     }
   }
   for (const c of waiting) pins[c.cell.split(':')[0]] = (pins[c.cell.split(':')[0]] || '') + pin(c);
-  // The spot opened from a comment or a link, or the change in focus, is ringed.
-  const ringed = new Set();
+  // The spot opened from a comment or a link, or the change in focus, is ringed: one outline round the whole block,
+  // so each ringed cell carries the edges of the block it sits on ('ring rt rl' for the top left one).
+  const ringed = new Map();
   const ring = changesOn(view) ? null : view.ring; // with Changes on, the change in focus is the one ringed
-  if (ring?.cell && (ring.sheet || null) === (data.sheet || null)) for (const [r, col] of blockCells(ring.cell)) ringed.add(`${columnName(col)}${r}`);
+  if (ring?.cell && (ring.sheet || null) === (data.sheet || null)) {
+    const cells = blockCells(ring.cell);
+    const [[top, left], [bottom, right]] = [cells[0], cells[cells.length - 1]];
+    for (const [r, col] of cells) {
+      ringed.set(`${columnName(col)}${r}`, ['ring', r === top && 'rt', r === bottom && 'rb', col === left && 'rl', col === right && 'rr'].filter(Boolean).join(' '));
+    }
+  }
   const focus = changesOn(view) ? changeInFocus(view) : null;
-  if (focus) ringed.add(focus);
+  if (focus) ringed.set(focus, 'ring rt rb rl rr');
   const held = new Set(waiting.filter((c) => c.cell.includes(':')).flatMap((c) => blockCells(c.cell).map(([r, col]) => `${r},${col}`)));
   const draft = state.commentDraft;
   // The block of the comment being written. A block being dragged out is drawn by the drag itself (app.js).
@@ -330,7 +337,7 @@ function sheetHtml(view) {
       picked: picked(i + 1, c + 1),
       was: diff?.[at] || null,
       found: !!view.found && (isFound(view, shown) || isFound(view, shownText(r[c], look.text))), // as shown, or as the plain value
-      ring: ringed.has(at),
+      ring: ringed.get(at) || '',
     });
   };
   // With "Changed rows only", the first row stays as the heading.

@@ -31,6 +31,8 @@ KNOWN = [
      'Check OPENAI_API_KEY in .env, then restart the app.'),
     (('invalid_api_key',), 'The AI service did not accept the API key.',
      'Check OPENAI_API_KEY in .env, then restart the app.'),
+    (('container file', 'not found'), "A file in the agent's workspace was gone by the time it was copied.",
+     'Continue the run; the agent saves its work again.'),
     (('container', 'not found'), "The agent's workspace (its sandbox) could not be found.",
      'Continue the run to start a fresh one from the last saved version. If it happens at the start of every run, '
      'the model alias and the endpoint may point to different regions: use an alias from the same region as '

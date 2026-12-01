@@ -326,3 +326,34 @@ def test_the_agent_is_told_when_a_sheet_cannot_be_enlarged_or_has_no_overview(tm
     assert 'Too large to enlarge; ask for a smaller block of cells' in close
     overview = asyncio.run(looking.look(job, 'pay.xlsx', detail='overview'))[0].text
     assert 'A sheet has no overview of its own' in overview and 'Sheets in this workbook: Payroll.' in overview
+
+
+def test_the_picture_before_finishing_shows_the_sheet_the_agent_worked_on(tmp_path):
+    """In a workbook of monthly tabs, the new month is the one to look at, not the first tab."""
+    from openpyxl import load_workbook
+
+    job = job_for(tmp_path, {})
+    path = sample(job.store.outputs / 'pay.xlsx')
+    book = load_workbook(path)
+    book.create_sheet('Jul').append(['July rows'])
+    book.save(path)
+    shown = asyncio.run(looking.before_finish(job, {'passed': True, 'main_sheets': {'pay.xlsx': 'Jul'}}))
+    assert any(i.text.startswith('pay.xlsx, top, sheet "Jul"') for i in shown if isinstance(i, ToolOutputText))
+
+
+def test_the_checks_name_the_sheet_with_most_written_rows(tmp_path):
+    from openpyxl import Workbook
+
+    from app.engine.checks import run_checks
+
+    template = Workbook()
+    template.active.title = 'Jun'
+    template.active.append(['Date', 'Payee', 'Amount'])
+    template.save(tmp_path / 't.xlsx')
+    template.create_sheet('Jul')
+    for row in (['Date', 'Payee', 'Amount'], ['07-21-26', 'PwC', 6000], ['07-21-26', 'TM', 9]):
+        template['Jul'].append(row)
+    (tmp_path / 'out').mkdir()
+    template.save(tmp_path / 'out' / 'pay.xlsx')
+    spec = job_for(tmp_path, {}).spec
+    assert run_checks(tmp_path / 'out', spec, [], proof='file')['main_sheets'] == {'pay.xlsx': 'Jul'}

@@ -33,7 +33,7 @@ Use the variables, never raw hex, in new code.
 | `--scroll-hover` | `#a3a3ab` | Scroll bar under the pointer (never text) |
 | `--text` | `#18181b` | Body text, main button, switch on, chosen option, toast |
 | `--muted` | `#66666e` | Labels, secondary text, table headers, times (4.5:1 on every grey fill, including hover) |
-| `--accent` | `#2f6fdb` | Keyboard focus ring, selection edges in the file viewer |
+| `--accent` | `#2f6fdb` | Keyboard focus ring, selection edges in the file viewer, and the outline round a spot opened from a comment (one outline round the block, `--accent-bg` inside, never a box per cell) |
 | `--accent-fg` | `#2557b0` | Links and blue text (passes 4.5:1 on the tint too) |
 | `--accent-bg` | `#e8f0fd` | Running status, selected cells |
 | `--line` | `#e7e7ea` | Only the cell lines of a spreadsheet in the file viewer |
@@ -93,6 +93,7 @@ Blue is never a button fill or an "on" state. Chosen, pressed and on states read
 ## Layout
 
 - Shell: run list on the left (240px, resizable, can collapse to a 40px rail), a grip that shows only when pointed at, then the main area. The run list sits on a `--panel` fill from top to bottom, which sets it apart from the white page without a line. Its rows turn `--hover-grey` under the pointer, and the open page's row is white (`--sheet`).
+- An open file's comments sit under it: they take what they need up to 45% of the panel and scroll inside. A grip above them (shown when pointed at) drags the share up or down, and the Comments heading is a fold that shrinks them to one line. Both are kept in this browser.
 - Pages: `.narrow` (704px max) for forms and settings, `.wide` (1104px max) for tables and files. 48px top and bottom, 32px sides, 24px between sections.
 - New run (`.setup`) fills the width up to 1680px: four numbered parts in two columns (goal and source files, then playbook and output) and a 288px start panel on the right that stays in view. Below 1280px wide the parts stack in one column. Optional parts carry an "Optional" status label beside their heading or label, not a note elsewhere.
 - Panels grow to fill the space. A panel scrolls only when its content truly exceeds the window.
@@ -136,6 +137,8 @@ One component per job. Reuse the class before making a new one.
 | Hover hint | `title` attribute, shown by `#tip` | Black, white 12px text, 8px corners, 320px max. |
 | Brief confirmation | `#toast` | Black, 8px corners, 36px, bottom centre. |
 | Chat input | `.composer` + `.send` | Panel box, black "Send" word button, 36px high. |
+| Agent's question | `.question` | Panel card: the question as a heading, up to three one-line facts (cut short, full text on hover), then every choice as the same white row with its number key, the suggested one first with a Suggested pill, then the "Something else" box and "Let the agent decide" on the left. |
+| Stop a run | `.btn.quiet` + filled `stop` icon | In the chat input beside Send while a run is going. Pause, and Stop for a paused or waiting run, stay at the top of the run. |
 
 Icons are 16px line icons: `stroke-width` 1.8, round caps and joins, `currentColor`.
 

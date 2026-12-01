@@ -1,6 +1,7 @@
-// The two dividers: run list | conversation, and conversation | files. Each drags, or moves with the arrow keys when
-// focused. A double-click (or Enter) on the first one hides the run list; the button left in its place shows it again.
-// Widths and the hidden state are kept in this browser, and a kept width that no longer fits the window is narrowed.
+// The dividers: run list | conversation, conversation | files, and an open file | its comments below it. Each drags,
+// or moves with the arrow keys when focused. A double-click (or Enter) on the first one hides the run list; the button
+// left in its place shows it again. The comments fold away to their heading.
+// Sizes and the hidden and folded states are kept in this browser, and a kept size that no longer fits is fitted.
 
 import { $, icon, state } from './core.js';
 
@@ -10,6 +11,7 @@ const SIDE = { min: 180, max: 400, start: 240 };
 const FILES_MIN = { list: 340, viewer: 440 }; // an open file's header needs room for its buttons
 const CHAT_MIN = 360; // the conversation never gets narrower than this
 const STEP = 16;
+const COMMENTS = { min: 120, sheet: 200 }; // the comments' least height, and the least the file above keeps
 
 let kept = {};
 try {
@@ -61,6 +63,42 @@ export function applyWidths() {
   if (!panel) return;
   panel.work.style.setProperty('--files', panel.width + 'px');
   setGrip($('#files-grip'), panel.width, panel.min, panel.max);
+  applyComments();
+}
+
+// Folds the comments away, or opens them; open: true only opens them, to show the comment a pin was clicked for.
+export function foldComments({ open = false } = {}) {
+  if (open && !kept.commentsFolded) return;
+  kept.commentsFolded = !kept.commentsFolded;
+  keep();
+}
+
+function comments() {
+  const box = $('.files-body > .comments');
+  if (!box) return null;
+  const max = Math.max(COMMENTS.min, box.parentElement.getBoundingClientRect().height - COMMENTS.sheet);
+  return { box, max };
+}
+
+// Until the person drags it, the comments take what they need, up to a share of the panel (styles.css).
+function applyComments() {
+  const panel = comments();
+  if (!panel) return;
+  panel.box.classList.toggle('folded', !!kept.commentsFolded);
+  panel.box.querySelector('[data-fold-comments]')?.setAttribute('aria-expanded', String(!kept.commentsFolded));
+  if (kept.commentsFolded) return;
+  if (kept.comments == null) {
+    setGrip($('#comments-grip'), Math.round(panel.box.getBoundingClientRect().height), COMMENTS.min, Math.round(panel.max));
+    return;
+  }
+  const height = clamp(kept.comments, COMMENTS.min, panel.max);
+  panel.box.style.height = panel.box.style.maxHeight = height + 'px';
+  setGrip($('#comments-grip'), height, COMMENTS.min, Math.round(panel.max));
+}
+
+function setComments(height) {
+  const panel = comments();
+  if (panel) kept.comments = clamp(height, COMMENTS.min, panel.max);
 }
 
 function setSide(width) {
@@ -85,20 +123,28 @@ document.addEventListener('pointerdown', (e) => {
   e.preventDefault(); // no text selection while dragging
   const app = $('.app');
   const left = grip.id === 'side-grip';
+  const rows = grip.id === 'comments-grip';
+  const dragging = rows ? 'dragging-rows' : 'dragging';
   const x0 = e.clientX;
+  const y0 = e.clientY;
+  // The comments grow by however far the line moved up: measured from where the drag began, since the panel
+  // around them may scroll as they change.
+  const h0 = rows ? comments()?.box.getBoundingClientRect().height : 0;
   let moved = false;
   grip.setPointerCapture(e.pointerId);
   const move = (m) => {
-    if (!moved && Math.abs(m.clientX - x0) < 3) return; // a click (or the first of a double-click) is not a drag
+    // A click (or the first of a double-click) is not a drag.
+    if (!moved && Math.abs(rows ? m.clientY - y0 : m.clientX - x0) < 3) return;
     moved = true;
-    app.classList.add('dragging');
-    if (left) setSide(m.clientX - app.getBoundingClientRect().left);
+    app.classList.add(dragging);
+    if (rows) setComments(h0 + y0 - m.clientY);
+    else if (left) setSide(m.clientX - app.getBoundingClientRect().left);
     else setFiles($('#work').getBoundingClientRect().right - m.clientX - GRIP / 2);
     applyWidths();
   };
   const end = () => {
     grip.removeEventListener('pointermove', move);
-    app.classList.remove('dragging');
+    app.classList.remove(dragging);
     if (moved) keep();
   };
   grip.addEventListener('pointermove', move);
@@ -121,6 +167,16 @@ document.addEventListener('keydown', (e) => {
   const grip = e.target.closest?.('.grip');
   if (!grip || e.metaKey || e.ctrlKey || e.altKey) return;
   const left = grip.id === 'side-grip';
+  if (grip.id === 'comments-grip') {
+    // Up gives the comments more room, down gives it back to the file.
+    const by = { ArrowUp: STEP, ArrowDown: -STEP }[e.key];
+    const to = by ? Number(grip.getAttribute('aria-valuenow') || comments()?.box.getBoundingClientRect().height) + by : { Home: 0, End: 9999 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    setComments(to);
+    keep();
+    return applyWidths();
+  }
   if (left && (e.key === 'Enter' || e.key === ' ')) {
     e.preventDefault();
     return toggleSide();

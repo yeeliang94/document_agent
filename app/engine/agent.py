@@ -25,6 +25,7 @@ import re
 import time
 import zipfile
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -42,7 +43,7 @@ from agents import (
     set_tracing_disabled,
 )
 from agents.models.openai_client_utils import is_official_openai_base_url
-from openai import APIConnectionError, APIError
+from openai import APIConnectionError, APIError, NotFoundError
 from openai.types.shared import Reasoning
 from pydantic import BaseModel, Field
 
@@ -55,7 +56,7 @@ from .control import texts as _texts
 from .control import with_message as _with_message
 from .endpoint import Settings
 from .goal import goal_card
-from .jobspec import Answerer, JobSpec
+from .jobspec import Answerer, JobSpec, rules_fingerprint
 from .looking import before_finish, look
 from .model_input import is_sandbox_step, model_input, refused_item
 from .pastruns import open_run
@@ -66,6 +67,7 @@ from .text import brief
 
 OUTPUT_DIR = '/mnt/data/outputs'
 KEEPALIVE_SECONDS = 240
+QUIET_CHECK_SECONDS = 10  # how often a silent model call is looked at; each whole minute of silence is logged
 SCOUT_CONCURRENCY = 4
 SCOUT_TIMEOUT_SECONDS = 240  # one slow scout must not stall the whole run
 MAX_QUESTIONS = 3
@@ -198,6 +200,10 @@ class Job:
     stage: str = 'reading'  # reading, filling, checking: how far the work has got, for the screen
     condensed_unsaid: bool = False  # the lead's history was condensed and it has not been told yet
     plan: list = field(default_factory=list)  # the agent's checklist, [{'step', 'status', 'result'}]; see plan.py
+    # The lead's model call under way: what it is doing ('asked', 'thinking', 'script') and when it last said
+    # anything. Read by _watch_quiet, so a long silence is put in words rather than left as "Thinking".
+    wait: dict = field(default_factory=dict)
+    deleted: set = field(default_factory=set)  # output files the agent removed on purpose; see sync_outputs
 
 
 COORDINATOR = """You are a document-processing agent with a Python sandbox (the code interpreter). You own one job from start to finish: decide what matters, do the work, check it, and hand back a result a finance team can trust. The goal card at the end says what this job needs.
@@ -224,11 +230,11 @@ How to work:
 - The house rules, client notes and skills on the goal card are the user's own standing instructions. Follow each one exactly as written. Where a rule gives an example, the example shows the exact form wanted, capitals, order and punctuation included. Before finishing, hold a few real rows of what you saved against every house rule.
 - Where sources disagree, the later, final, signed or approved version wins when the documents make that clear. If a material fact is still genuinely unclear, call ask_user with one short question, the evidence (each conflicting or missing value and where it comes from) and the choices the user could pick, marking the one the documents support best. Do the independent work first. If the user asks you to decide, take the best-supported choice and record it in notes.md as an assumption. Do not ask what the documents, the instructions or the user's own words already answer.
 - Never manufacture certainty: do not invent values, guess identities or treat a blank as zero or "No". Keep what you confirmed apart from what still needs checking, and say which is which.
-- Build template deliverables by loading the template with openpyxl and writing into it, never with pandas to_excel, which drops formulas, validation and formatting. Write numbers as numbers and dates as dates. openpyxl's insert_rows moves cells only: when you insert rows, move or stretch the data-validation rules, merged cells and formula ranges yourself.
+- Build template deliverables by loading the template with openpyxl and writing into it, never with pandas to_excel, which drops formulas, validation and formatting. Write numbers as numbers and dates as dates. openpyxl's insert_rows moves cells only: when you insert rows, move or stretch the data-validation rules, merged cells and formula ranges yourself. When you add rows or a new sheet (the next period after the last), give each row the look of a row of the same kind (headings, a record's first line, its further lines, a spacer, totals) from the template or the period it follows, never row by row from the same position: the number of records changes from one period to the next. Rows you leave unused look like the template's own unused rows. Then look at your sheet with look_at_file next to the one you took its look from.
 - Check the outcome, not just that a script ran. Before finishing, re-open what you saved and check it against the sources: rows per group, totals, duplicates, and anything that should have been excluded. Then look at each finished sheet as the person receiving it would, with look_at_file, which draws it as Excel shows it: every record inside the table it belongs to, totals covering them, nothing stranded below the template's notes, instructions and labels intact, headers, column widths (#### means a number does not fit), number and date formats.
 - Call save_outputs to copy your outputs to the user's run folder. It checks them on the user's machine and lists any problems. Fix them and call it again. You are done when save_outputs passes. It also lists template_changes: template content that moved or is no longer there as it was. Moves caused by rows you inserted are expected. Explain every other change in notes.md, or undo it if it was not deliberate. It also lists empty_rows: rows left empty among your records, with what each one holds. Fill each one, or say in notes.md why the template means it to stay empty; rows you have explained stay on the list. It also lists duplicate_rows: rows the same as another. Remove one, or if both are real records, keep both and say why in notes.md; rows you have explained stay on the list. It also lists totals: each total formula with the value it comes to, worked out on the user's machine; check them against your own sums. A formula that shows an error, or a total whose range leaves out a row of numbers next to it, is a problem to fix. It also lists looks: what will look wrong in Excel in the cells you wrote (#### where a number does not fit, numbers or dates stored as text, numbers with no number format, hidden rows of data). Fix each, or say in notes.md why it stays. It may list used_not_cited: files your document_map.json marks "used" that no row in provenance.json cites. Cite each on the rows it feeds; if it fed something other than rows (a memo, a heading), say what in its reason; if nothing was taken from it, mark it not_relevant. When more than ten, used_not_cited_more says how many more.
 
-Finish with status "complete" only if save_outputs passed on your final files. Your final answer is the report the user reads first, written for a finance user who will act on it, short and plain, naming files plainly and cells as Sheet!B4, or 'Sheet name'!B4 when the name has spaces (the screen turns both into links to that spot), without sandbox paths or links: a headline (the result, and the answer to anything they asked you), what you did, the decisions you made where the files left room (each with its reason; your assumptions are decisions), and what they should check before sending the work on. In sources, give the few facts the result rests on most (up to six): each packet file, where in it, its words or figures exactly as written there, and what you used them for. The report always covers the whole job, also when you finish again after a later check or review. List anything unresolved in open_questions.
+Finish with status "complete" only if save_outputs passed on your final files. Your final answer is the report the user reads first, written for a finance user who will act on it, short and plain, naming files plainly and cells as Sheet!B4, or 'Sheet name'!B4 when the name has spaces (the screen turns both into links to that spot), without sandbox paths or links: a headline (the result, and the answer to anything they asked you), what you did, the decisions you made where the files left room (each with its reason; your assumptions are decisions), and what they should check before sending the work on. In sources, give the few facts the result rests on most (up to six): each packet file, where in it, its words or figures exactly as written there, and what you used them for. The report always covers the whole job, also when you finish again after a later check or review. When you finish after the user's comments or messages, its headline answers those first: what you changed for each, or why you did not. List anything unresolved in open_questions.
 
 {card}"""
 
@@ -245,6 +251,15 @@ RULES_CHECK = (
     "or lines with the rule exactly as it is written: where it gives an example, your output must match the example's form, "
     'capitals, order and punctuation included. Where anything differs, fix it and call save_outputs again. Then '
     'finish with your report on the whole job, saying only what a finance user needs.'
+)
+
+# The same, for a run that continues work already held against the rules: only what this run changed is held again.
+RULES_CHECK_AGAIN = (
+    'The automatic checks passed. Your work was held against the house rules, client notes and skills on the goal '
+    'card when it was first finished, so hold only what you changed in this run against them: take each rule that '
+    'bears on those changes, and compare the changed rows or lines with the rule exactly as it is written. Where '
+    'anything differs, fix it and call save_outputs again. Then finish with your report, its headline answering the '
+    "user's comments or messages."
 )
 
 REVIEWER = """You are an independent reviewer. Another agent prepared the deliverables for the job below. Automatic checks have already confirmed the format, the template's formulas and entry rules, and that every file has a decision; they do not judge layout or meaning. Your job is to find results that are valid but wrong: a superseded or draft file used instead of the final one, rows that should have been excluded or are missing, wrong period, wrong entity, wrong currency or rate, numbers that do not match their sources, duplicated records, a rule from a packet document that sets rules for this job (a memo, an instruction tab) that was not followed.
@@ -638,7 +653,7 @@ class Choice(BaseModel):
 
 
 class Evidence(BaseModel):
-    value: str = Field(description='A value in conflict or missing, e.g. "17 Nov 2026" or "Missing".')
+    value: str = Field(description='A value in conflict or missing, in a few words, e.g. "17 Nov 2026" or "Missing".')
     file: str = Field(description='The packet file it comes from, as its path in the packet; may be empty.')
     where: str = Field(description='Where in that file, e.g. "sheet Staff, row 48"; may be empty.')
 
@@ -657,7 +672,8 @@ async def ask_user(ctx: RunContextWrapper[Job], question: str, choices: list[Cho
         choices: Up to four answers the user can pick with one click, each with what it means for the output. Leave
             empty when the answer is a value only the user knows, such as a missing account number. The user can
             always type their own answer instead.
-        evidence: The conflicting or missing values and where each comes from, one per line.
+        evidence: Up to three facts behind the question, each a value in a few words with the file it comes from,
+            e.g. "17 Nov 2026" from staff.xlsx. The user reads them at a glance, so no sentences.
     """
     return await ask(ctx.context, question, choices, evidence)
 
@@ -715,12 +731,31 @@ async def note_programs(job: Job) -> None:
         job.store.event('skill.run_log_failed', error=f'{type(error).__name__}: {error}')
 
 
-async def sync_outputs(box: Sandbox, store: RunStore) -> list[str]:
-    """Make the run's outputs folder match everything under /mnt/data/outputs/ in the sandbox."""
-    files = {}
+async def sync_outputs(box: Sandbox, store: RunStore, deleted: set | None = None) -> list[str]:
+    """Make the run's outputs folder match everything under /mnt/data/outputs/ in the sandbox. deleted names files the
+    agent says it removed on purpose: the sandbox's file list can go on naming a file after a script deleted it. A
+    name copied again is taken off it, so a file written anew is never let go on an old word."""
+    deleted = set() if deleted is None else deleted
+    files, missing = {}, []
     for item in await box.list_files():
         if item['path'].startswith(OUTPUT_DIR + '/'):
-            files[item['path'][len(OUTPUT_DIR) + 1 :]] = await box.download_id(item['id'])
+            name = item['path'][len(OUTPUT_DIR) + 1 :]
+            try:
+                files[name] = await box.download_id(item['id'])
+            except NotFoundError:
+                missing.append(name)  # listed, but not there to copy: deleted, replaced, or the sandbox is gone
+    # A name another copy of was copied is only an old entry for it. Any other file that cannot be copied fails the
+    # save, so the saved work stays exactly as it was, unless the agent has said it deleted that file on purpose.
+    missing = [name for name in dict.fromkeys(missing) if name not in files]
+    deleted.difference_update(files)
+    if unexplained := [name for name in missing if name not in deleted]:
+        raise FileNotFoundError(
+            f'The sandbox lists {", ".join(unexplained)} under {OUTPUT_DIR}/ but the file could not be copied. If it '
+            'is an output, write it again and call save_outputs. If you deleted it on purpose, such as a temporary '
+            'copy, call save_outputs again with it in deleted.'
+        )
+    if missing:
+        store.event('outputs.gone', files=missing)
     # Off the event loop: a file held open on Windows can mean seconds of retries. A run cut short mid-save waits
     # for the save to finish, so what comes next never finds the outputs folder moved aside.
     saving = asyncio.ensure_future(asyncio.to_thread(store.replace_outputs, files))
@@ -756,7 +791,9 @@ class CommentAnswer(BaseModel):
 
 
 @function_tool(failure_error_function=_tool_error)
-async def save_outputs(ctx: RunContextWrapper[Job], answers: list[CommentAnswer] | None = None) -> str | list:
+async def save_outputs(
+    ctx: RunContextWrapper[Job], answers: list[CommentAnswer] | None = None, deleted: list[str] | None = None
+) -> str | list:
     """Copy everything under /mnt/data/outputs/ to the user's run folder, replacing the previous copy, and check it on
     the user's machine: each deliverable against its template or format and the job's rules; every packet file
     decided in document_map.json; and, when row proof is on, every written row's sources in provenance.json. Returns
@@ -768,9 +805,12 @@ async def save_outputs(ctx: RunContextWrapper[Job], answers: list[CommentAnswer]
     Args:
         answers: When the user has sent comments: your answer to every comment, including those you left as they
             were. Leave empty otherwise.
+        deleted: Only when a save says a listed file could not be copied and you deleted that file on purpose: its
+            name as the save gave it. Leave empty otherwise.
     """
     job = ctx.context
-    saved = await sync_outputs(job.main, job.store)
+    job.deleted = {*job.deleted, *(deleted or ())}  # kept for the run's own saves when it finishes, too
+    saved = await sync_outputs(job.main, job.store, job.deleted)
     job.saved = True
     await note_programs(job)
     check = await asyncio.to_thread(_check, job)
@@ -802,7 +842,7 @@ async def save_outputs(ctx: RunContextWrapper[Job], answers: list[CommentAnswer]
         job.store.event('outputs.compared', **extra)
     if answered.get('not_kept'):
         extra = {**extra, 'answers_not_kept': answered['not_kept']}
-    reply = json.dumps({'saved_to_run_folder': saved, **check, **extra})
+    reply = json.dumps({'saved_to_run_folder': saved, **{k: v for k, v in check.items() if k != 'main_sheets'}, **extra})
     try:
         pictures = await before_finish(job, check)
     except Exception as error:  # noqa: BLE001 - the save worked; pictures that cannot be made never fail it
@@ -818,6 +858,34 @@ async def _keepalive(box: Sandbox, store: RunStore):
             store.event('sandbox.keepalive', status=await box.status())
         except Exception as error:  # noqa: BLE001 - reported, the run decides what to do
             store.event('sandbox.keepalive_failed', error=repr(error))
+
+
+def _waiting(job: Job, phase: str) -> None:
+    """The lead's model call moved on: asked (sent, no answer yet), thinking (answering), script (running code)."""
+    wait = getattr(job, 'wait', None)
+    if wait:
+        if wait['said']:
+            # A silence was logged and the call has spoken since: say so, or the screen keeps showing the silence.
+            job.store.event('model.answering', phase=phase)
+        wait.update(phase=phase, last=time.monotonic(), said=0)  # once per streamed event: no new dict each time
+    else:
+        job.wait = {'phase': phase, 'last': time.monotonic(), 'said': 0}
+
+
+async def _watch_quiet(job: Job, store: RunStore):
+    """Log each whole minute the lead's model call says nothing, and what it was doing when it went quiet."""
+    while True:
+        await asyncio.sleep(QUIET_CHECK_SECONDS)
+        wait = job.wait
+        if not wait:
+            continue
+        quiet = time.monotonic() - wait['last']
+        if (minutes := int(quiet // 60)) > wait['said']:
+            wait['said'] = minutes
+            since = (datetime.now(timezone.utc) - timedelta(seconds=quiet)).isoformat()
+            # No answer at all is the AI service or the connection to it; the other silences are the agent at work.
+            name = 'model.no_answer' if wait['phase'] == 'asked' else 'model.quiet'
+            store.event(name, phase=wait['phase'], minutes=minutes, since=since)
 
 
 class RunStopped(Exception):
@@ -904,6 +972,11 @@ class ToolWatch(RunHooks):
         if getattr(agent, 'name', '') == 'lead':  # each call of the lead's model is one step of the run
             job.calls += 1
             progress(job)
+            _waiting(job, 'asked')
+
+    async def on_llm_end(self, context, agent, *_) -> None:
+        if getattr(agent, 'name', '') == 'lead':
+            context.context.wait = {}
 
 
 TOOL_WATCH = ToolWatch()
@@ -1073,6 +1146,7 @@ async def _drive(agent: Agent, prompt, job: Job, store: RunStore, echo, control:
         except MaxTurnsExceeded:
             capped = True  # the steps given to this stream are used up; steps added since may let it carry on
         except APIError as error:
+            job.wait = {}  # the call has failed; a retry's wait is not the AI service keeping quiet
             # OpenAI keeps no copy of the run's steps, and may refuse a sandbox step it cannot find again ("Item with
             # id ... not found", a 404). That step is sent as a note from then on (model_input.py), and the run
             # carries on at once. Each step is given this one chance, so a refusal that persists still ends the run,
@@ -1107,6 +1181,7 @@ async def _drive(agent: Agent, prompt, job: Job, store: RunStore, echo, control:
             continue
         finally:
             watcher.cancel()
+            job.wait = {}  # the call is over however it ended (a retry, a message read now): its silence ends too
             job.usage.append(_usage(result.context_wrapper.usage))
             # The SDK counts the step it refused to start when the limit is reached; that one was never taken.
             job.turns_used += min(result.current_turn, remaining)
@@ -1277,12 +1352,15 @@ async def run_job(
     max_questions: int = MAX_QUESTIONS,
     thinking: str = 'off',
     plan: list | None = None,
+    rules_held_before: str | None = None,
 ) -> RunStore:
     """Run one job. outputs, on_event and control let the app keep outputs in the job folder, show events and steer
     the run. resume, for a run that continues an earlier one in a fresh sandbox, replaces the opening prompt (with
     resume_images as its pictures, each {'name', 'data'}); the earlier outputs are uploaded so the agent can pick up from them.
     thinking: 'off', 'short' or 'detailed', whether the lead asks for summaries of its thinking (plan.SUMMARY).
-    plan: the agent's plan from the run this one continues, kept as it was (plan.py)."""
+    plan: the agent's plan from the run this one continues, kept as it was (plan.py).
+    rules_held_before: the rules (jobspec.rules_fingerprint) an earlier run of this job finished holding its work
+    against; while they are still the rules, this run holds only what it changes (RULES_CHECK_AGAIN)."""
     set_tracing_disabled(True)  # keep traces local; the run folder is the record
     shape_settings = SHAPES[shape]
     max_scouts = shape_settings['max_scouts'] if max_scouts is None else max_scouts
@@ -1333,9 +1411,11 @@ async def run_job(
             if len(packed) > UPLOAD_LIMIT:
                 raise ValueError(f'The skills of this job are larger than {UPLOAD_LIMIT // 1024**2} MB packed.')
             await asyncio.to_thread((store.dir / 'input' / 'skills.zip').write_bytes, packed)
+        store.event('sandbox.opening')
         async with Sandbox.open(settings, f'job-{store.id}', memory) as main:
             store.save_record(container=main.id)
             parts = await asyncio.to_thread(split_zip, zip_copy)
+            store.event('files.uploading', files=len(files), size=sum(p.stat().st_size for p in parts))
             remote = {'packet.zip': await _upload_packet(main, parts)}
             for path in local_inputs:
                 remote[path.name] = await main.upload_file(path)
@@ -1425,6 +1505,7 @@ async def run_job(
             )
             restoring = bool(resume) and any(store.outputs.iterdir())
             keepalive = asyncio.create_task(_keepalive(main, store))
+            watch_quiet = asyncio.create_task(_watch_quiet(job, store))
             passed = False  # the work passed its checks; what follows (house rules, review) only improves it
             try:
                 async with asyncio.timeout(timeout_seconds) as clock:
@@ -1433,7 +1514,9 @@ async def run_job(
                     progress(job)
                     opening = 'Start the job.'
                     if restoring:
+                        store.event('outputs.restoring')
                         restored = await _upload_outputs(main, store.outputs)
+                        store.event('outputs.restored')
                         opening = (
                             f'{resume}\n\nYour earlier outputs were uploaded to {restored} with "/" in their names '
                             'replaced by "__". Copy them back into /mnt/data/outputs/ before you continue.'
@@ -1447,7 +1530,7 @@ async def run_job(
                     fixes_left, rounds = 1, 0
                     rules_held = False  # see below: read from job.spec, which a client attached mid-run changes
                     while result.final_output.status == 'complete' and not control.stop_requested():
-                        await sync_outputs(main, store)
+                        await sync_outputs(main, store, job.deleted)
                         job.saved = True
                         check = await asyncio.to_thread(_check, job)
                         if not check['passed']:
@@ -1468,7 +1551,11 @@ async def run_job(
                             rules_held = True
                             store.event('rules.held')
                             echo('  the checks passed; the lead agent is holding the result against the house rules')
-                            result = await _drive(lead, _continue(result, RULES_CHECK), job, store, echo, control)
+                            held = rules_fingerprint(job.spec)
+                            rules = RULES_CHECK_AGAIN if rules_held_before == held else RULES_CHECK
+                            result = await _drive(lead, _continue(result, rules), job, store, echo, control)
+                            if result.final_output.status == 'complete':  # kept only once the whole pass is done
+                                store.event('rules.done', rules=held)
                             continue
                         if not review_on or rounds >= review_rounds:
                             break
@@ -1516,6 +1603,7 @@ async def run_job(
                 store.event('model.unavailable', error=f'{type(exc).__name__}: {exc}'[:300])
             finally:
                 keepalive.cancel()
+                watch_quiet.cancel()
             kept = passed and status == 'stopped' and cut_short in ('turns', 'tokens', 'time')
             if kept:
                 # The work had passed its checks; a limit reached while it was being improved does not undo that.
@@ -1527,7 +1615,7 @@ async def run_job(
                 # A resumed run that never saved still holds the earlier outputs only under their upload names;
                 # syncing would replace the user's saved work with an empty folder.
                 if (job.saved or not restoring) and not kept:
-                    await sync_outputs(main, store)
+                    await sync_outputs(main, store, job.deleted)
                 await note_programs(job)
             except Exception as exc:  # noqa: BLE001 - recorded; a run without its final files cannot be complete
                 error = (error + ' ' if error else '') + f'Final download failed: {type(exc).__name__}: {exc}'
@@ -1606,6 +1694,10 @@ def _log_stream(event, store: RunStore, echo, files=(), live: dict | None = None
         # model writes it, so say what it is for (its opening comment) as soon as that line is written.
         data = event.data
         kind = getattr(data, 'type', '')
+        if job is not None and job.wait:
+            # Anything the service sends counts as a word. A script running in the workspace sends nothing until it
+            # ends, so that silence is said as the script's.
+            _waiting(job, 'script' if kind == 'response.code_interpreter_call.interpreting' else 'thinking')
         script = (
             live.setdefault(getattr(data, 'item_id', None) or '', {'code': '', 'said': False})
             if kind.startswith('response.code_interpreter_call')

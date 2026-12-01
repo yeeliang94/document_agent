@@ -1075,8 +1075,9 @@ button.file:hover {
 }
 .sm.now::before {
   content: '';
-  width: 10px;
-  height: 10px;
+  box-sizing: border-box; /* the ring fills its 12px mark exactly, so it centres on the line of text */
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   border: 2px solid var(--control-edge);
   border-top-color: var(--accent);
@@ -1292,8 +1293,7 @@ button.file:hover {
   color: var(--muted);
 }
 .q-facts li {
-  display: flex;
-  flex-wrap: wrap; /* a long fact pushes its file name to the next line rather than squeezing it */
+  display: flex; /* one line per fact: a long one is cut short, its full text on hover */
   gap: 8px;
   align-items: baseline;
   min-width: 0;
@@ -1302,9 +1302,11 @@ button.file:hover {
   font-weight: 400;
   color: var(--text);
   font-variant-numeric: tabular-nums;
-  flex: 0 1 auto; /* a long fact wraps inside the card instead of running under the Files panel */
+  flex: 0 1 auto;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .q-facts .where {
   color: var(--muted);
@@ -1315,6 +1317,8 @@ button.file:hover {
 }
 .q-facts .file {
   color: var(--muted);
+  flex: none;
+  max-width: 40%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1334,9 +1338,9 @@ button.file:hover {
   border-radius: 8px;
 }
 .opt {
-  align-items: flex-start;
+  align-items: center;
   text-align: left;
-  padding: 16px;
+  padding: 8px 16px;
 }
 .opt:hover:not(:disabled) {
   background: var(--grey-bg);
@@ -1350,7 +1354,6 @@ button.file:hover {
   opacity: 0.6;
 }
 .opt kbd,
-.best kbd,
 .own kbd {
   font-size: var(--fs-4);
   font-weight: 700;
@@ -1363,9 +1366,6 @@ button.file:hover {
   color: var(--muted);
   text-align: center;
   flex: none;
-}
-.opt .pill {
-  align-self: center;
 }
 .opt-body {
   display: flex;
@@ -1399,7 +1399,6 @@ button.file:hover {
   gap: 8px;
 }
 .q-foot .skip {
-  margin-left: auto;
   color: var(--muted);
   font-size: var(--fs-3);
 }
@@ -1407,30 +1406,7 @@ button.file:hover {
   color: var(--text);
 }
 
-/* The suggested answer first, with its own button; the other choices folded under it */
-.best {
-  background: var(--bg);
-  border-radius: 12px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.best-top {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.best-top > span:nth-child(2) {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.best .opt-detail,
-.best .btn {
-  margin: 0 0 0 32px;
-  align-self: flex-start;
-}
+/* A row that opens more under it: the sources behind a report */
 .more-head {
   display: flex;
   align-items: center;
@@ -1449,11 +1425,6 @@ button.file:hover {
 }
 .open > .more-head svg {
   transform: rotate(90deg);
-}
-.q-more .slide > div > div {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 /* What the result rests on, under the report (thread.js sourcesHtml) */
 .srcs {
@@ -1563,6 +1534,10 @@ button.file:hover {
 .send:disabled {
   opacity: 0.25;
   transform: none;
+}
+/* Stop beside Send while a run is going: the filled square, as on the microphone's own Stop. */
+.composer .btn svg path {
+  fill: currentColor;
 }
 
 /* Pages: new run, instructions, settings, technical log */
@@ -2151,6 +2126,11 @@ div.frow button.name {
 }
 .file-bar .changes {
   margin-left: auto;
+}
+/* With the Changes switch, the bar sits close above the sheet it describes. The whole bar moves, not the switch
+   alone, so the switch stays level with the sheet tabs and the Checked tag beside it. */
+.file-bar:has(.changes) {
+  margin-bottom: -16px;
 }
 .reason {
   color: var(--muted);
@@ -3071,7 +3051,6 @@ mark.hit.now {
   min-height: 32px;
   color: var(--muted);
   font-size: var(--fs-3);
-  margin-bottom: -16px; /* sits close above the sheet it describes */
 }
 .changes .count {
   display: inline-flex;
@@ -3552,11 +3531,37 @@ button.chip:hover {
 }
 
 /* The spot a comment or a link opened, or the change in focus */
-.grid td.ring,
 .doc .ln.ring {
   box-shadow: inset 0 0 0 2px var(--accent);
   animation: ring 1.2s 2;
 }
+/* In a sheet, one outline round the whole block and a pale tint inside it, not a box round every cell. Changed cells,
+   cells with a comment waiting and a block being picked keep their own colour and edges inside it. */
+.grid td.ring {
+  --rt: 0 0 0 transparent;
+  --rb: 0 0 0 transparent;
+  --rl: 0 0 0 transparent;
+  --rr: var(--col, 0 0 0 transparent);
+}
+.grid td.ring:not(.changed, .held, .sel, .found) {
+  background-color: var(--accent-bg) !important;
+}
+.grid td.ring:not(.sel) {
+  box-shadow: var(--rt), var(--rb), var(--rl), var(--rr);
+}
+.grid td.ring.rt {
+  --rt: inset 0 2px 0 var(--accent);
+}
+.grid td.ring.rb {
+  --rb: inset 0 -2px 0 var(--accent);
+}
+.grid td.ring.rl {
+  --rl: inset 2px 0 0 var(--accent);
+}
+.grid td.ring.rr {
+  --rr: inset -2px 0 0 var(--accent);
+}
+
 .stage .area.ring {
   border-color: var(--accent-fg);
   background: none;
@@ -3607,6 +3612,21 @@ button.chip:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* Below an open file the comments take what they need, up to a share of the panel, and scroll inside it; the line
+     above them drags to share the room differently (panels.js), and their heading folds them away. */
+  flex: none;
+  max-height: 45%;
+  overflow: auto;
+}
+.comments.folded {
+  overflow: visible;
+  height: auto !important; /* over the dragged height, which comes back when they open */
+  max-height: none !important;
+}
+.comments.folded > :not(.comments-head),
+.comments.folded .comments-head > :not(h2),
+.files-body:has(> .comments.folded) > .grip.rows {
+  display: none;
 }
 .comments-head {
   display: flex;
@@ -3616,6 +3636,38 @@ button.chip:hover {
 }
 .comments-head h2 {
   flex: 1;
+  display: flex;
+}
+.comments-head .fold {
+  flex: 1;
+  width: auto;
+  color: var(--text);
+  font: inherit;
+}
+.comments-head .fold .name {
+  flex: none;
+}
+.comments-head .fold .count {
+  font-weight: 400;
+}
+/* The line between an open file and its comments: dragged up and down, seen only when pointed at, like the others */
+.files-body > .grip.rows {
+  cursor: row-resize;
+  flex: none;
+  height: 8px;
+  margin: -16px 0;
+}
+.files-body > .grip.rows::after {
+  width: 32px;
+  height: 2px;
+}
+.dragging-rows,
+.dragging-rows * {
+  cursor: row-resize;
+  user-select: none;
+}
+.dragging-rows .grip.rows::after {
+  background: var(--muted);
 }
 .c {
   display: flex;

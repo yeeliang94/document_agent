@@ -3,8 +3,9 @@ pages of a PDF or Word document, or a picture (app/page_picture.py).
 
 - look_at_file: the agent asks for pictures of any file in its sandbox, its packet and template as well as its own
   outputs, at the level of detail it needs
-- before finishing: the first save that passes every check also shows the top of each deliverable and the rows
-  around its totals, so the agent sees what the person receiving it will see before it hands it over (a Settings
+- before finishing: the first save that passes every check also shows the top of each deliverable (the sheet the
+  agent wrote most rows on) and the rows around its totals, so the agent sees what the person receiving it will
+  see before it hands it over (a Settings
   page switch)
 
 Each picture costs the model roughly a thousand tokens or two to read; the run record notes the cost.
@@ -133,14 +134,14 @@ def _last_total_row(path: Path, sheet: str) -> int | None:
     return max(rows, default=None)
 
 
-def _before_finish(outputs: Path, names: list[str]) -> tuple[list, int, list[str]]:
-    """The top of each workbook's first visible sheet, and the rows around its last total when they are further
-    down. Also returns the workbooks not shown."""
+def _before_finish(outputs: Path, names: list[str], sheets: dict[str, str]) -> tuple[list, int, list[str]]:
+    """The top of the sheet of each workbook the agent wrote most rows on (sheets; else the first visible one), and
+    the rows around its last total when they are further down. Also returns the workbooks not shown."""
     items, cost, pictures, shown_books = [], 0, 0, set()
     for name in names[:BEFORE_FINISH_BOOKS]:
         path = outputs / name
         try:
-            first, spent, picture = _items(path, f'{name}, top', None, '1:30', 1)
+            first, spent, picture = _items(path, f'{name}, top', sheets.get(name), '1:30', 1)
             sheet = picture.sheet
             parts = [(first, spent)]
             last = _last_total_row(path, sheet)
@@ -170,7 +171,7 @@ async def before_finish(job, check: dict) -> list:
     else:
         names = sorted(p.relative_to(outputs).as_posix() for p in outputs.rglob('*')
                        if p.is_file() and p.suffix.lower() in WORKBOOKS and p.name not in RECORD_FILES)  # fmt: skip
-    items, cost, left = await asyncio.to_thread(_before_finish, outputs, names)
+    items, cost, left = await asyncio.to_thread(_before_finish, outputs, names, check.get('main_sheets') or {})
     pictures = sum(isinstance(i, ToolOutputImage) for i in items)
     if not pictures:
         return []
