@@ -91,7 +91,7 @@ function filesPart() {
             const type = (name.match(/\.([a-z0-9]{1,5})$/i) || ['', ''])[1];
             return `<div class="picked-file"><span class="tag">${esc(type)}</span><span class="picked-name" title="${esc(name)}">${esc(name)}</span><span class="num">${esc(bytes(f.size))}</span><button class="btn text small" data-remove-file="${i}" aria-label="Remove ${esc(name)}">Remove</button></div>`;
           })
-          .join('')}${state.files.length > SHOWN_FILES ? `<div class="picked-file more">${(state.files.length - SHOWN_FILES).toLocaleString('en')} more not listed</div>` : ''}</div>
+          .join('')}${state.files.length > SHOWN_FILES ? `<div class="picked-file more"><span>${(state.files.length - SHOWN_FILES).toLocaleString('en')} more not listed</span></div>` : ''}</div>
         <div class="picked-foot"><span>${state.files.length === 1 ? '1 file' : `${state.files.length.toLocaleString('en')} files`}, ${esc(bytes(size))}</span>${btn('folder', 'Change folder', 'text small')}${btn('files', 'Change files', 'text small')}</div>
       </div>`
     : `<div class="dropzone" id="dropzone"><span>Drop a folder, files or a ZIP here</span>

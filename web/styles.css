@@ -4267,10 +4267,10 @@ button.chip:hover {
 }
 /* Past the first 50 files: one line saying how many more, lined up with the names above it. */
 .picked-file.more {
-  display: block;
-  padding-left: 56px;
-  line-height: 36px;
   color: var(--muted);
+}
+.picked-file.more span {
+  grid-column: 2 / -1;
 }
 .picked-file.more:hover {
   background: none;
