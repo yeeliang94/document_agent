@@ -1,14 +1,14 @@
 // The pages around a run: starting a new one, the reusable instructions, Settings and the technical log.
 
 import {
-  attr, btn, bytes, currentPlaybook, esc, fmtTime, icon, isWarning, playbooks, SELECT_BUTTON, state,
+  attr, btn, bytes, currentPlaybook, esc, fmtTime, icon, isWarning, jobTitle, pill, playbooks, SELECT_BUTTON, state, telling,
 } from './core.js'; // prettier-ignore
 import { notifyNote } from './alerts.js';
 import { micButton, voiceNote } from './voice.js';
 import { clientRow } from './clients.js';
 
 const page = (width, body) => `<div class="page"><div class="${width}">${body}</div></div>`;
-const row = (label, control) => `<div class="row"><span>${esc(label)}</span>${control}</div>`;
+const row = (label, control, tag = '') => `<div class="row"><span>${esc(label)}${tag}</span>${control}</div>`;
 // The full name shows on hover; the box keeps the Client box's width (.pick), cutting a long name at its end.
 const playbookSelect = () =>
   `<select class="field pick" aria-label="Playbook" title="${esc(currentPlaybook()?.name || '')}" data-playbook>${SELECT_BUTTON}${playbooks()
@@ -32,51 +32,141 @@ export function startBlocked() {
   return state.busy || Boolean(startWhy());
 }
 
-// Why Start run is greyed out, in a line beside it; '' once it can be pressed.
+// Why Start run is greyed out, shown when the pointer rests on it; '' once it can be pressed.
 export function startWhy() {
-  const goal = (state.instructions[currentPlaybook()?.id] || '').trim();
   if (!state.files.length) return 'Choose source files to start.';
   if (!currentPlaybook()) return 'Make a playbook to start.';
-  if (!goal && !state.template) return 'Say what to produce, or choose a template.';
+  if (!goalGiven()) return 'Say what to produce, or choose a template.';
   return '';
+}
+const goalGiven = () => Boolean((state.instructions || '').trim() || state.template);
+
+// Which parts of New run are filled in. The page is drawn from it, and typing (which does not redraw) syncs to it.
+// A goal counts as given by words or by a template, the same as Start run asks.
+const setupStatus = () => ({
+  goal: goalGiven(),
+  files: state.files.length > 0,
+  playbook: Boolean(currentPlaybook()),
+  output: Boolean(state.template || state.period),
+});
+
+export function syncSetup() {
+  const start = document.querySelector('[data-action="start"]');
+  if (start) {
+    start.disabled = startBlocked();
+    start.title = startWhy();
+  }
+  const status = setupStatus();
+  for (const [key, done] of Object.entries(status)) {
+    document.querySelector(`[data-ready="${key}"]`)?.classList.toggle('ok', done);
+    const part = document.querySelector(`[data-part="${key}"]`);
+    if (!part) continue;
+    part.classList.toggle('done', done);
+    part.querySelector('.mark').innerHTML = done ? icon('tick') : part.dataset.n;
+  }
+  const name = document.getElementById('run-name');
+  if (name) name.placeholder = namePlaceholder();
+}
+
+// One numbered part of the New run page; its number becomes a tick once it is filled in.
+const part = (id, key, n, title, body, extra = '') => {
+  const done = setupStatus()[key];
+  return `
+  <section class="setup-step ${done ? 'done' : ''}" id="${id}" data-part="${key}" data-n="${n}" aria-labelledby="${id}-title">
+    <span class="mark">${done ? icon('tick') : n}</span>
+    <div class="setup-body"><div class="setup-title"><h2 id="${id}-title">${esc(title)}</h2>${extra}</div>${body}</div>
+  </section>`;
+};
+const optional = () => pill('', 'Optional');
+const SHOWN_FILES = 50; // a big folder lists its first files and says how many more it holds; not a choice to make
+
+function filesPart() {
+  const size = state.files.reduce((sum, f) => sum + f.size, 0);
+  const body = state.files.length
+    ? `<div class="picked">
+        <div class="picked-list">${state.files
+          .slice(0, SHOWN_FILES)
+          .map((f, i) => {
+            const name = f.webkitRelativePath || f.name;
+            const type = (name.match(/\.([a-z0-9]{1,5})$/i) || ['', ''])[1];
+            return `<div class="picked-file"><span class="tag">${esc(type)}</span><span class="picked-name" title="${esc(name)}">${esc(name)}</span><span class="num">${esc(bytes(f.size))}</span><button class="btn text small" data-remove-file="${i}" aria-label="Remove ${esc(name)}">Remove</button></div>`;
+          })
+          .join('')}${state.files.length > SHOWN_FILES ? `<div class="picked-file more"><span>${(state.files.length - SHOWN_FILES).toLocaleString('en')} more not listed</span></div>` : ''}</div>
+        <div class="picked-foot"><span>${state.files.length === 1 ? '1 file' : `${state.files.length.toLocaleString('en')} files`}, ${esc(bytes(size))}</span>${btn('folder', 'Change folder', 'text small')}${btn('files', 'Change files', 'text small')}</div>
+      </div>`
+    : `<div class="dropzone" id="dropzone"><span>Drop a folder, files or a ZIP here</span>
+        <div class="drop-btns">${btn('folder', 'Choose folder', 'quiet', false, 'clip')}${btn('files', 'Choose files or ZIP', 'text')}</div></div>`;
+  return part('setup-files', 'files', 2, 'Source files', body);
+}
+
+function outputPart() {
+  const format = state.deliverable === 'format';
+  const deliver = `<div class="seg">${segment('deliverable', 'template', 'Template', !format)}${segment('deliverable', 'format', 'Format', format)}</div>`;
+  const file = state.template
+    ? `<div class="chosen"><span title="${esc(state.template.name)}">${esc(state.template.name)}</span>${btn('no-template', 'Remove', 'text small')}</div>`
+    : btn('template', format ? 'Choose format' : 'Choose workbook');
+  const body = `<div class="rows">
+    ${row('Deliver as', deliver)}
+    ${row(format ? 'Format' : 'Workbook', file)}
+    ${row('Month', `<input id="period" type="month" aria-label="Month" value="${esc(state.period)}">`)}
+    ${row('Run name', `<input id="run-name" aria-label="Run name" maxlength="80" placeholder="${esc(namePlaceholder())}" value="${esc(state.runName || '')}">`)}
+  </div>`;
+  return part('setup-output', 'output', 4, 'Output', body, optional());
+}
+
+// The name a run gets when none is typed, shown as the Run name box's placeholder.
+function namePlaceholder() {
+  const name = jobTitle({ module: currentPlaybook()?.id, period: state.period, instructions: state.instructions });
+  return name ? name[0].toUpperCase() + name.slice(1) : 'Run name';
+}
+
+function startPanel() {
+  const status = setupStatus();
+  const ready = (key, label) => `<li class="${status[key] ? 'ok' : ''}" data-ready="${key}"><span class="mark">${icon('tick')}</span>${esc(label)}</li>`;
+  const past = state.jobs.slice(0, 3);
+  const when = telling(past);
+  const label = state.busy ? 'Please wait' : state.config?.configured === false ? 'Upload files' : 'Start run';
+  return `<aside class="setup-side" aria-label="Start">
+    <h2>Ready to start</h2>
+    <ul class="ready">
+      ${ready('goal', 'Goal')}
+      ${ready('files', 'Source files')}
+      ${ready('playbook', 'Playbook')}
+    </ul>
+    <button class="btn primary" data-action="start" title="${esc(startWhy())}" ${attr('disabled', startBlocked())}>${esc(label)}</button>
+    ${
+      past.length
+        ? `<h2>Start from a past run</h2><div class="past-runs">${past
+            .map((j) => `<button type="button" data-reuse-run="${esc(j.id)}"><span>${esc(jobTitle(j))}</span><span class="when">${esc(when[j.id] || '')}</span></button>`)
+            .join('')}</div>`
+        : ''
+    }
+  </aside>`;
 }
 
 export function setupPage() {
-  const format = state.deliverable === 'format';
-  const size = state.files.reduce((sum, f) => sum + f.size, 0);
-  const picked = state.files.length
-    ? `<em>${state.files.length === 1 ? esc(state.files[0].name) : `${state.files.length} files`}, ${bytes(size)}</em>`
-    : '';
-  const deliver = `<div class="seg">${segment('deliverable', 'template', 'Template', !format)}${segment('deliverable', 'format', 'Format', format)}</div>`;
-  const chosen = state.template ? esc(state.template.name) : format ? 'Choose format' : 'Choose workbook';
-  // A template, a format and a month are for work that has them. What was chosen stays in view, so while one is
-  // chosen there is nothing to fold away and the button that folds is not offered.
-  const held = Boolean(state.template) || Boolean(state.period);
-  const more = state.moreOptions || held;
-  return page(
-    'narrow',
-    `<div class="page-head"><h1>New run</h1></div>
-    <div class="box"><textarea id="run-instructions" aria-label="What should the agent produce?" placeholder="What should the agent produce?">${esc(state.instructions[currentPlaybook()?.id] || '')}</textarea>${micButton('run-instructions')}</div>${voiceNote('run-instructions')}
-    <div class="rows">
-      ${row('Source files', `<div class="val">${picked}${btn('folder', state.files.length ? 'Change folder' : 'Choose folder', 'quiet', false, 'clip')}${btn('files', 'Choose files or ZIP', 'text')}</div>`)}
-      ${row('Playbook', playbookSelect())}
-      ${clientRow(row)}
-    </div>
-    ${
-      more
-        ? `<div class="rows" id="more-options">
-      ${row('Deliver as', `<div class="val">${deliver}${btn('template', chosen)}${state.template ? btn('no-template', 'Remove', 'text') : ''}</div>`)}
-      ${row('Month', `<input id="period" type="month" aria-label="Month" value="${esc(state.period)}">`)}
-    </div>`
-        : ''
-    }
-    <div class="end start-row">
-      <span class="hint" id="start-why">${esc(startWhy())}</span>
-      <button class="btn text" data-action="more-options" aria-expanded="${more}" aria-controls="more-options" ${held ? 'style="display:none"' : ''}>${more ? 'Fewer options' : 'More options'}</button>
-      <button class="btn text" data-book="${esc(currentPlaybook()?.id || '')}">Open playbook</button>
-      <button class="btn primary" data-action="start" aria-describedby="start-why" ${attr('disabled', startBlocked())}>${esc(state.busy ? 'Please wait' : state.config?.configured === false ? 'Upload files' : 'Start run')}</button>
-    </div>`,
+  const optionalRow = (label, control) => row(label, control, optional());
+  const goal = part(
+    'setup-goal',
+    'goal',
+    1,
+    'What should the agent produce?',
+    `<div class="box"><textarea id="run-instructions" aria-labelledby="setup-goal-title">${esc(state.instructions || '')}</textarea>${micButton('run-instructions')}</div>${voiceNote('run-instructions')}`,
   );
+  const client = clientRow(optionalRow);
+  const book = part(
+    'setup-playbook',
+    'playbook',
+    3,
+    'Playbook',
+    // The heading names the playbook box; with a Client row, the box lines up with the Client box under it.
+    client ? `<div class="rows">${row('', `<div class="val wraps">${playbookSelect()}</div>`)}${client}</div>` : playbookSelect(),
+    `<button class="btn text small" data-book="${esc(currentPlaybook()?.id || '')}">Open playbook</button>`,
+  );
+  return `<div class="page"><div class="setup">
+    <div class="page-head"><h1>New run</h1></div>
+    <div class="setup-grid">${goal}${filesPart()}${book}${outputPart()}${startPanel()}</div>
+  </div></div>`;
 }
 
 // --- Settings ----------------------------------------------------------------

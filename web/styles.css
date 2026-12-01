@@ -200,6 +200,7 @@ svg {
   transition: none;
 }
 .side {
+  background: var(--panel); /* the grey fill sets the run list apart from the page */
   padding: 24px 16px 16px;
   display: flex;
   flex-direction: column;
@@ -242,11 +243,19 @@ svg {
   transition: background 0.15s;
   flex: none;
 }
-.item:hover {
-  background: var(--panel);
+.item:not(.empty):hover {
+  background: var(--hover-grey);
+  color: var(--text); /* grey text is too faint on the darker hover fill */
+}
+.item:not(.empty):hover time,
+.item:not(.empty):hover .when {
+  color: var(--text);
+}
+.item.empty {
+  padding: 0 16px; /* line up with Recent; the shared .empty style would drop the inset */
 }
 .item.on {
-  background: var(--panel);
+  background: var(--sheet); /* white on the grey run list, as a field sits on a panel */
   color: var(--text);
 }
 .item span {
@@ -615,12 +624,14 @@ body.loading #main {
   padding: 4px 0;
 }
 /* Each step's mark: its number while it waits, a spinning ring round it while it goes on, a tick once done. */
-.plan li .mark {
+.plan li .mark,
+.setup-step > .mark,
+.ready .mark {
   position: relative;
   flex: none;
   width: 20px;
   height: 20px;
-  border-radius: 8px;
+  border-radius: 50%; /* a step mark is round, so the ring turns in place */
   box-shadow: inset 0 0 0 2px var(--control-edge);
   display: grid;
   place-items: center;
@@ -629,12 +640,16 @@ body.loading #main {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.plan li.done .mark {
+.plan li.done .mark,
+.setup-step.done > .mark,
+.ready li.ok .mark {
   background: var(--ok-bg);
   box-shadow: none;
   color: var(--ok-fg);
 }
-.plan li .mark svg {
+.plan li .mark svg,
+.setup-step > .mark svg,
+.ready .mark svg {
   width: 11px;
   height: 11px;
   fill: none;
@@ -656,7 +671,7 @@ body.loading #main {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 8px;
+  border-radius: 50%;
   border: 2px solid transparent;
   border-top-color: var(--accent);
   animation: spin 0.8s linear infinite;
@@ -1063,7 +1078,7 @@ button.file:hover {
   box-sizing: border-box; /* the ring fills its 12px mark exactly, so it centres on the line of text */
   width: 12px;
   height: 12px;
-  border-radius: 8px;
+  border-radius: 50%;
   border: 2px solid var(--control-edge);
   border-top-color: var(--accent);
   animation: spin 0.8s linear infinite;
@@ -1727,21 +1742,6 @@ button.file:hover {
   width: 220px;
   max-width: 55vw;
   flex: none;
-}
-/* Why Start run is greyed out, under the buttons; gone once it can be pressed. */
-.start-row {
-  flex-wrap: wrap;
-  align-items: center;
-}
-.start-row .hint {
-  order: 9;
-  flex-basis: 100%;
-  text-align: right;
-  color: var(--muted);
-  font-size: var(--fs-3);
-}
-.start-row .hint:empty {
-  display: none;
 }
 .filter {
   display: flex;
@@ -3813,6 +3813,9 @@ button.chip:hover {
   width: 28px;
   opacity: 1;
 }
+.run-more:hover:not(:disabled) {
+  background: var(--sheet); /* stands out from the hovered row, which is already --hover-grey */
+}
 .item.run .drop {
   left: auto;
   right: 0;
@@ -4118,4 +4121,245 @@ button.chip:hover {
 }
 #tip.visible {
   opacity: 1;
+}
+
+/* New run: four numbered parts in two columns, and the start panel on the right. The page fills the width and stops
+   growing only on very wide screens; below 1280px wide the parts stack in one column. */
+.setup {
+  max-width: 1680px;
+  padding: 48px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.setup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 288px;
+  grid-template-areas: 'goal files side' 'book output side';
+  gap: 16px 24px;
+}
+#setup-goal { grid-area: goal; }
+#setup-files { grid-area: files; }
+#setup-playbook { grid-area: book; }
+#setup-output { grid-area: output; }
+.setup-side { grid-area: side; }
+@media (max-width: 1279px) {
+  .setup-grid {
+    grid-template-columns: minmax(0, 1fr) 288px;
+    grid-template-areas: 'goal side' 'files side' 'book side' 'output side';
+  }
+}
+.setup-step {
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 8px 16px;
+  align-content: start;
+}
+.setup-step > .mark {
+  margin-top: 2px;
+}
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.setup-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.setup-title .btn {
+  margin-left: auto;
+}
+.setup-step .box {
+  position: relative;
+  background: var(--sheet);
+  border-radius: 8px;
+  padding: 8px 48px 8px 16px;
+}
+.setup-step .box textarea {
+  min-height: 120px;
+}
+.setup-step .rows {
+  background: none;
+  padding: 0;
+}
+.setup-step .row {
+  padding: 8px 0;
+  min-height: 52px;
+}
+.setup-step .row > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.setup-step .row input,
+.setup-step .row select {
+  width: 280px;
+  min-width: 0;
+  flex: 0 1 auto; /* in a narrow column the box gives way, never its label */
+}
+/* The Playbook and Client boxes keep the picker width, so they line up whatever their labels say. */
+.setup-step .row select.pick {
+  width: 220px;
+  flex: none;
+}
+.setup-step .seg button {
+  white-space: nowrap;
+}
+.dropzone {
+  background: var(--sheet);
+  border-radius: 8px;
+  min-height: 160px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+}
+.drop-btns {
+  display: flex;
+  gap: 8px;
+}
+.dropzone.over {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.picked {
+  background: var(--sheet);
+  border-radius: 8px;
+  padding: 8px;
+}
+.picked-list {
+  max-height: 288px;
+  overflow: auto;
+}
+.picked-file {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+}
+.picked-file:hover {
+  background: var(--panel);
+}
+.picked-file .tag {
+  width: auto;
+}
+.picked-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picked-file .num {
+  color: var(--muted);
+}
+/* Past the first 50 files: one line saying how many more, lined up with the names above it. */
+.picked-file.more {
+  color: var(--muted);
+}
+.picked-file.more span {
+  grid-column: 2 / -1;
+}
+.picked-file.more:hover {
+  background: none;
+}
+.picked-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 0;
+  color: var(--muted);
+}
+.picked-foot span {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.chosen {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 4px 0 16px;
+  background: var(--sheet);
+  border-radius: 8px;
+}
+.chosen span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setup-side {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ready {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ready li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ready li:not(.ok) .mark svg {
+  visibility: hidden; /* an empty ring until that part is filled in */
+}
+.setup-side .btn.primary {
+  width: 100%;
+}
+.past-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.past-runs button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  text-align: left;
+  transition: background 0.15s;
+}
+.past-runs button:hover {
+  background: var(--hover-grey);
+}
+.past-runs span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.past-runs .when {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.past-runs button:hover .when {
+  color: var(--text);
 }

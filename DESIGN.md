@@ -24,10 +24,10 @@ Use the variables, never raw hex, in new code.
 | Variable | Value | Use |
 |---|---|---|
 | `--bg` | `#ffffff` | Page background, popovers, dialogs |
-| `--panel` | `#f5f5f6` | Panels, settings lists, composer, hover fill |
+| `--panel` | `#f5f5f6` | Run list, panels, settings lists, composer, hover fill |
 | `--sheet` | `#ffffff` | Fields and controls sitting on a panel |
 | `--grey-bg` | `#e9e9ec` | Secondary button, neutral and complete status |
-| `--hover-grey` | `#dcdce0` | Secondary button under the pointer |
+| `--hover-grey` | `#dcdce0` | Secondary button and run-list row under the pointer (text on it turns `--text`) |
 | `--hover-dark` | `#2e2e33` | Main button under the pointer |
 | `--control-edge` | `#8a8a92` | Switch when off, plan step marks (3:1 on white and on a panel) |
 | `--scroll-hover` | `#a3a3ab` | Scroll bar under the pointer (never text) |
@@ -72,10 +72,10 @@ Blue is never a button fill or an "on" state. Chosen, pressed and on states read
 ## Space, corners, heights, depth
 
 - Spacing: 4, 8, 16, 24, 32 (and 48 for page top and bottom). 4 only inside a control or between tight list lines; 8 inside a group; 16 between items and as panel padding; 24 between groups; 32 for page sides.
-- Corners: two only. 8px for every control (buttons, fields, status labels, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles. The one exception is the switch, which follows the board: a rounded track with a round knob.
+- Corners: two only. 8px for every control (buttons, fields, status labels, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles. Two exceptions: the switch, which follows the board (a rounded track with a round knob), and the step marks (the run's plan, the New run parts and the Ready to start list) and progress spinners, which are true circles so the turning ring stays round.
 - Heights: 36px for buttons, fields, segmented controls, icon buttons and sidebar rows; 28px for small controls (chips, tabs, filters, `.btn.small`); 24px for status labels; table headers 36px and table rows at least 44px. Anything holding text uses `min-height`, never a fixed height, so text is never cut off. Icon-only buttons are fixed 36px squares.
 - Side-by-side headers share one line: the run title and the Files panel heading both sit 48px from the top.
-- Depth is flat. No borders and no divider lines anywhere in the app's own interface. Panels are `--panel` on `--bg`; fields are `--sheet` on a panel. The one shadow (`--shadow`) is for things that float: menus, popovers, dialogs.
+- Depth is flat. No borders and no divider lines anywhere in the app's own interface; the run list is set apart by its grey fill. Panels are `--panel` on `--bg`; fields are `--sheet` on a panel. The one shadow (`--shadow`) is for things that float: menus, popovers, dialogs.
 - Alignment is strict. Items in a column share one left edge; side-by-side controls share one height; text inside sidebar rows lines up with the app name and the "Recent" heading.
 
 ## Accessibility (from Google's Modern Web Guidance)
@@ -92,9 +92,10 @@ Blue is never a button fill or an "on" state. Chosen, pressed and on states read
 
 ## Layout
 
-- Shell: run list on the left (240px, resizable, can collapse to a 40px rail), a grip that shows only when pointed at, then the main area.
+- Shell: run list on the left (240px, resizable, can collapse to a 40px rail), a grip that shows only when pointed at, then the main area. The run list sits on a `--panel` fill from top to bottom, which sets it apart from the white page without a line. Its rows turn `--hover-grey` under the pointer, and the open page's row is white (`--sheet`).
 - An open file's comments sit under it: they take what they need up to 45% of the panel and scroll inside. A grip above them (shown when pointed at) drags the share up or down, and the Comments heading is a fold that shrinks them to one line. Both are kept in this browser.
 - Pages: `.narrow` (704px max) for forms and settings, `.wide` (1104px max) for tables and files. 48px top and bottom, 32px sides, 24px between sections.
+- New run (`.setup`) fills the width up to 1680px: four numbered parts in two columns (goal and source files, then playbook and output) and a 288px start panel on the right that stays in view. Below 1280px wide the parts stack in one column. Optional parts carry an "Optional" status label beside their heading or label, not a note elsewhere. The Playbook part's heading names its box (no second label); with a Client row, the Playbook and Client boxes are both the 220px picker width so they line up.
 - Panels grow to fill the space. A panel scrolls only when its content truly exceeds the window.
 - Side-by-side panels share the same top line for their headers.
 - Desktop only, in Chrome and Edge. Do not design or test for phone widths, Firefox or Safari.
@@ -124,6 +125,11 @@ One component per job. Reuse the class before making a new one.
 | Search box | `input type="search"` | No browser clear button. |
 | Data table | `.table` | No lines. Muted headers 36px high, rows at least 44px; the row under the pointer gets a grey fill with 8px corners. |
 | Key facts | `.facts` | Grid of label and value pairs on a panel. |
+| A numbered part of a form | `.setup-step` | Panel with a step mark (number, then a tick once filled in), a heading and its controls. |
+| Drop files | `.dropzone` | White on the panel, 160px tall, no border; the accent edge shows while files are dragged over. |
+| Chosen files | `.picked` | White list on the panel: type, name, size and Remove per file, the count below. Past 50 files, one muted line says how many more are not listed. |
+| A chosen file in a row | `.chosen` | White, its name cut short with "…", and a Remove text button. |
+| What a start needs | `.ready` | Labels only, each with a step mark; no status text under them. |
 | Nothing to show | `.empty` | One plain sentence, such as "No runs yet." |
 | Dropdown menu | `.drop` | White, 12px corners, 8px padding, `--shadow`, 36px items. |
 | Popover | `.pop` | 320px, white, 12px corners, `--shadow`. |

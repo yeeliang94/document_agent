@@ -136,9 +136,9 @@ export const state = {
   files: [],
   template: null,
   period: '', // a reporting month, for work that has one
-  moreOptions: false, // the New run page shows the template, format and month rows
+  runName: '', // a name typed for the next run; empty, the run is named from its month and playbook
   deliverable: 'template', // a new run fills a template or builds to a format
-  instructions: {}, // what the agent should produce, as typed on the New run page, by playbook
+  instructions: '', // what the agent should produce, as typed on the New run page; kept when the playbook changes
   drafts: {},
   attachments: {}, // files waiting to go with the next message, by job id
   open: null, // the file shown in the Files panel
