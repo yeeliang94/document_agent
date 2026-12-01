@@ -55,7 +55,7 @@ from .control import texts as _texts
 from .control import with_message as _with_message
 from .endpoint import Settings
 from .goal import goal_card
-from .jobspec import Answerer, JobSpec
+from .jobspec import Answerer, JobSpec, rules_fingerprint
 from .looking import before_finish, look
 from .model_input import is_sandbox_step, model_input, refused_item
 from .pastruns import open_run
@@ -224,11 +224,11 @@ How to work:
 - The house rules, client notes and skills on the goal card are the user's own standing instructions. Follow each one exactly as written. Where a rule gives an example, the example shows the exact form wanted, capitals, order and punctuation included. Before finishing, hold a few real rows of what you saved against every house rule.
 - Where sources disagree, the later, final, signed or approved version wins when the documents make that clear. If a material fact is still genuinely unclear, call ask_user with one short question, the evidence (each conflicting or missing value and where it comes from) and the choices the user could pick, marking the one the documents support best. Do the independent work first. If the user asks you to decide, take the best-supported choice and record it in notes.md as an assumption. Do not ask what the documents, the instructions or the user's own words already answer.
 - Never manufacture certainty: do not invent values, guess identities or treat a blank as zero or "No". Keep what you confirmed apart from what still needs checking, and say which is which.
-- Build template deliverables by loading the template with openpyxl and writing into it, never with pandas to_excel, which drops formulas, validation and formatting. Write numbers as numbers and dates as dates. openpyxl's insert_rows moves cells only: when you insert rows, move or stretch the data-validation rules, merged cells and formula ranges yourself.
+- Build template deliverables by loading the template with openpyxl and writing into it, never with pandas to_excel, which drops formulas, validation and formatting. Write numbers as numbers and dates as dates. openpyxl's insert_rows moves cells only: when you insert rows, move or stretch the data-validation rules, merged cells and formula ranges yourself. When you add rows or a new sheet (the next period after the last), give each row the look of a row of the same kind (headings, a record's first line, its further lines, a spacer, totals) from the template or the period it follows, never row by row from the same position: the number of records changes from one period to the next. Rows you leave unused look like the template's own unused rows. Then look at your sheet with look_at_output next to the one you took its look from.
 - Check the outcome, not just that a script ran. Before finishing, re-open what you saved and check it against the sources: rows per group, totals, duplicates, and anything that should have been excluded. Then look at each finished sheet as the person receiving it would, with look_at_output, which draws it as Excel shows it: every record inside the table it belongs to, totals covering them, nothing stranded below the template's notes, instructions and labels intact, headers, column widths (#### means a number does not fit), number and date formats.
 - Call save_outputs to copy your outputs to the user's run folder. It checks them on the user's machine and lists any problems. Fix them and call it again. You are done when save_outputs passes. It also lists template_changes: template content that moved or is no longer there as it was. Moves caused by rows you inserted are expected. Explain every other change in notes.md, or undo it if it was not deliberate. It also lists empty_rows: rows left empty among your records, with what each one holds. Fill each one, or say in notes.md why the template means it to stay empty; rows you have explained stay on the list. It also lists duplicate_rows: rows the same as another. Remove one, or if both are real records, keep both and say why in notes.md; rows you have explained stay on the list. It also lists totals: each total formula with the value it comes to, worked out on the user's machine; check them against your own sums. A formula that shows an error, or a total whose range leaves out a row of numbers next to it, is a problem to fix. It also lists looks: what will look wrong in Excel in the cells you wrote (#### where a number does not fit, numbers or dates stored as text, numbers with no number format, hidden rows of data). Fix each, or say in notes.md why it stays. It may list used_not_cited: files your document_map.json marks "used" that no row in provenance.json cites. Cite each on the rows it feeds; if it fed something other than rows (a memo, a heading), say what in its reason; if nothing was taken from it, mark it not_relevant. When more than ten, used_not_cited_more says how many more.
 
-Finish with status "complete" only if save_outputs passed on your final files. Your final answer is the report the user reads first, written for a finance user who will act on it, short and plain, naming files plainly and cells as Sheet!B4, or 'Sheet name'!B4 when the name has spaces (the screen turns both into links to that spot), without sandbox paths or links: a headline (the result, and the answer to anything they asked you), what you did, the decisions you made where the files left room (each with its reason; your assumptions are decisions), and what they should check before sending the work on. In sources, give the few facts the result rests on most (up to six): each packet file, where in it, its words or figures exactly as written there, and what you used them for. The report always covers the whole job, also when you finish again after a later check or review. List anything unresolved in open_questions.
+Finish with status "complete" only if save_outputs passed on your final files. Your final answer is the report the user reads first, written for a finance user who will act on it, short and plain, naming files plainly and cells as Sheet!B4, or 'Sheet name'!B4 when the name has spaces (the screen turns both into links to that spot), without sandbox paths or links: a headline (the result, and the answer to anything they asked you), what you did, the decisions you made where the files left room (each with its reason; your assumptions are decisions), and what they should check before sending the work on. In sources, give the few facts the result rests on most (up to six): each packet file, where in it, its words or figures exactly as written there, and what you used them for. The report always covers the whole job, also when you finish again after a later check or review. When you finish after the user's comments or messages, its headline answers those first: what you changed for each, or why you did not. List anything unresolved in open_questions.
 
 {card}"""
 
@@ -245,6 +245,15 @@ RULES_CHECK = (
     "or lines with the rule exactly as it is written: where it gives an example, your output must match the example's form, "
     'capitals, order and punctuation included. Where anything differs, fix it and call save_outputs again. Then '
     'finish with your report on the whole job, saying only what a finance user needs.'
+)
+
+# The same, for a run that continues work already held against the rules: only what this run changed is held again.
+RULES_CHECK_AGAIN = (
+    'The automatic checks passed. Your work was held against the house rules, client notes and skills on the goal '
+    'card when it was first finished, so hold only what you changed in this run against them: take each rule that '
+    'bears on those changes, and compare the changed rows or lines with the rule exactly as it is written. Where '
+    'anything differs, fix it and call save_outputs again. Then finish with your report, its headline answering the '
+    "user's comments or messages."
 )
 
 REVIEWER = """You are an independent reviewer. Another agent prepared the deliverables for the job below. Automatic checks have already confirmed the format, the template's formulas and entry rules, and that every file has a decision; they do not judge layout or meaning. Your job is to find results that are valid but wrong: a superseded or draft file used instead of the final one, rows that should have been excluded or are missing, wrong period, wrong entity, wrong currency or rate, numbers that do not match their sources, duplicated records, a rule from a packet document that sets rules for this job (a memo, an instruction tab) that was not followed.
@@ -794,7 +803,7 @@ async def save_outputs(ctx: RunContextWrapper[Job], answers: list[CommentAnswer]
         job.store.event('outputs.compared', **extra)
     if answered.get('not_kept'):
         extra = {**extra, 'answers_not_kept': answered['not_kept']}
-    reply = json.dumps({'saved_to_run_folder': saved, **check, **extra})
+    reply = json.dumps({'saved_to_run_folder': saved, **{k: v for k, v in check.items() if k != 'main_sheets'}, **extra})
     try:
         pictures = await before_finish(job, check)
     except Exception as error:  # noqa: BLE001 - the save worked; pictures that cannot be made never fail it
@@ -1269,12 +1278,15 @@ async def run_job(
     max_questions: int = MAX_QUESTIONS,
     thinking: str = 'off',
     plan: list | None = None,
+    rules_held_before: str | None = None,
 ) -> RunStore:
     """Run one job. outputs, on_event and control let the app keep outputs in the job folder, show events and steer
     the run. resume, for a run that continues an earlier one in a fresh sandbox, replaces the opening prompt (with
     resume_images as its pictures, each {'name', 'data'}); the earlier outputs are uploaded so the agent can pick up from them.
     thinking: 'off', 'short' or 'detailed', whether the lead asks for summaries of its thinking (plan.SUMMARY).
-    plan: the agent's plan from the run this one continues, kept as it was (plan.py)."""
+    plan: the agent's plan from the run this one continues, kept as it was (plan.py).
+    rules_held_before: the rules (jobspec.rules_fingerprint) an earlier run of this job finished holding its work
+    against; while they are still the rules, this run holds only what it changes (RULES_CHECK_AGAIN)."""
     set_tracing_disabled(True)  # keep traces local; the run folder is the record
     shape_settings = SHAPES[shape]
     max_scouts = shape_settings['max_scouts'] if max_scouts is None else max_scouts
@@ -1460,7 +1472,11 @@ async def run_job(
                             rules_held = True
                             store.event('rules.held')
                             echo('  the checks passed; the lead agent is holding the result against the house rules')
-                            result = await _drive(lead, _continue(result, RULES_CHECK), job, store, echo, control)
+                            held = rules_fingerprint(job.spec)
+                            rules = RULES_CHECK_AGAIN if rules_held_before == held else RULES_CHECK
+                            result = await _drive(lead, _continue(result, rules), job, store, echo, control)
+                            if result.final_output.status == 'complete':  # kept only once the whole pass is done
+                                store.event('rules.done', rules=held)
                             continue
                         if not review_on or rounds >= review_rounds:
                             break

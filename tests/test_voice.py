@@ -343,3 +343,42 @@ def test_a_recording_asks_for_plain_json_and_reads_the_streamed_words():
 def test_a_gateway_that_does_not_stream_still_gives_the_words():
     client, _ = gateway(httpx.Response(200, json={'text': 'All at once.'}))
     assert asyncio.run(words(client)) == [{'type': 'done', 'text': 'All at once.'}]
+
+
+def test_a_gateway_that_hands_back_the_whole_stream_as_text_gives_only_the_words():
+    stream = ('data: {"type":"transcript.text.delta","delta":"Prepare"}\n\n'
+              'data: {"type":"transcript.text.delta","delta":" the listing."}\n\n'
+              'data: {"type":"transcript.text.done","text":"Prepare the listing.","usage":{"seconds":4}}\n\n'
+              'data: [DONE]\n\n')  # fmt: skip
+    client, _ = gateway(httpx.Response(200, json={'text': stream}))
+    assert asyncio.run(words(client)) == [{'type': 'done', 'text': 'Prepare the listing.'}]
+    # The stream sent as the reply itself, without saying so; and one with pieces but no finished text.
+    client, _ = gateway(httpx.Response(200, text=stream, headers={'content-type': 'text/plain'}))
+    assert asyncio.run(words(client)) == [{'type': 'done', 'text': 'Prepare the listing.'}]
+    assert voice.words_in(stream.split('data: {"type":"transcript.text.done"')[0]) == 'Prepare the listing.'
+
+
+def test_a_reply_with_no_words_is_an_error_not_a_blank():
+    client, _ = gateway(httpx.Response(200, json={'usage': {}}))
+    with pytest.raises(ValueError, match='no words'):
+        asyncio.run(words(client))
+
+
+def test_a_reply_that_is_not_words_says_so():
+    assert pytest.raises(ValueError, voice.words_in, '<html><body>Sign in</body></html>')
+    error = 'data: {"type":"error","error":{"message":"Quota used up"}}\n\ndata: [DONE]\n\n'
+    with pytest.raises(voice.VoiceError, match='Quota used up'):
+        voice.words_in(json.dumps({'text': error}))
+    assert voice.words_in('{"text": "Plain words."}') == 'Plain words.'
+
+
+def test_an_error_in_the_handed_back_stream_reaches_the_page_once(make, monkeypatch):
+    async def fake(*_):
+        raise voice.words_in(json.dumps({'text': 'data: {"type":"error","error":{"message":"Quota used up"}}'}))
+        yield
+
+    monkeypatch.setattr(voice, 'transcribe_file', fake)
+    with make() as client:
+        response = client.post('/api/voice/transcribe', content=b'abc', headers={'content-type': 'audio/webm'})
+    [reply] = lines(response)
+    assert reply['message'] == 'The transcription service refused the request: Quota used up. Check the voice models in Settings.'

@@ -18,7 +18,7 @@ from app.engine import service
 from app.engine import skills as engine_skills
 from app.engine.endpoint import Settings as Endpoint
 from app.engine.goal import goal_card
-from app.engine.jobspec import Deliverable, JobSpec
+from app.engine.jobspec import Deliverable, JobSpec, rules_fingerprint
 from app.engine.runstore import RunStore
 from app.main import create_app
 from app.skills import fingerprint
@@ -397,7 +397,7 @@ def test_the_sandbox_gets_noting_programs_and_the_record_takes_the_note(tmp_path
 
 
 def test_once_the_checks_pass_the_agent_holds_its_work_against_the_house_rules_one_time(tmp_path, monkeypatch):
-    def run(spec, folder):
+    def run(spec, folder, **options):
         FakeBox.made = {}
         prompts = []
 
@@ -412,7 +412,9 @@ def test_once_the_checks_pass_the_agent_holds_its_work_against_the_house_rules_o
         monkeypatch.setattr(engine, 'Sandbox', FakeBox)
         monkeypatch.setattr(engine, '_drive', drive)
         monkeypatch.setattr(engine, '_check', lambda job: passed)
-        store = asyncio.run(engine.run_job(spec, Endpoint(api_key='unused'), folder / 'runs', echo=lambda _: None))
+        store = asyncio.run(
+            engine.run_job(spec, Endpoint(api_key='unused'), folder / 'runs', echo=lambda _: None, **options)
+        )
         return store, prompts
 
     spec = spec_with_skills(tmp_path, skills=())  # it has house rules: context='House rules text'
@@ -420,6 +422,19 @@ def test_once_the_checks_pass_the_agent_holds_its_work_against_the_house_rules_o
     assert len(prompts) == 2 and prompts[1][-1]['content'] == engine.RULES_CHECK
     assert store.record['status'] == 'complete' and [e['event'] for e in events(store)].count('rules.held') == 1
     assert 'match the example' in engine.RULES_CHECK
+    # A later run of the same job, after comments, holds only what it changed: the rest was held before.
+    (tmp_path / 'again').mkdir(exist_ok=True)
+    held = [e for e in events(store) if e['event'] == 'rules.done']
+    assert len(held) == 1 and held[0]['rules'] == rules_fingerprint(spec)  # kept once the pass is done
+    (tmp_path / 'again').mkdir(exist_ok=True)
+    again = spec_with_skills(tmp_path / 'again', skills=())
+    store, prompts = run(again, tmp_path / 'again', resume='Round 1 of comments', rules_held_before=rules_fingerprint(again))
+    assert prompts[1][-1]['content'] == engine.RULES_CHECK_AGAIN and 'only what you changed' in engine.RULES_CHECK_AGAIN
+    # Rules that changed since (a client attached, say) are held against the whole job again.
+    (tmp_path / 'changed').mkdir(exist_ok=True)
+    changed = JobSpec(**{**spec_with_skills(tmp_path / 'changed', skills=()).__dict__, 'client_notes': 'Acme wants X.'})
+    store, prompts = run(changed, tmp_path / 'changed', resume='Round 1 of comments', rules_held_before=rules_fingerprint(again))
+    assert prompts[1][-1]['content'] == engine.RULES_CHECK
     # A job with no rules and no skills of the user's own has nothing to be held to.
     (tmp_path / 'plain').mkdir()
     bare = JobSpec(**{**spec_with_skills(tmp_path / 'plain', skills=()).__dict__, 'context': '  '})

@@ -3556,11 +3556,37 @@ button.chip:hover {
 }
 
 /* The spot a comment or a link opened, or the change in focus */
-.grid td.ring,
 .doc .ln.ring {
   box-shadow: inset 0 0 0 2px var(--accent);
   animation: ring 1.2s 2;
 }
+/* In a sheet, one outline round the whole block and a pale tint inside it, not a box round every cell. Changed cells,
+   cells with a comment waiting and a block being picked keep their own colour and edges inside it. */
+.grid td.ring {
+  --rt: 0 0 0 transparent;
+  --rb: 0 0 0 transparent;
+  --rl: 0 0 0 transparent;
+  --rr: var(--col, 0 0 0 transparent);
+}
+.grid td.ring:not(.changed, .held, .sel, .found) {
+  background-color: var(--accent-bg) !important;
+}
+.grid td.ring:not(.sel) {
+  box-shadow: var(--rt), var(--rb), var(--rl), var(--rr);
+}
+.grid td.ring.rt {
+  --rt: inset 0 2px 0 var(--accent);
+}
+.grid td.ring.rb {
+  --rb: inset 0 -2px 0 var(--accent);
+}
+.grid td.ring.rl {
+  --rl: inset 2px 0 0 var(--accent);
+}
+.grid td.ring.rr {
+  --rr: inset -2px 0 0 var(--accent);
+}
+
 .stage .area.ring {
   border-color: var(--accent-fg);
   background: none;
@@ -3611,6 +3637,21 @@ button.chip:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* Below an open file the comments take what they need, up to a share of the panel, and scroll inside it; the line
+     above them drags to share the room differently (panels.js), and their heading folds them away. */
+  flex: none;
+  max-height: 45%;
+  overflow: auto;
+}
+.comments.folded {
+  overflow: visible;
+  height: auto !important; /* over the dragged height, which comes back when they open */
+  max-height: none !important;
+}
+.comments.folded > :not(.comments-head),
+.comments.folded .comments-head > :not(h2),
+.files-body:has(> .comments.folded) > .grip.rows {
+  display: none;
 }
 .comments-head {
   display: flex;
@@ -3620,6 +3661,38 @@ button.chip:hover {
 }
 .comments-head h2 {
   flex: 1;
+  display: flex;
+}
+.comments-head .fold {
+  flex: 1;
+  width: auto;
+  color: var(--text);
+  font: inherit;
+}
+.comments-head .fold .name {
+  flex: none;
+}
+.comments-head .fold .count {
+  font-weight: 400;
+}
+/* The line between an open file and its comments: dragged up and down, seen only when pointed at, like the others */
+.files-body > .grip.rows {
+  cursor: row-resize;
+  flex: none;
+  height: 8px;
+  margin: -16px 0;
+}
+.files-body > .grip.rows::after {
+  width: 32px;
+  height: 2px;
+}
+.dragging-rows,
+.dragging-rows * {
+  cursor: row-resize;
+  user-select: none;
+}
+.dragging-rows .grip.rows::after {
+  background: var(--muted);
 }
 .c {
   display: flex;

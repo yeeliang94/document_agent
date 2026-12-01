@@ -24,6 +24,7 @@ a format (a workbook built from scratch to a written column specification; see r
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -187,3 +188,10 @@ class Answerer:
             )
         self.log.append({'question': question, 'answer': reply})
         return reply
+
+
+def rules_fingerprint(spec: JobSpec) -> str:
+    """The user's own rules a job is held to (house rules, client notes, skills), as one fingerprint: work held
+    against them once need not be held again in full unless they change."""
+    rules = [spec.context.strip(), spec.client_notes.strip(), *sorted(k.get('sha256', k.get('name', '')) for k in spec.skills)]
+    return hashlib.sha256(json.dumps(rules).encode()).hexdigest()

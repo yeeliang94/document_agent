@@ -568,6 +568,10 @@ class SandboxEngine:
             store.hold(job_id, min(left, allowance))
         team = {'max_scouts': options['max_scouts'], 'reviewer': options['reviewer']}
         job = store.update(job_id, engine_team=team)
+        # Work held against the house rules stays held only while no run has changed it unchecked: this run may
+        # change the outputs, so the mark is set again only once this run's own check of the rules is done.
+        if job.get('rules_held'):  # job keeps the mark as it was read, for this run's own use
+            store.update(job_id, rules_held=None)
         root = store.path(job_id)
         attempt = len(list((root / 'engine').glob('run-*'))) + 1
         control = AppControl(store, job_id)
@@ -586,6 +590,9 @@ class SandboxEngine:
         def on_event(name: str, data: dict):
             if name == 'run.progress':  # how far the run has got, on the job for the screen; not a feed line
                 store.update(job_id, progress={**data, 'run': attempt})
+                return
+            if name == 'rules.done':  # kept on the job: a later run held to the same rules holds only what it changes
+                store.update(job_id, rules_held=data.get('rules'))
                 return
             if name == 'plan.updated':
                 # Kept on the job, so the plan shows at the top of the run and a later run picks it up.
@@ -735,6 +742,7 @@ class SandboxEngine:
                 timeout_seconds=options['time_limit_minutes'] * 60,
                 thinking=options['thinking_summaries'],
                 plan=None if job.get('start_over') or job.get('resume_from') else (job.get('plan') or {}).get('steps'),
+                rules_held_before=job.get('rules_held') if resume and not job.get('start_over') else None,  # as read before run() cleared it
                 echo=lambda _: None,
             )
         ).record

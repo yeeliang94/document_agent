@@ -33,7 +33,7 @@ Use the variables, never raw hex, in new code.
 | `--scroll-hover` | `#a3a3ab` | Scroll bar under the pointer (never text) |
 | `--text` | `#18181b` | Body text, main button, switch on, chosen option, toast |
 | `--muted` | `#66666e` | Labels, secondary text, table headers, times (4.5:1 on every grey fill, including hover) |
-| `--accent` | `#2f6fdb` | Keyboard focus ring, selection edges in the file viewer |
+| `--accent` | `#2f6fdb` | Keyboard focus ring, selection edges in the file viewer, and the outline round a spot opened from a comment (one outline round the block, `--accent-bg` inside, never a box per cell) |
 | `--accent-fg` | `#2557b0` | Links and blue text (passes 4.5:1 on the tint too) |
 | `--accent-bg` | `#e8f0fd` | Running status, selected cells |
 | `--line` | `#e7e7ea` | Only the cell lines of a spreadsheet in the file viewer |
@@ -93,6 +93,7 @@ Blue is never a button fill or an "on" state. Chosen, pressed and on states read
 ## Layout
 
 - Shell: run list on the left (240px, resizable, can collapse to a 40px rail), a grip that shows only when pointed at, then the main area.
+- An open file's comments sit under it: they take what they need up to 45% of the panel and scroll inside. A grip above them (shown when pointed at) drags the share up or down, and the Comments heading is a fold that shrinks them to one line. Both are kept in this browser.
 - Pages: `.narrow` (704px max) for forms and settings, `.wide` (1104px max) for tables and files. 48px top and bottom, 32px sides, 24px between sections.
 - Panels grow to fill the space. A panel scrolls only when its content truly exceeds the window.
 - Side-by-side panels share the same top line for their headers.

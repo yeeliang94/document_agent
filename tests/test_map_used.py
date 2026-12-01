@@ -36,3 +36,49 @@ def test_a_record_for_rows_that_were_not_written_does_not_count_as_a_citation(tm
              {'file': 'out.xlsx', 'sheet': 'Employees', 'rows': '9999', 'sources': ['draft_superseded.xlsx']}]  # fmt: skip
     _, counts = check(tmp_path, USED_DRAFT, ghost)
     assert counts['used_not_cited'] == ['draft_superseded.xlsx']
+
+
+def test_rows_on_a_sheet_the_agent_added_to_a_template_count_as_written(tmp_path):
+    from openpyxl import Workbook, load_workbook
+
+    from app.engine.checks import check_deliverable
+    from app.engine.jobspec import Deliverable
+
+    def listing(book, title, rows):
+        sheet = book.create_sheet(title)
+        sheet.append(['Name:', 'Institute'])
+        sheet.append(['Date', 'Payee', 'Amount'])
+        for row in rows:
+            sheet.append(row)
+
+    template = Workbook()
+    template.remove(template.active)
+    listing(template, 'Jun', [['06-21-26', 'PwC', 5572.8], ['06-21-26', 'TT dotCom', 120.0]])
+    template.save(tmp_path / 'template.xlsx')
+    template.create_sheet('Notes')  # a new sheet like nothing in the template is the agent's own: no row sources
+    template['Notes'].append(['Heading'])
+    template['Notes'].append(['A note'])
+    # The agent copies June into a July tab and writes July's payments over it.
+    listing(template, 'Jul', [['07-21-26', 'PwC', 6000.0], ['07-21-26', 'Boardroom', 30.0], ['07-21-26', 'TM', 9.0]])
+    out = tmp_path / 'out'
+    out.mkdir()
+    template.save(out / 'listing.xlsx')
+    found = check_deliverable(out, Deliverable('listing.xlsx', template=tmp_path / 'template.xlsx'), [])
+    assert found.written == {'Jul': {3, 4, 5}}  # the copied headings are not the agent's rows
+    assert found.issues == []
+    # The job's rules still read every row of the added sheet, a row left exactly as June had it included.
+    rule = {'type': 'allowed', 'sheet': 'Jul', 'column': 'Payee', 'header_row': 2, 'values': ['PwC', 'Boardroom', 'TM']}
+    assert check_deliverable(out, Deliverable('listing.xlsx', template=tmp_path / 'template.xlsx'), [rule]).issues == []
+    book = load_workbook(out / 'listing.xlsx')
+    book['Jul'].append(['06-21-26', 'TT dotCom', 120.0])  # a leftover June row
+    book.save(out / 'listing.xlsx')
+    found = check_deliverable(out, Deliverable('listing.xlsx', template=tmp_path / 'template.xlsx'), [rule])
+    assert found.written == {'Jul': {3, 4, 5}} and any('TT dotCom' in issue for issue in found.issues)
+    # A sheet sharing only a title with the template, like a notes sheet headed "Name:", is the agent's own.
+    book = load_workbook(out / 'listing.xlsx')
+    notes = book.create_sheet('Review notes')
+    notes.append(['Name:', 'Institute'])
+    notes.append(['The July voucher numbers continue from June.'])
+    book.save(out / 'listing.xlsx')
+    found = check_deliverable(out, Deliverable('listing.xlsx', template=tmp_path / 'template.xlsx'), [])
+    assert 'Review notes' not in found.written

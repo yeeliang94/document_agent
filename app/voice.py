@@ -167,6 +167,36 @@ def file_name(content_type: str) -> str:
     return 'speech.' + EXTENSIONS.get(content_type.split(';')[0].strip().lower(), 'webm')
 
 
+def words_in(body: str) -> str:
+    """The words of a reply that came in one piece. A LiteLLM gateway that does not pass the stream on may still
+    have asked the service for one, and then hands back the whole stream as the reply's text: its "data:" lines are
+    read for the words, the finished text if there is one, else the pieces joined."""
+    try:
+        found = json.loads(body)
+    except ValueError:
+        found = None  # perhaps the stream itself, sent without saying so
+    text = found.get('text') if isinstance(found, dict) else body if found is None else None
+    if not isinstance(text, str):
+        raise ValueError('the reply held no words')  # the page shows it as the service's refusal
+    events = []
+    for line in text.splitlines():
+        if line.startswith('data:'):
+            with suppress(ValueError):
+                events.append(json.loads(line[5:].strip()))
+    events = [e for e in events if isinstance(e, dict)]
+    if not events:
+        if found is None:  # neither words nor a stream, such as a sign-in page from a proxy
+            raise ValueError('the reply held no words')
+        return text
+    for event in events:
+        if event.get('type') == 'error':
+            raise service_error(event)
+    done = [e.get('text') for e in events if e.get('type') == 'transcript.text.done']
+    if done and isinstance(done[-1], str):
+        return done[-1]
+    return ''.join(str(e.get('delta') or '') for e in events if e.get('type') == 'transcript.text.delta')
+
+
 async def transcribe_file(client, model: str, name: str, data: bytes):
     """The words of one recording, streamed as {"type": "delta"|"done", "text"} as the model writes them.
 
@@ -176,7 +206,7 @@ async def transcribe_file(client, model: str, name: str, data: bytes):
         model=model, file=(name, data), response_format='json', stream=True
     ) as response:
         if 'text/event-stream' not in response.headers.get('content-type', ''):
-            yield {'type': 'done', 'text': (await response.json()).get('text', '')}
+            yield {'type': 'done', 'text': words_in(await response.text())}
             return
         async for event in await response.parse():
             if event.type == 'transcript.text.delta':

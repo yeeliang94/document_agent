@@ -342,6 +342,44 @@ def test_a_paused_engine_run_resumes_from_its_record(tmp_path, monkeypatch):
         assert sorted(p.name for p in (tmp_path / 'jobs' / job['id'] / 'engine').iterdir()) == ['run-01', 'run-02']
 
 
+def test_a_later_run_knows_the_work_was_already_held_against_the_house_rules(tmp_path, monkeypatch):
+    async def first(control, outputs, on_event, **_):
+        write_output(outputs)
+        on_event('rules.held', {})  # a pass that starts and is cut short is not kept
+        return finished(status='paused')
+
+    async def held(control, outputs, on_event, **_):
+        on_event('rules.done', {'rules': 'abc'})
+        return finished(status='paused')
+
+    async def again(**_):
+        return finished(status='paused')
+
+    runs = iter([first, held, again, again])
+
+    async def behaviour(**kwargs):
+        return await next(runs)(**kwargs)
+
+    fake = FakeRun(behaviour)
+    monkeypatch.setattr(service, 'run_job', fake)
+    with client_for(tmp_path) as client:
+        job = start_sandbox_job(client)
+        for _ in range(2):
+            wait_for_job(client, job['id'], statuses=('paused',))
+            wait_for_runner_idle(client)
+            client.post(f'/api/jobs/{job["id"]}/resume')
+        wait_for_job(client, job['id'], statuses=('paused',))
+        wait_for_runner_idle(client)
+        assert [c.options['rules_held_before'] for c in fake.calls] == [None, None, 'abc']
+        # That run may have changed the work before it was cut short, so the next one holds all of it again.
+        assert client.get(f'/api/jobs/{job["id"]}').json().get('rules_held') is None
+        # Starting over sets the earlier work aside, and with it the check of that work.
+        client.post(f'/api/jobs/{job["id"]}/start-over')
+        wait_for_job(client, job['id'], statuses=('paused',))
+        wait_for_runner_idle(client)
+        assert fake.calls[3].options['rules_held_before'] is None
+
+
 def test_failures_explain_the_proxy_region_and_permission_errors(tmp_path, monkeypatch):
     async def behaviour(**_):
         return {

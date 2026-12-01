@@ -17,7 +17,7 @@ import {
 import { backFile, closeFile, filesHtml, loadMap, openFile, openSpot, proofHtml, turnPage } from './files.js';
 import { loadLinks } from './links.js';
 import './tips.js';
-import { applyWidths } from './panels.js';
+import { applyWidths, foldComments } from './panels.js';
 import { logPage, settingProblem, settingsChanged, settingsPage, settingsValues, setupPage, startBlocked, startWhy } from './pages.js';
 import {
   applyPlace, canFind, closeFind, foundFor, loadChanges, locateRow, openFind, revealMarks, stepChange, stepFind, typed,
@@ -569,6 +569,7 @@ function openComment(key) {
   const c = sentComment(key)?.c || sent;
   if (!c) return;
   state.activeComment = key;
+  foldComments({ open: true });
   const spot = Object.fromEntries(['path', 'sheet', 'cell', 'line', 'page', 'x', 'y', 'w', 'h'].filter((k) => c[k] != null).map((k) => [k, c[k]]));
   return openSpot(spot, render);
 }
@@ -691,6 +692,9 @@ document.addEventListener('click', async (e) => {
         await Promise.all([refreshConfig(), refreshClients()]); // refused or not, show what the latest version now is
         render();
       }
+    } else if (target('[data-fold-comments]')) {
+      foldComments();
+      render();
     } else if ((el = target('[data-zoom]'))) {
       if (zoomAction(el.dataset.zoom)) render();
     } else if ((el = target('[data-unattach]'))) {

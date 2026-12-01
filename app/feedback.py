@@ -258,14 +258,16 @@ def round_message(number: int, entries: list[dict], lessons: bool = False, clien
     user wrote. What comes from a file or from the user is quoted, so it can only ever be read as content."""
     lines = [
         f'Round {number} of comments from the user, each at an exact spot in a file. Make the change each comment '
-        'calls for, and whatever follows from it, such as a total; leave everything else as it is. A comment that '
-        'speaks of every row, or states a rule, reaches every place the same thing occurs, not only its pin. After you save, '
+        'calls for, and whatever follows from it, such as a total; leave everything else as it is. The pin marks where '
+        'the user was looking; the words decide how far a comment reaches. A comment that speaks of all, every or the '
+        'whole table, or states a rule, reaches every place the same thing occurs, not only its pin: "remove all '
+        'borders" pinned on one cell means every border of that table. After you save, '
         'save_outputs also returns comment_changes: which of these spots changed, and what else changed since these '
         'comments were made. With your save, pass answers: for every comment, by its number (e.g. '
         f'"{number}.1"), one or two plain sentences the user reads under their comment, saying what you changed, or why '
         "you left the spot as it was. Name cells as Sheet!B4 (or 'Sheet name'!B4) and files by their name. comment_changes "
-        'lists any '
-        'comment still unanswered.'
+        'lists any comment still unanswered. Where it shows that a spot did not change the way your answer says, '
+        'fix the spot or correct the answer, and save again: the last answer you give is the one the user reads.'
     ]
     if lessons:
         lines[0] += (
