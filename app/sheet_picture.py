@@ -1,10 +1,11 @@
-"""A picture of a sheet drawn as Excel shows it, for the agent to look at its own output.
+"""A picture of a sheet drawn as Excel shows it, for the agent to look at a workbook.
 
 Drawn on this machine from the saved file with Pillow, using what the file preview already uses: each cell's look
 (app/cell_format.py) and formula results (app/formula_calc.py). It draws fonts (bold, italic, underline, size,
 colour), fills, borders, column widths, row heights, merged cells, number formats, formula results, text that spills
-into empty neighbours, #### where a number does not fit, gridlines and frozen panes. Hidden rows and columns are
-left out. What it cannot draw (charts, pictures, conditional colours, formulas it cannot work out) is named in
+into empty neighbours, #### where a number does not fit and frozen panes. Gridlines are left out, as when Excel's
+"Show gridlines" is off, so every line in the picture is a real border and a missing one is plain to see. Hidden
+rows and columns are left out. What it cannot draw (charts, pictures, conditional colours, formulas it cannot work out) is named in
 `notes`, never guessed. Close to Excel, not identical: Excel's own fonts are not on every machine.
 
 A sheet too big for one picture is drawn as tiles, each with its own row and column labels.
@@ -32,6 +33,8 @@ MAX_COLUMNS = 40
 TILE_WIDTH = 1500  # picture pixels
 TILE_HEIGHT = 1200
 MAX_TILES = 4
+MAX_ZOOM = 3  # a close-up the agent asks for is enlarged up to this many times, so thin borders stand out
+MODEL_SHORT_SIDE = 768  # pixels: the model shrinks a picture's shorter side to this before reading it
 MAX_FILE = 40 * 1024**2  # a workbook larger than this is too slow to open whole for a picture
 HEADER_FILL = '#f3f4f6'
 GRID = '#dadce0'
@@ -66,6 +69,7 @@ class Picture:
     cells: dict[str, Drawn] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     sheets: list[str] = field(default_factory=list)  # every sheet in the workbook, hidden ones marked
+    zoom: int = 1  # how many times a close-up was enlarged
 
 
 class _Fonts:
@@ -171,8 +175,9 @@ def _runs(numbers: list[int]) -> str:
     return ', '.join(out)
 
 
-def draw(path: Path, sheet: str | None = None, cells: str | None = None, max_tiles: int = MAX_TILES) -> Picture:
-    """Draw one sheet (the first visible one by default), or the block `cells` of it, e.g. "A1:H40"."""
+def draw(path: Path, sheet: str | None = None, cells: str | None = None, max_tiles: int = MAX_TILES, zoom: bool = False) -> Picture:
+    """Draw one sheet (the first visible one by default), or the block `cells` of it, e.g. "A1:H40". zoom enlarges a
+    small picture (see _enlarge); only a close-up the agent asks for is zoomed, never the pictures the app sends itself."""
     if path.stat().st_size > MAX_FILE:
         raise ValueError(f'{path.name} is over {MAX_FILE // 1024**2} MB, too large to draw.')
     formulas = load_workbook(path)
@@ -221,10 +226,27 @@ def draw(path: Path, sheet: str | None = None, cells: str | None = None, max_til
             f'{get_column_letter(tile_cols[0][0])}{tile_rows[0][0]}:{get_column_letter(tile_cols[-1][0])}{tile_rows[-1][0]}'
         )
         picture.images.append(_paint(ws, sheet_cells, tile_rows, tile_cols))
+    if zoom and len(picture.images) == 1:
+        picture.images[0], picture.zoom = _enlarge(picture.images[0])
     picture.notes += sheet_cells.notes()
     formulas.close()
     values.close()
     return picture
+
+
+def _enlarge(png: bytes) -> tuple[bytes, int]:
+    """A small close-up made bigger by a whole number of times, up to one tile. The model shrinks large pictures
+    before it reads them, which can blur a thin border to a faint grey; enlarged pixel for pixel (no smoothing),
+    a 1-pixel line becomes a sharp 2- or 3-pixel one."""
+    with Image.open(io.BytesIO(png)) as image:
+        w, h = image.size
+        # The model scales a picture's short side down to 768 pixels; past that, enlarging costs more and shows less.
+        zoom = min(MAX_ZOOM, TILE_WIDTH // w, TILE_HEIGHT // h, MODEL_SHORT_SIDE // min(w, h))
+        if zoom < 2:
+            return png, 1
+        out = io.BytesIO()
+        image.resize((w * zoom, h * zoom), Image.NEAREST).save(out, 'PNG', optimize=True)
+    return out.getvalue(), zoom
 
 
 def _tiles(rows, cols, max_tiles: int, picture: Picture):
@@ -312,7 +334,6 @@ def _paint(ws, cells: _Cells, rows, cols) -> bytes:
     image = Image.new('RGB', (x + 1, y + 1), 'white')
     pen = ImageDraw.Draw(image)
     label, _ = _FONTS.get(9, False)
-    grid = ws.sheet_view.showGridLines is not False
     shown_rows, shown_cols = [r for r, _ in rows], [c for c, _ in cols]
 
     def box(r1, c1, r2, c2):
@@ -323,7 +344,7 @@ def _paint(ws, cells: _Cells, rows, cols) -> bytes:
             return None
         return xs[cs[0]][0], ys[rs[0]][0], xs[cs[-1]][1], ys[rs[-1]][1]
 
-    # Fills and gridlines first, then text, then borders on top, as Excel paints them.
+    # Fills first, then text, then borders on top, as Excel paints them.
     blocks = []
     for r in shown_rows:
         for c in shown_cols:
@@ -336,8 +357,6 @@ def _paint(ws, cells: _Cells, rows, cols) -> bytes:
             blocks.append((r, c, r2, c2, area, text, look, number))
             if look.get('fill'):
                 pen.rectangle(area, fill=look['fill'])
-            elif grid:
-                pen.rectangle(area, outline=GRID)
     # A merged block whose first cell is in an earlier tile still shows its fill here.
     for (r, c), end in cells.merged.items():
         if end and (r not in shown_rows or c not in shown_cols):

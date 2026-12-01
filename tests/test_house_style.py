@@ -164,15 +164,15 @@ def test_the_helper_needs_nothing_but_openpyxl_in_the_sandbox():
     assert imported <= {'__future__', 'json', 're', 'datetime', 'pathlib', 'openpyxl'}
 
 
-def test_a_run_uploads_the_helper_and_offers_look_at_output_unless_it_fills_a_template(tmp_path, monkeypatch):
+def test_a_run_uploads_the_helper_and_offers_look_at_file_unless_it_fills_a_template(tmp_path, monkeypatch):
     from test_skill_engine import run_with_fake_sandbox, spec_with_skills
 
     (tmp_path / 'a').mkdir()
     templated = spec_with_skills(tmp_path / 'a', skills=())
     _, seen, box = run_with_fake_sandbox(monkeypatch, templated, tmp_path / 'a')
     assert 'house_style.py' not in box.uploads
-    assert 'look_at_output' in [getattr(t, 'name', '') for t in seen['agent'].tools]
-    assert 'look_at_output' in seen['agent'].instructions and 'matplotlib' not in seen['agent'].instructions
+    assert 'look_at_file' in [getattr(t, 'name', '') for t in seen['agent'].tools]
+    assert 'look_at_file' in seen['agent'].instructions and 'matplotlib' not in seen['agent'].instructions
     (tmp_path / 'b').mkdir()
     built_spec = JobSpec(**{**templated.__dict__, 'deliverables': ()})
     _, seen, box = run_with_fake_sandbox(monkeypatch, built_spec, tmp_path / 'b')

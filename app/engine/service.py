@@ -89,7 +89,8 @@ MESSAGES = {
     ),
     'model.unavailable': lambda d: 'The AI service stopped answering; saved work is kept',
     'outputs.versioned': lambda d: f'Kept version {d.get("number")}: {d.get("description")}',
-    'output.looked': lambda d: f'Looking at {d.get("file")} as Excel shows it',
+    'output.looked': lambda d: f'Looking at {d.get("file")} as Excel shows it',  # run records from before look_at_file
+    'file.looked': lambda d: f'Looking at {d.get("file")}',
     # Kept in the Technical log; the run itself shows no thinking then, and the Settings page says why that can be.
     'thinking.refused': lambda d: (
         "The AI service does not send summaries of the agent's thinking; carrying on without them"
@@ -102,7 +103,7 @@ MESSAGES = {
 WARNINGS = {'limit.near', 'tool.failed', 'scout.failed', 'sandbox.keepalive_failed', 'model.unavailable',
             'thinking.refused'}  # fmt: skip
 # Tools whose work the feed already says in its own words (a save, a look at a file, the plan), so "Using ..." is not.
-OWN_LINE = {'update_plan', 'save_outputs', 'look_at_output'}
+OWN_LINE = {'update_plan', 'save_outputs', 'look_at_file', 'look_at_output'}
 STAGE_NAMES = {'reading': 'Reading files', 'filling': 'Filling in', 'checking': 'Checking'}
 
 
