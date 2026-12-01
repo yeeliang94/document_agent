@@ -1060,8 +1060,9 @@ button.file:hover {
 }
 .sm.now::before {
   content: '';
-  width: 10px;
-  height: 10px;
+  box-sizing: border-box; /* the ring fills its 12px mark exactly, so it centres on the line of text */
+  width: 12px;
+  height: 12px;
   border-radius: 8px;
   border: 2px solid var(--control-edge);
   border-top-color: var(--accent);
@@ -1277,8 +1278,7 @@ button.file:hover {
   color: var(--muted);
 }
 .q-facts li {
-  display: flex;
-  flex-wrap: wrap; /* a long fact pushes its file name to the next line rather than squeezing it */
+  display: flex; /* one line per fact: a long one is cut short, its full text on hover */
   gap: 8px;
   align-items: baseline;
   min-width: 0;
@@ -1287,9 +1287,11 @@ button.file:hover {
   font-weight: 400;
   color: var(--text);
   font-variant-numeric: tabular-nums;
-  flex: 0 1 auto; /* a long fact wraps inside the card instead of running under the Files panel */
+  flex: 0 1 auto;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .q-facts .where {
   color: var(--muted);
@@ -1300,6 +1302,8 @@ button.file:hover {
 }
 .q-facts .file {
   color: var(--muted);
+  flex: none;
+  max-width: 40%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1319,9 +1323,9 @@ button.file:hover {
   border-radius: 8px;
 }
 .opt {
-  align-items: flex-start;
+  align-items: center;
   text-align: left;
-  padding: 16px;
+  padding: 8px 16px;
 }
 .opt:hover:not(:disabled) {
   background: var(--grey-bg);
@@ -1335,7 +1339,6 @@ button.file:hover {
   opacity: 0.6;
 }
 .opt kbd,
-.best kbd,
 .own kbd {
   font-size: var(--fs-4);
   font-weight: 700;
@@ -1348,9 +1351,6 @@ button.file:hover {
   color: var(--muted);
   text-align: center;
   flex: none;
-}
-.opt .pill {
-  align-self: center;
 }
 .opt-body {
   display: flex;
@@ -1384,7 +1384,6 @@ button.file:hover {
   gap: 8px;
 }
 .q-foot .skip {
-  margin-left: auto;
   color: var(--muted);
   font-size: var(--fs-3);
 }
@@ -1392,30 +1391,7 @@ button.file:hover {
   color: var(--text);
 }
 
-/* The suggested answer first, with its own button; the other choices folded under it */
-.best {
-  background: var(--bg);
-  border-radius: 12px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.best-top {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.best-top > span:nth-child(2) {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.best .opt-detail,
-.best .btn {
-  margin: 0 0 0 32px;
-  align-self: flex-start;
-}
+/* A row that opens more under it: the sources behind a report */
 .more-head {
   display: flex;
   align-items: center;
@@ -1434,11 +1410,6 @@ button.file:hover {
 }
 .open > .more-head svg {
   transform: rotate(90deg);
-}
-.q-more .slide > div > div {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 /* What the result rests on, under the report (thread.js sourcesHtml) */
 .srcs {
@@ -1548,6 +1519,10 @@ button.file:hover {
 .send:disabled {
   opacity: 0.25;
   transform: none;
+}
+/* Stop beside Send while a run is going: the filled square, as on the microphone's own Stop. */
+.composer .btn svg path {
+  fill: currentColor;
 }
 
 /* Pages: new run, instructions, settings, technical log */

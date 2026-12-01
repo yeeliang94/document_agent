@@ -45,7 +45,24 @@ def count(n, word: str) -> str:
 # What the activity feed says for each engine event; events not listed are kept in the run record only.
 MESSAGES = {
     'run.started': lambda d: f'Started on {count(d.get("files"), "file")}',
+    # Setup, step by step: the live line says each while it lasts, and the Technical log keeps when each began.
+    'sandbox.opening': lambda d: "Opening the agent's workspace",
+    'files.uploading': lambda d: f'Copying {count(d.get("files"), "file")} ({megabytes(d.get("size"))}) into the workspace',
+    'outputs.restoring': lambda d: 'Copying the saved work back into the workspace',
+    'outputs.restored': lambda d: 'Copied the saved work back into the workspace',
+    'outputs.gone': lambda d: f'Skipped {", ".join(d.get("files") or [])}: listed in the workspace but no longer there',
+    'model.answering': lambda d: 'The AI service is answering again',
     'sandbox.ready': lambda d: 'Set up the workspace and copied in the files',
+    # Each whole minute the model call under way says nothing (agent.py _watch_quiet). No answer at all is the AI
+    # service or the connection to it, a warning; a long think or a long script is the agent at work.
+    'model.no_answer': lambda d: (
+        f'No answer from the AI service for {d.get("minutes")} min. It may be busy, or the connection may be slow'
+    ),
+    'model.quiet': lambda d: (
+        f'A script has been running in the workspace for {d.get("minutes")} min'
+        if d.get('phase') == 'script'
+        else f'The agent has been thinking for {d.get("minutes")} min without a word'
+    ),
     'code.started': lambda d: 'Working on the files',
     'tool.called': lambda d: None if d.get('tool') in OWN_LINE else f'Using {d.get("tool")}',
     'tool.failed': lambda d: tool_failure(d.get('error')),
@@ -100,10 +117,16 @@ MESSAGES = {
     ),
 }
 WARNINGS = {'limit.near', 'tool.failed', 'scout.failed', 'sandbox.keepalive_failed', 'model.unavailable',
-            'thinking.refused'}  # fmt: skip
+            'thinking.refused', 'model.no_answer'}  # fmt: skip
 # Tools whose work the feed already says in its own words (a save, a look at a file, the plan), so "Using ..." is not.
 OWN_LINE = {'update_plan', 'save_outputs', 'look_at_output'}
 STAGE_NAMES = {'reading': 'Reading files', 'filling': 'Filling in', 'checking': 'Checking'}
+
+
+def megabytes(size) -> str:
+    """A packet's size for the feed: "48.2 MB", or "under 0.1 MB" rather than a size that reads as nothing."""
+    mb = (size or 0) / 1024**2
+    return f'{mb:.1f} MB' if mb >= 0.1 else 'under 0.1 MB'
 
 
 def plan_message(data: dict) -> str:
@@ -585,6 +608,7 @@ class SandboxEngine:
         pictures += tuple(i for m in fresh if isinstance(m, dict) and m.get('files') for i in m['images'])
         # The packet is built from the file list as it is now, after the messages were taken: a file sent with one of
         # them a moment ago is in it, though not in `job`, which was read before.
+        store.event(job_id, 'engine.run.preparing', 'Getting the files ready', type='engine', run=attempt)
         spec = await asyncio.to_thread(job_spec, store, store.get(job_id))
 
         def on_event(name: str, data: dict):
@@ -625,6 +649,8 @@ class SandboxEngine:
                     extra.update(what=data.get('what'), said=data.get('said'))
                 if data.get('interrupted'):
                     extra['interrupted'] = True  # the thread says the step was stopped only once it was
+                if name in ('model.quiet', 'model.no_answer'):  # what kind of silence, and since when, for the live line
+                    extra.update(phase=data.get('phase'), since=data.get('since'))
                 if data.get('item'):  # which script, so the screen can open its code and what it printed
                     extra['item'] = data['item']
                 if name == 'code.ran' and data.get('file'):

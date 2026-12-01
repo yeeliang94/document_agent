@@ -25,6 +25,7 @@ import re
 import time
 import zipfile
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -42,7 +43,7 @@ from agents import (
     set_tracing_disabled,
 )
 from agents.models.openai_client_utils import is_official_openai_base_url
-from openai import APIConnectionError, APIError
+from openai import APIConnectionError, APIError, NotFoundError
 from openai.types.shared import Reasoning
 from pydantic import BaseModel, Field
 
@@ -66,6 +67,7 @@ from .text import brief
 
 OUTPUT_DIR = '/mnt/data/outputs'
 KEEPALIVE_SECONDS = 240
+QUIET_CHECK_SECONDS = 10  # how often a silent model call is looked at; each whole minute of silence is logged
 SCOUT_CONCURRENCY = 4
 SCOUT_TIMEOUT_SECONDS = 240  # one slow scout must not stall the whole run
 MAX_QUESTIONS = 3
@@ -198,6 +200,10 @@ class Job:
     stage: str = 'reading'  # reading, filling, checking: how far the work has got, for the screen
     condensed_unsaid: bool = False  # the lead's history was condensed and it has not been told yet
     plan: list = field(default_factory=list)  # the agent's checklist, [{'step', 'status', 'result'}]; see plan.py
+    # The lead's model call under way: what it is doing ('asked', 'thinking', 'script') and when it last said
+    # anything. Read by _watch_quiet, so a long silence is put in words rather than left as "Thinking".
+    wait: dict = field(default_factory=dict)
+    deleted: set = field(default_factory=set)  # output files the agent removed on purpose; see sync_outputs
 
 
 COORDINATOR = """You are a document-processing agent with a Python sandbox (the code interpreter). You own one job from start to finish: decide what matters, do the work, check it, and hand back a result a finance team can trust. The goal card at the end says what this job needs.
@@ -639,7 +645,7 @@ class Choice(BaseModel):
 
 
 class Evidence(BaseModel):
-    value: str = Field(description='A value in conflict or missing, e.g. "17 Nov 2026" or "Missing".')
+    value: str = Field(description='A value in conflict or missing, in a few words, e.g. "17 Nov 2026" or "Missing".')
     file: str = Field(description='The packet file it comes from, as its path in the packet; may be empty.')
     where: str = Field(description='Where in that file, e.g. "sheet Staff, row 48"; may be empty.')
 
@@ -658,7 +664,8 @@ async def ask_user(ctx: RunContextWrapper[Job], question: str, choices: list[Cho
         choices: Up to four answers the user can pick with one click, each with what it means for the output. Leave
             empty when the answer is a value only the user knows, such as a missing account number. The user can
             always type their own answer instead.
-        evidence: The conflicting or missing values and where each comes from, one per line.
+        evidence: Up to three facts behind the question, each a value in a few words with the file it comes from,
+            e.g. "17 Nov 2026" from staff.xlsx. The user reads them at a glance, so no sentences.
     """
     return await ask(ctx.context, question, choices, evidence)
 
@@ -716,12 +723,31 @@ async def note_programs(job: Job) -> None:
         job.store.event('skill.run_log_failed', error=f'{type(error).__name__}: {error}')
 
 
-async def sync_outputs(box: Sandbox, store: RunStore) -> list[str]:
-    """Make the run's outputs folder match everything under /mnt/data/outputs/ in the sandbox."""
-    files = {}
+async def sync_outputs(box: Sandbox, store: RunStore, deleted: set | None = None) -> list[str]:
+    """Make the run's outputs folder match everything under /mnt/data/outputs/ in the sandbox. deleted names files the
+    agent says it removed on purpose: the sandbox's file list can go on naming a file after a script deleted it. A
+    name copied again is taken off it, so a file written anew is never let go on an old word."""
+    deleted = set() if deleted is None else deleted
+    files, missing = {}, []
     for item in await box.list_files():
         if item['path'].startswith(OUTPUT_DIR + '/'):
-            files[item['path'][len(OUTPUT_DIR) + 1 :]] = await box.download_id(item['id'])
+            name = item['path'][len(OUTPUT_DIR) + 1 :]
+            try:
+                files[name] = await box.download_id(item['id'])
+            except NotFoundError:
+                missing.append(name)  # listed, but not there to copy: deleted, replaced, or the sandbox is gone
+    # A name another copy of was copied is only an old entry for it. Any other file that cannot be copied fails the
+    # save, so the saved work stays exactly as it was, unless the agent has said it deleted that file on purpose.
+    missing = [name for name in dict.fromkeys(missing) if name not in files]
+    deleted.difference_update(files)
+    if unexplained := [name for name in missing if name not in deleted]:
+        raise FileNotFoundError(
+            f'The sandbox lists {", ".join(unexplained)} under {OUTPUT_DIR}/ but the file could not be copied. If it '
+            'is an output, write it again and call save_outputs. If you deleted it on purpose, such as a temporary '
+            'copy, call save_outputs again with it in deleted.'
+        )
+    if missing:
+        store.event('outputs.gone', files=missing)
     # Off the event loop: a file held open on Windows can mean seconds of retries. A run cut short mid-save waits
     # for the save to finish, so what comes next never finds the outputs folder moved aside.
     saving = asyncio.ensure_future(asyncio.to_thread(store.replace_outputs, files))
@@ -757,7 +783,9 @@ class CommentAnswer(BaseModel):
 
 
 @function_tool(failure_error_function=_tool_error)
-async def save_outputs(ctx: RunContextWrapper[Job], answers: list[CommentAnswer] | None = None) -> str | list:
+async def save_outputs(
+    ctx: RunContextWrapper[Job], answers: list[CommentAnswer] | None = None, deleted: list[str] | None = None
+) -> str | list:
     """Copy everything under /mnt/data/outputs/ to the user's run folder, replacing the previous copy, and check it on
     the user's machine: each deliverable against its template or format and the job's rules; every packet file
     decided in document_map.json; and, when row proof is on, every written row's sources in provenance.json. Returns
@@ -769,9 +797,12 @@ async def save_outputs(ctx: RunContextWrapper[Job], answers: list[CommentAnswer]
     Args:
         answers: When the user has sent comments: your answer to every comment, including those you left as they
             were. Leave empty otherwise.
+        deleted: Only when a save says a listed file could not be copied and you deleted that file on purpose: its
+            name as the save gave it. Leave empty otherwise.
     """
     job = ctx.context
-    saved = await sync_outputs(job.main, job.store)
+    job.deleted = {*job.deleted, *(deleted or ())}  # kept for the run's own saves when it finishes, too
+    saved = await sync_outputs(job.main, job.store, job.deleted)
     job.saved = True
     await note_programs(job)
     check = await asyncio.to_thread(_check, job)
@@ -819,6 +850,34 @@ async def _keepalive(box: Sandbox, store: RunStore):
             store.event('sandbox.keepalive', status=await box.status())
         except Exception as error:  # noqa: BLE001 - reported, the run decides what to do
             store.event('sandbox.keepalive_failed', error=repr(error))
+
+
+def _waiting(job: Job, phase: str) -> None:
+    """The lead's model call moved on: asked (sent, no answer yet), thinking (answering), script (running code)."""
+    wait = getattr(job, 'wait', None)
+    if wait:
+        if wait['said']:
+            # A silence was logged and the call has spoken since: say so, or the screen keeps showing the silence.
+            job.store.event('model.answering', phase=phase)
+        wait.update(phase=phase, last=time.monotonic(), said=0)  # once per streamed event: no new dict each time
+    else:
+        job.wait = {'phase': phase, 'last': time.monotonic(), 'said': 0}
+
+
+async def _watch_quiet(job: Job, store: RunStore):
+    """Log each whole minute the lead's model call says nothing, and what it was doing when it went quiet."""
+    while True:
+        await asyncio.sleep(QUIET_CHECK_SECONDS)
+        wait = job.wait
+        if not wait:
+            continue
+        quiet = time.monotonic() - wait['last']
+        if (minutes := int(quiet // 60)) > wait['said']:
+            wait['said'] = minutes
+            since = (datetime.now(timezone.utc) - timedelta(seconds=quiet)).isoformat()
+            # No answer at all is the AI service or the connection to it; the other silences are the agent at work.
+            name = 'model.no_answer' if wait['phase'] == 'asked' else 'model.quiet'
+            store.event(name, phase=wait['phase'], minutes=minutes, since=since)
 
 
 class RunStopped(Exception):
@@ -905,6 +964,11 @@ class ToolWatch(RunHooks):
         if getattr(agent, 'name', '') == 'lead':  # each call of the lead's model is one step of the run
             job.calls += 1
             progress(job)
+            _waiting(job, 'asked')
+
+    async def on_llm_end(self, context, agent, *_) -> None:
+        if getattr(agent, 'name', '') == 'lead':
+            context.context.wait = {}
 
 
 TOOL_WATCH = ToolWatch()
@@ -1074,6 +1138,7 @@ async def _drive(agent: Agent, prompt, job: Job, store: RunStore, echo, control:
         except MaxTurnsExceeded:
             capped = True  # the steps given to this stream are used up; steps added since may let it carry on
         except APIError as error:
+            job.wait = {}  # the call has failed; a retry's wait is not the AI service keeping quiet
             # OpenAI keeps no copy of the run's steps, and may refuse a sandbox step it cannot find again ("Item with
             # id ... not found", a 404). That step is sent as a note from then on (model_input.py), and the run
             # carries on at once. Each step is given this one chance, so a refusal that persists still ends the run,
@@ -1108,6 +1173,7 @@ async def _drive(agent: Agent, prompt, job: Job, store: RunStore, echo, control:
             continue
         finally:
             watcher.cancel()
+            job.wait = {}  # the call is over however it ended (a retry, a message read now): its silence ends too
             job.usage.append(_usage(result.context_wrapper.usage))
             # The SDK counts the step it refused to start when the limit is reached; that one was never taken.
             job.turns_used += min(result.current_turn, remaining)
@@ -1337,9 +1403,11 @@ async def run_job(
             if len(packed) > UPLOAD_LIMIT:
                 raise ValueError(f'The skills of this job are larger than {UPLOAD_LIMIT // 1024**2} MB packed.')
             await asyncio.to_thread((store.dir / 'input' / 'skills.zip').write_bytes, packed)
+        store.event('sandbox.opening')
         async with Sandbox.open(settings, f'job-{store.id}', memory) as main:
             store.save_record(container=main.id)
             parts = await asyncio.to_thread(split_zip, zip_copy)
+            store.event('files.uploading', files=len(files), size=sum(p.stat().st_size for p in parts))
             remote = {'packet.zip': await _upload_packet(main, parts)}
             for path in local_inputs:
                 remote[path.name] = await main.upload_file(path)
@@ -1429,6 +1497,7 @@ async def run_job(
             )
             restoring = bool(resume) and any(store.outputs.iterdir())
             keepalive = asyncio.create_task(_keepalive(main, store))
+            watch_quiet = asyncio.create_task(_watch_quiet(job, store))
             passed = False  # the work passed its checks; what follows (house rules, review) only improves it
             try:
                 async with asyncio.timeout(timeout_seconds) as clock:
@@ -1437,7 +1506,9 @@ async def run_job(
                     progress(job)
                     opening = 'Start the job.'
                     if restoring:
+                        store.event('outputs.restoring')
                         restored = await _upload_outputs(main, store.outputs)
+                        store.event('outputs.restored')
                         opening = (
                             f'{resume}\n\nYour earlier outputs were uploaded to {restored} with "/" in their names '
                             'replaced by "__". Copy them back into /mnt/data/outputs/ before you continue.'
@@ -1451,7 +1522,7 @@ async def run_job(
                     fixes_left, rounds = 1, 0
                     rules_held = False  # see below: read from job.spec, which a client attached mid-run changes
                     while result.final_output.status == 'complete' and not control.stop_requested():
-                        await sync_outputs(main, store)
+                        await sync_outputs(main, store, job.deleted)
                         job.saved = True
                         check = await asyncio.to_thread(_check, job)
                         if not check['passed']:
@@ -1524,6 +1595,7 @@ async def run_job(
                 store.event('model.unavailable', error=f'{type(exc).__name__}: {exc}'[:300])
             finally:
                 keepalive.cancel()
+                watch_quiet.cancel()
             kept = passed and status == 'stopped' and cut_short in ('turns', 'tokens', 'time')
             if kept:
                 # The work had passed its checks; a limit reached while it was being improved does not undo that.
@@ -1535,7 +1607,7 @@ async def run_job(
                 # A resumed run that never saved still holds the earlier outputs only under their upload names;
                 # syncing would replace the user's saved work with an empty folder.
                 if (job.saved or not restoring) and not kept:
-                    await sync_outputs(main, store)
+                    await sync_outputs(main, store, job.deleted)
                 await note_programs(job)
             except Exception as exc:  # noqa: BLE001 - recorded; a run without its final files cannot be complete
                 error = (error + ' ' if error else '') + f'Final download failed: {type(exc).__name__}: {exc}'
@@ -1614,6 +1686,10 @@ def _log_stream(event, store: RunStore, echo, files=(), live: dict | None = None
         # model writes it, so say what it is for (its opening comment) as soon as that line is written.
         data = event.data
         kind = getattr(data, 'type', '')
+        if job is not None and job.wait:
+            # Anything the service sends counts as a word. A script running in the workspace sends nothing until it
+            # ends, so that silence is said as the script's.
+            _waiting(job, 'script' if kind == 'response.code_interpreter_call.interpreting' else 'thinking')
         script = (
             live.setdefault(getattr(data, 'item_id', None) or '', {'code': '', 'said': False})
             if kind.startswith('response.code_interpreter_call')

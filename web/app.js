@@ -769,10 +769,6 @@ document.addEventListener('click', async (e) => {
     } else if ((el = target('[data-plan]'))) {
       keepPlanOpen(el.getAttribute('aria-expanded') !== 'true');
       slide('plan', state.planOpen);
-    } else if ((el = target('[data-q-more]'))) {
-      const open = el.getAttribute('aria-expanded') !== 'true';
-      state.qMore = open ? el.dataset.qMore : null;
-      slide('q-more', open);
     } else if ((el = target('[data-sources]'))) {
       const open = el.getAttribute('aria-expanded') !== 'true';
       state.sourcesOpen = open ? state.job.id : null;
@@ -887,7 +883,7 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input, textarea, select') || $('#details').open || state.commentDraft || e.metaKey || e.ctrlKey || e.altKey;
   if (picks.length && /^[1-9]$/.test(e.key) && !typing) {
     const n = Number(e.key);
-    if (n <= picks.length) picks[n - 1].click(); // a choice folded away is picked as it is: the answer replaces the card
+    if (n <= picks.length) picks[n - 1].click();
     else if (n === picks.length + 1) {
       e.preventDefault();
       $('#msg')?.focus();
@@ -1306,7 +1302,7 @@ async function poll() {
   } finally {
     pollBusy = false;
   }
-  const idle = isActive() || (jobStatus() === 'waiting' && state.job?.answer) ? 1500 : state.book?.tests?.running ? 3000 : 8000;
+  const idle = isActive() || (jobStatus() === 'waiting' && state.job?.answer) || state.book?.tests?.running ? 3000 : 8000;
   pollTimer = setTimeout(poll, pollAgain ? 1500 : idle);
   pollAgain = false;
 }

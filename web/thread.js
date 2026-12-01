@@ -12,10 +12,13 @@ import { linked } from './links.js';
 import { versionRows, versionWhat } from './versions.js';
 import { stageSummary, stagesOf, stepFiles, stepStages } from './stages.js';
 
+// The run setting up, step by step: each is said on the live line while it lasts.
+const SETTING_UP = ['engine.run.preparing', 'engine.sandbox.opening', 'engine.files.uploading', 'engine.outputs.restoring'];
 // Engine events that are housekeeping, or that another item already shows.
 const QUIET = new Set([
   'engine.question.answered', 'engine.run.finished', 'engine.instructions.delivered', 'engine.model.retry',
   'engine.thinking.refused', // the Settings page says some services send no thinking; the log keeps the warning
+  ...SETTING_UP, 'engine.model.no_answer', 'engine.model.quiet', 'engine.model.answering', // said on the live line; the Technical log keeps them
 ]); // prettier-ignore
 // A plan update that changed the steps themselves, not only their ticks.
 const planChanged = (e) => [e.added, e.changed, e.removed].some((list) => list?.length);
@@ -442,7 +445,14 @@ function liveLine(script) {
     text = script.text || 'Working on the files';
     since = script.since;
     file = (script.files || []).slice(0, 1).map(fileButton).join('');
-  } else if (['engine.scout.started', 'engine.review.started'].includes(last?.name)) text = sentence(last.message);
+  } else if (['engine.scout.started', 'engine.review.started', ...SETTING_UP].includes(last?.name)) text = sentence(last.message);
+  else if (['engine.model.no_answer', 'engine.model.quiet'].includes(last?.name)) {
+    // A long script already shows as the script, above; a long think keeps its last title, now timed in full.
+    const thought = state.events.findLast((e) => e.name === 'engine.thinking');
+    if (last.name === 'engine.model.no_answer') text = 'Waiting for the AI service to answer';
+    else if (thought?.message && thinkingShown()) text = String(thought.message).replace(/\*\*/g, '');
+    since = last.since || since; // the clock counts the whole silence, not only since the minute last logged
+  }
   else if (last?.name === 'engine.thinking' && last.message && thinkingShown()) text = String(last.message).replace(/\*\*/g, '');
   return `<div class="live"><span class="sm now"></span><b>${esc(text)}</b>${file}<time data-since="${esc(since)}"></time></div>`;
 }
@@ -456,25 +466,15 @@ function questionCard(q) {
   const locked = state.busy || !!state.job.answer; // answered: the run picks the answer up within a second
   const choices = (q.choices || []).filter((c) => c && c.label);
   const evidence = (q.evidence || []).filter((e) => e && (e.value || e.file));
+  // One line each: a long fact is cut short, and its full text shows on hover.
   const fact = (e) =>
-    `<li><b>${esc(e.value)}</b>${e.file ? fileButton(e.file) : ''}${e.where ? `<span class="where">${esc(e.where)}</span>` : ''}</li>`;
+    `<li><b title="${esc(e.value)}">${esc(e.value)}</b>${e.file ? fileButton(e.file) : ''}${e.where ? `<span class="where">${esc(e.where)}</span>` : ''}</li>`;
   const facts = evidence.length ? `<ul class="q-facts">${evidence.map(fact).join('')}</ul>` : '';
   const pick = (c, i) => `<button class="opt" data-choice data-answer="${esc(c.label)}" ${attr('disabled', locked)}><kbd>${i + 1}</kbd>
         <span class="opt-body"><span>${esc(c.label)}</span>${c.detail ? `<span class="opt-detail">${esc(c.detail)}</span>` : ''}</span>
         ${c.suggested ? pill('live', 'Suggested') : ''}</button>`;
-  // With a suggestion and other choices, the suggestion comes first with its own button and the rest fold under it.
-  // Number keys follow the order on screen (app.js); a key for a folded choice opens the fold first.
-  const best = choices.length > 1 ? choices.find((c) => c.suggested) : null;
-  let picks = choices.map(pick).join('');
-  if (best) {
-    const rest = choices.filter((c) => c !== best);
-    const open = state.qMore === q.text;
-    picks = `<div class="best"><div class="best-top"><kbd>1</kbd><span>${esc(best.label)}</span>${pill('live', 'Suggested')}</div>
-        ${best.detail ? `<p class="opt-detail">${esc(best.detail)}</p>` : ''}
-        <button class="btn primary small" data-choice data-answer="${esc(best.label)}" ${attr('disabled', locked)}>Use this</button></div>
-      <div class="q-more ${open ? 'open' : ''} ${moving('q-more')}"><button class="more-head" data-q-more="${esc(q.text)}" aria-expanded="${open}">${plural(rest.length, 'other option')}${icon('chev')}</button>
-        ${fold('', rest.map((c, i) => pick(c, i + 1)).join(''))}</div>`;
-  }
+  // Every choice is the same row, picked with one click or its number key (app.js); the suggested one comes first.
+  const picks = [...choices.filter((c) => c.suggested), ...choices.filter((c) => !c.suggested)].map(pick).join('');
   const hint = choices.length ? 'Something else' : 'Type your answer';
   const own = `<form id="composer" class="own"><kbd>${choices.length ? choices.length + 1 : '›'}</kbd>
     <textarea id="msg" rows="1" aria-label="${hint}" placeholder="${hint}" ${attr('disabled', locked)}></textarea>
@@ -657,7 +657,7 @@ export function headHtml() {
   const controls = [
     status === 'ready' ? btn('start', 'Start run', 'primary', state.busy || !state.config?.configured) : '',
     inGroup('pausable', status) ? btn('pause', 'Pause', 'text', state.busy) : '',
-    isActive() || ['paused', 'waiting'].includes(status) ? btn('cancel', 'Stop', 'text', state.busy) : '',
+    ['paused', 'waiting'].includes(status) ? btn('cancel', 'Stop', 'text', state.busy) : '', // going: in the message box
     playbook ? `<button class="btn text hide-narrow" data-book="${esc(playbook.id)}">${esc(playbook.name)}</button>` : '',
     `<span class="hide-narrow">${btn('log', 'Technical log', 'text')}</span>`,
     `<span class="only-narrow">${btn('toggle-files', 'Files')}</span>`,
@@ -710,9 +710,11 @@ export function composerHtml() {
   const chips = files.length
     ? `<div class="chips">${files.map((f, i) => `<span class="chip" title="${esc(f.name)}"><span>${esc(f.name)}</span><button type="button" aria-label="Remove ${esc(f.name)}" data-unattach="${i}">${icon('x')}</button></span>`).join('')}</div>`
     : '';
+  // While the run is going, Stop sits beside Send: a message still goes in between the agent's steps.
+  const stop = isActive() ? btn('cancel', 'Stop', 'quiet', state.busy, 'stop').replace('<button', '<button type="button"') : '';
   // The typed text is put back by app.js after drawing, so typing never redraws the box.
   return `<form id="composer">${chips}<div class="line">
     <button type="button" class="icon-btn" data-action="attach" aria-label="Add files" title="Add files" ${attr('disabled', !usable)}>${icon('clip')}</button>
     <textarea id="msg" rows="1" aria-label="${hint}" placeholder="${hint}" ${attr('disabled', !usable)}></textarea>
-    ${micButton('msg', !usable)}<button class="send" disabled>Send</button></div>${voiceNote('msg')}</form>`;
+    ${micButton('msg', !usable)}${stop}<button class="send" disabled>Send</button></div>${voiceNote('msg')}</form>`;
 }

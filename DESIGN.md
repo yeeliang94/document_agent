@@ -131,6 +131,8 @@ One component per job. Reuse the class before making a new one.
 | Hover hint | `title` attribute, shown by `#tip` | Black, white 12px text, 8px corners, 320px max. |
 | Brief confirmation | `#toast` | Black, 8px corners, 36px, bottom centre. |
 | Chat input | `.composer` + `.send` | Panel box, black "Send" word button, 36px high. |
+| Agent's question | `.question` | Panel card: the question as a heading, up to three one-line facts (cut short, full text on hover), then every choice as the same white row with its number key, the suggested one first with a Suggested pill, then the "Something else" box and "Let the agent decide" on the left. |
+| Stop a run | `.btn.quiet` + filled `stop` icon | In the chat input beside Send while a run is going. Pause, and Stop for a paused or waiting run, stay at the top of the run. |
 
 Icons are 16px line icons: `stroke-width` 1.8, round caps and joins, `currentColor`.
 

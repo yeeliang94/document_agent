@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Question card: now and proposed</title>
+<link rel="stylesheet" href="../web/styles.css">
+<style>
+  body { padding: 32px; background: var(--bg); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; max-width: 1440px; margin: 0 auto; align-items: start; }
+  .label { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+  .mic svg { width: 18px; height: 18px; }
+
+  /* Proposed */
+  .after .q-facts li { flex-wrap: nowrap; }
+  .after .q-facts b { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .after .q-facts .file { flex: none; max-width: 40%; }
+  .after .opt { padding: 12px 16px; align-items: center; }
+  .after .opt-detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .after .own { padding: 8px 8px 8px 16px; }
+  .after .q-foot .skip { margin-left: 0; }
+</style>
+<div class="cols">
+<section class="before">
+<p class="label">Now</p>
+<section class="question">
+  <h2>What payment listing date should I use for the July invoices?</h2>
+  <ul class="q-facts">
+    <li><b>Not stated in the current goal card or a confirmed July invoice payment instruction</b></li>
+    <li><b>Reporting month is 2026-07 only</b></li>
+    <li><b>Source documents show dates across 2–20 July 2026, but none establishes the payment listing date</b></li>
+    <li><b>(July source documents)</b><span class="where">Invoices, tax notices, contracts and supporting emails</span></li>
+  </ul>
+  <div class="opts">
+    <div class="best"><div class="best-top"><kbd>1</kbd><span>21 July 2026</span><span class="pill live">Suggested</span></div>
+      <p class="opt-detail">Use the date used in the earlier July listing run.</p>
+      <button class="btn primary small">Use this</button></div>
+    <div class="q-more"><button class="more-head">1 other option<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <form class="own"><kbd>3</kbd><textarea rows="1" placeholder="Something else"></textarea>
+      <button type="button" class="mic"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4"/></svg></button><button class="send" disabled>Send</button></form>
+  </div>
+  <div class="q-foot"><button class="skip">Let the agent decide</button></div>
+</section>
+</section>
+
+<section class="after">
+<p class="label">Proposed: every choice in the same row, one click to pick, facts kept to a line each</p>
+<section class="question">
+  <h2>What payment listing date should I use for the July invoices?</h2>
+  <ul class="q-facts">
+    <li><b>No listing date in the instructions</b></li>
+    <li><b>Documents dated 2 to 20 July 2026</b><span class="file">July source documents</span></li>
+    <li><b>21 July 2026 used last run</b><span class="file">July listing, earlier run</span></li>
+  </ul>
+  <div class="opts">
+    <button class="opt"><kbd>1</kbd><span class="opt-body"><span>21 July 2026</span><span class="opt-detail">The date the earlier July listing used</span></span><span class="pill live">Suggested</span></button>
+    <button class="opt"><kbd>2</kbd><span class="opt-body"><span>31 July 2026</span><span class="opt-detail">The last day of the reporting month</span></span></button>
+    <form class="own"><kbd>3</kbd><textarea rows="1" placeholder="Something else"></textarea>
+      <button type="button" class="mic"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4"/></svg></button><button class="send" disabled>Send</button></form>
+  </div>
+  <div class="q-foot"><button class="skip">Let the agent decide</button></div>
+</section>
+<p class="label" style="margin-top:16px">Also: the agent is told to keep each fact to a few words, at most three of them, and to put the file in its own field rather than in the sentence. A long fact is cut to one line; its full text shows on hover.</p>
+</section>
+</div>

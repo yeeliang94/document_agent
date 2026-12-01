@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Stop in the message box, and clearer waiting lines</title>
+<link rel="stylesheet" href="../web/styles.css">
+<style>
+  body { padding: 32px; background: var(--bg); }
+  .board { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px; }
+  .label { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  .composer { padding: 0; }
+  /* Proposed: a Stop button beside Send while a run is going */
+  .stop-run { min-height: 36px; padding: 0 12px 0 8px; border-radius: 8px; display: flex; align-items: center; gap: 4px;
+    background: var(--bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+  .stop-run:hover { background: var(--panel); }
+  .stop-run svg { width: 20px; height: 20px; fill: currentColor; stroke: none; }
+  .live { margin: 0; }
+</style>
+<div class="board">
+  <section>
+    <p class="label">A run is going: Stop sits beside Send. Pause stays at the top. You can still type and send a message.</p>
+    <div class="composer"><form><div class="line">
+      <button type="button" class="icon-btn" aria-label="Add files"><svg viewBox="0 0 24 24"><path d="M16 7l-7.5 7.5a2 2 0 002.8 2.8L19 9.6a4 4 0 00-5.7-5.7L5.6 11.6a6 6 0 008.5 8.5L20 14"/></svg></button>
+      <textarea rows="1" placeholder="Message the agent"></textarea>
+      <button type="button" class="mic"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4"/></svg></button>
+      <button type="button" class="stop-run"><svg viewBox="0 0 24 24"><path d="M8 8h8v8H8z"/></svg>Stop</button>
+      <button class="send" disabled>Send</button>
+    </div></form></div>
+  </section>
+  <section>
+    <p class="label">The run has stopped or finished: no Stop button, as today.</p>
+    <div class="composer"><form><div class="line">
+      <button type="button" class="icon-btn" aria-label="Add files"><svg viewBox="0 0 24 24"><path d="M16 7l-7.5 7.5a2 2 0 002.8 2.8L19 9.6a4 4 0 00-5.7-5.7L5.6 11.6a6 6 0 008.5 8.5L20 14"/></svg></button>
+      <textarea rows="1" placeholder="Ask for a change"></textarea>
+      <button type="button" class="mic"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4"/></svg></button>
+      <button class="send" disabled>Send</button>
+    </div></form></div>
+  </section>
+  <section>
+    <p class="label">The line above the message box says what is happening, instead of only "Thinking":</p>
+    <div class="thread" style="display:flex;flex-direction:column;gap:12px">
+      <div class="live"><span class="sm now"></span><b>Getting the files ready</b><time>0:04</time></div>
+      <div class="live"><span class="sm now"></span><b>Opening the agent's workspace</b><time>0:12</time></div>
+      <div class="live"><span class="sm now"></span><b>Copying 132 files (48 MB) into the workspace</b><time>0:41</time></div>
+      <div class="live"><span class="sm now"></span><b>Waiting for the AI service to answer</b><time>5:47</time></div>
+      <div class="live"><span class="sm now"></span><b>Thinking</b><time>2:10</time></div>
+    </div>
+    <p class="label" style="margin-top:12px">Each minute of silence is also written to the Technical log, for example: "No answer from the AI service for 5 min. It may be busy, or the connection may be slow."</p>
+  </section>
+</div>

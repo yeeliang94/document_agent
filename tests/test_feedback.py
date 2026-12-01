@@ -30,7 +30,8 @@ ROUND = 'round-0001-abcd'
 
 # What the engine's save keeps on its job besides what these tests set: the look, versions and progress of the run.
 ENGINE_DEFAULTS = dict(look_before_finish=False, looked_before_finish=False, versions=None, versions_kept=20,
-                       stage='reading', turns_used=0, calls=0, max_turns=60, time_limit=0, clock=None, waits=0)  # fmt: skip
+                       stage='reading', turns_used=0, calls=0, max_turns=60, time_limit=0, clock=None, waits=0,
+                       deleted=frozenset())  # fmt: skip
 
 def workbook(path, basic=4200, net='=C2-462'):
     book = Workbook()

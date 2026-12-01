@@ -131,7 +131,6 @@ export const state = {
   scripts: {}, // each opened action's code and what it printed, as fetched: { code, output } or { error }
   planOpen: planKept(), // the plan at the top of the run opened in full; kept in this browser for every run
   motion: null, // the part opened or closed by the click being drawn now, so it slides: { key, open }; see app.js slide
-  qMore: null, // the question whose other choices are unfolded, by its text
   sourcesOpen: null, // the run whose report shows the sources it rests on, by id
   wrapped: new Set(), // near-limit cards answered with Let it wrap up, as "job id:event number"
   files: [],
