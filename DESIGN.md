@@ -32,7 +32,7 @@ Use the variables, never raw hex, in new code.
 | `--control-edge` | `#8a8a92` | Switch when off, plan step marks (3:1 on white and on a panel) |
 | `--scroll-hover` | `#a3a3ab` | Scroll bar under the pointer (never text) |
 | `--text` | `#18181b` | Body text, main button, switch on, chosen option, toast |
-| `--muted` | `#6e6e76` | Labels, secondary text, table headers, times |
+| `--muted` | `#66666e` | Labels, secondary text, table headers, times (4.5:1 on every grey fill, including hover) |
 | `--accent` | `#2f6fdb` | Keyboard focus ring, selection edges in the file viewer |
 | `--accent-fg` | `#2557b0` | Links and blue text (passes 4.5:1 on the tint too) |
 | `--accent-bg` | `#e8f0fd` | Running status, selected cells |
@@ -63,7 +63,7 @@ Blue is never a button fill or an "on" state. Chosen and on states read black.
 | `--fs-3` | 0.875rem (14px), regular | Everything else |
 | `--fs-4` | 0.75rem (12px), regular | Status labels, file type tags, code |
 
-- Two weights: 400 and 700. Line height 1.5 for body, 1.4 for titles, unitless. Two exceptions: the one-line message boxes use 20px so they are exactly 36px tall, and an opened document uses 1.7 for long reading.
+- Two weights: 400 and 700. Line height 1.5 for body, 1.4 for titles, unitless. Two exceptions: the one-line message boxes use 1.25rem, so they are 36px tall at the normal text size and grow with it, and an opened document uses 1.7 for long reading.
 - A file's own bold text shows at 700, because Arial has no in-between weight.
 - Titles use `text-wrap: balance`, long text `text-wrap: pretty`. Paragraphs stay under about 80 characters wide.
 - Numbers use `tabular-nums`; in tables they are right-aligned (`.num`).

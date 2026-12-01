@@ -107,7 +107,7 @@ function syncComposer() {
   if (!box) return;
   const draft = state.drafts[state.job.id] || '';
   if (box.value !== draft) box.value = draft;
-  box.style.height = '36px';
+  box.style.height = ''; // back to the one-line height in styles.css, which grows with the text size
   box.style.height = Math.min(140, box.scrollHeight) + 'px';
   $('.send').disabled = box.disabled || !(draft.trim() || attached().length);
 }

@@ -5,7 +5,7 @@
   --panel: #f5f5f6;
   --sheet: #ffffff;
   --text: #18181b;
-  --muted: #6e6e76;
+  --muted: #66666e;
   --line: #e7e7ea; /* only the lines of a spreadsheet shown in the file viewer */
   --accent: #2f6fdb;
   --accent-fg: #2557b0;
@@ -669,7 +669,7 @@ body.loading #main {
   text-overflow: ellipsis;
   font-family: var(--mono);
   font-size: var(--fs-4);
-  line-height: 20px;
+  line-height: 1.25rem;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1374,8 +1374,8 @@ button.file:hover {
   resize: none;
   outline: none;
   padding: 8px 0;
-  line-height: 20px;
-  height: 36px;
+  line-height: 1.25rem;
+  height: calc(1.25rem + 16px);
   max-height: 140px;
 }
 .q-foot {
@@ -1523,8 +1523,8 @@ button.file:hover {
   resize: none;
   outline: none;
   padding: 8px 0;
-  line-height: 20px;
-  height: 36px;
+  line-height: 1.25rem;
+  height: calc(1.25rem + 16px);
   max-height: 140px;
 }
 .composer textarea:disabled {
