@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from agents.tool_context import ToolContext
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Border, Font, Side
 from PIL import Image
 from test_preview import pdf_bytes
 from test_sandbox_engine import FakeRun, client_for, finished, start_sandbox_job, wait_for_runner_idle
@@ -234,7 +235,7 @@ def test_the_report_says_what_changed_where_asked_and_what_changed_elsewhere(tmp
         {'round': 1, 'n': 5, 'changed': False},
     ]
     assert report['not_changed_where_asked'] == [
-        '1.2 outputs/upload.xlsx, sheet "Employees", cell C3: this cell\'s own content is as it was',
+        '1.2 outputs/upload.xlsx, sheet "Employees", cell C3: this cell\'s own content and look are as they were',
         '1.4 outputs/summary.pdf, page 1, about 25% across and 50% down: the file is as it was',
         '1.5 inputs/source.txt, line 1: a note or question on a file you were given, which you do not change',
     ]
@@ -267,6 +268,49 @@ def test_many_changes_elsewhere_are_counted_and_only_the_first_are_listed(tmp_pa
     report = feedback.change_report(store, job['id'])
     assert report['changed_elsewhere_count'] == 50 and len(report['changed_elsewhere']) == feedback.LISTED
     assert report['changed_elsewhere'][0] == 'upload.xlsx, sheet "Notes", cell A10: "" -> "added 10"'
+
+
+def test_a_fix_that_only_changes_borders_counts_as_a_change_where_asked(tmp_path):
+    store, job = job_with_outputs(tmp_path)
+    block = {**CELL, 'cell': 'A2:C3', 'text': 'Fix the borders.'}
+    feedback.create_round(store, job['id'], ROUND, [block, {**CELL, 'cell': 'A1'}])
+    service.AppControl(store, job['id']).new_messages()
+    path = store.path(job['id']) / 'outputs' / 'upload.xlsx'
+    book = load_workbook(path)
+    for row in book['Employees']['A2:B2']:
+        for cell in row:
+            cell.border = Border(bottom=Side(style='thin'))
+    book.save(path)
+    report = feedback.change_report(store, job['id'])
+    assert report['changed_where_asked'] == [
+        '1.1 outputs/upload.xlsx, sheet "Employees", cells A2:C3: the look of 4 of its cells changed (borders, fill, '
+        'font, alignment or number format); their content is as it was'
+    ]
+    assert [s['changed'] for s in report['spots']] == [True, False]  # the pin shows the fix landed
+    assert report['changed_elsewhere'] == []
+
+
+@pytest.mark.parametrize(
+    'restyle',
+    [
+        lambda book: setattr(book['Employees']['A2'], 'font', Font(size=16)),
+        lambda book: setattr(book['Employees']['A2'], 'alignment', Alignment(wrap_text=True)),
+        # A line under A2 drawn by the cell below it shows in Excel all the same.
+        lambda book: setattr(book['Employees']['A3'], 'border', Border(top=Side(style='thin'))),
+    ],
+)
+def test_every_kind_of_look_change_at_a_spot_counts(tmp_path, restyle):
+    store, job = job_with_outputs(tmp_path)
+    path = store.path(job['id']) / 'outputs' / 'upload.xlsx'
+    book = load_workbook(path)
+    book['Employees']['A3'].border = Border(top=Side(style='dashed'))  # dashed before; a thin line is a change too
+    book.save(path)
+    feedback.create_round(store, job['id'], ROUND, [{**CELL, 'cell': 'A2'}])
+    service.AppControl(store, job['id']).new_messages()
+    book = load_workbook(path)
+    restyle(book)
+    book.save(path)
+    assert [s['changed'] for s in feedback.change_report(store, job['id'])['spots']] == [True]
 
 
 def test_remember_adds_the_comment_to_the_playbook_and_leaves_the_run_alone(tmp_path):

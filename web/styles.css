@@ -2152,6 +2152,11 @@ div.frow button.name {
 .file-bar .changes {
   margin-left: auto;
 }
+/* With the Changes switch, the bar sits close above the sheet it describes. The whole bar moves, not the switch
+   alone, so the switch stays level with the sheet tabs and the Checked tag beside it. */
+.file-bar:has(.changes) {
+  margin-bottom: -16px;
+}
 .reason {
   color: var(--muted);
   font-size: var(--fs-3);
@@ -3071,7 +3076,6 @@ mark.hit.now {
   min-height: 32px;
   color: var(--muted);
   font-size: var(--fs-3);
-  margin-bottom: -16px; /* sits close above the sheet it describes */
 }
 .changes .count {
   display: inline-flex;

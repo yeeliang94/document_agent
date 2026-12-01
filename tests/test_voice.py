@@ -3,8 +3,10 @@
 import asyncio
 import json
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from openai import AsyncOpenAI
 from starlette.websockets import WebSocketDisconnect
 from websockets.datastructures import Headers
 from websockets.exceptions import InvalidStatus
@@ -311,3 +313,33 @@ def test_the_wait_for_the_last_words_after_stop_follows_its_setting():
 
     with pytest.raises(voice.VoiceError, match='did not finish in time'):
         asyncio.run(run())
+
+
+def gateway(reply):
+    """A client whose transcription service answers with `reply` and keeps what it was sent."""
+    sent = {}
+
+    def answer(request):
+        sent['body'] = request.content
+        return reply
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    return AsyncOpenAI(api_key='k', base_url='http://gateway/v1', http_client=http), sent
+
+
+async def words(client):
+    return [part async for part in voice.transcribe_file(client, 'gpt-transcribe', 'speech.webm', b'abc')]
+
+
+def test_a_recording_asks_for_plain_json_and_reads_the_streamed_words():
+    events = ('data: {"type":"transcript.text.delta","delta":"Hi "}\n\n'
+              'data: {"type":"transcript.text.done","text":"Hi there."}\n\n')  # fmt: skip
+    client, sent = gateway(httpx.Response(200, text=events, headers={'content-type': 'text/event-stream'}))
+    assert asyncio.run(words(client)) == [{'type': 'delta', 'text': 'Hi '}, {'type': 'done', 'text': 'Hi there.'}]
+    # Named, because a LiteLLM gateway otherwise asks for verbose_json, which gpt-transcribe refuses.
+    assert b'name="response_format"\r\n\r\njson\r\n' in sent['body']
+
+
+def test_a_gateway_that_does_not_stream_still_gives_the_words():
+    client, _ = gateway(httpx.Response(200, json={'text': 'All at once.'}))
+    assert asyncio.run(words(client)) == [{'type': 'done', 'text': 'All at once.'}]

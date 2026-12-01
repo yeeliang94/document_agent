@@ -168,10 +168,18 @@ def file_name(content_type: str) -> str:
 
 
 async def transcribe_file(client, model: str, name: str, data: bytes):
-    """The words of one recording, streamed as {"type": "delta"|"done", "text"} as the model writes them."""
-    stream = await client.audio.transcriptions.create(model=model, file=(name, data), stream=True)
-    async for event in stream:
-        if event.type == 'transcript.text.delta':
-            yield {'type': 'delta', 'text': event.delta}
-        elif event.type == 'transcript.text.done':
-            yield {'type': 'done', 'text': event.text}
+    """The words of one recording, streamed as {"type": "delta"|"done", "text"} as the model writes them.
+
+    The format is named: a LiteLLM gateway otherwise asks for 'verbose_json', which the newer transcription models
+    refuse. A gateway that does not stream answers in one piece, and those words come back as a single 'done'."""
+    async with client.audio.transcriptions.with_streaming_response.create(
+        model=model, file=(name, data), response_format='json', stream=True
+    ) as response:
+        if 'text/event-stream' not in response.headers.get('content-type', ''):
+            yield {'type': 'done', 'text': (await response.json()).get('text', '')}
+            return
+        async for event in await response.parse():
+            if event.type == 'transcript.text.delta':
+                yield {'type': 'delta', 'text': event.delta}
+            elif event.type == 'transcript.text.done':
+                yield {'type': 'done', 'text': event.text}
