@@ -16,7 +16,7 @@ from pathlib import Path
 from openpyxl.utils import get_column_letter
 
 from . import books, cell_format, formula_calc
-from .engine.checks import PROVENANCE, parse_rows
+from .engine.checks import PROVENANCE, row_ranges, source_file, source_page, source_values
 from .files import within
 
 FOLDERS = ('inputs', 'template', 'outputs')
@@ -189,14 +189,9 @@ def text_of(path: Path) -> str:
     return _docx(path) if path.suffix.lower() == '.docx' else _text(path)
 
 
-def row_sources(outputs: Path, name: str, sheet: str | None, paths: list[str]) -> dict[str, list[str]]:
-    """For one output sheet, the uploaded files each row came from, as the agent recorded them."""
-    try:
-        records = json.loads((outputs / PROVENANCE).read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    # The agent cites paths inside the packet, sometimes with the sandbox folder in front. Like the engine's own
-    # check, take the longest ending of the cited path that is a stored file.
+def _stored_finder(paths: list[str]):
+    """Turns a path the agent cited into the stored upload it means. The agent cites paths inside the packet, sometimes
+    with the sandbox folder in front; like the engine's own check, take the longest ending that is a stored file."""
     endings = {}
     for stored in paths:
         parts = stored.split('/')
@@ -207,18 +202,49 @@ def row_sources(outputs: Path, name: str, sheet: str | None, paths: list[str]) -
         parts = str(cited or '').strip().replace('\\', '/').removeprefix('./').split('/')
         return next((endings[t] for t in ('/'.join(parts[i:]) for i in range(len(parts))) if t in endings), str(cited))
 
-    found: dict[str, list[str]] = {}
+    return stored_file
+
+
+def provenance(outputs: Path, paths: list[str]) -> list[dict]:
+    """The agent's record of where its rows came from, with each source as the stored upload it means: {file, sheet,
+    rows, later, sources: [{path, page, values}]}. A source given as a plain path has no page and no values. `rows`
+    are the rows a preview shows; `later` the ranges past them, as [first, last], so no row is ever dropped."""
+    try:
+        records = json.loads((outputs / PROVENANCE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    stored_file = _stored_finder(paths)
+    out = []
     for record in records if isinstance(records, list) else []:
         try:
-            if record['file'] != name or record['sheet'] != sheet:
-                continue
-            rows = parse_rows(record['rows'], MAX_ROWS)  # only rows the preview shows
-            files = [stored_file(s) for s in record['sources']]
+            ranges = row_ranges(record['rows'])
+            rows = sorted({n for low, high in ranges for n in range(low, min(high, MAX_ROWS) + 1)})
+            later = sorted([max(low, MAX_ROWS + 1), high] for low, high in ranges if high > MAX_ROWS)
+            sources = [
+                {'path': stored_file(source_file(s)), 'page': source_page(s), 'values': source_values(s)}
+                for s in record['sources']
+            ]
+            out.append({'file': str(record['file']), 'sheet': record['sheet'], 'rows': rows, 'later': later, 'sources': sources})
         except (KeyError, TypeError, ValueError):
             continue
-        for row in rows:
+    return out
+
+
+def row_sources(outputs: Path, name: str, sheet: str | None, paths: list[str]) -> dict[str, list[dict]]:
+    """For one output sheet, the uploaded files each row came from, as the agent recorded them: {path, page, values}
+    per file and page, in the agent's order. The same file and page named twice for a row gathers its figures."""
+    found: dict[str, list[dict]] = {}
+    for record in provenance(outputs, paths):
+        if record['file'] != name or record['sheet'] != sheet:
+            continue
+        for row in record['rows']:
             known = found.setdefault(str(row), [])
-            known += [f for f in files if f not in known]
+            for source in record['sources']:
+                same = next((k for k in known if (k['path'], k['page']) == (source['path'], source['page'])), None)
+                if same is None:
+                    known.append({**source, 'values': list(source['values'])})
+                else:
+                    same['values'] += [v for v in source['values'] if v not in same['values']]
     return found
 
 
@@ -355,7 +381,7 @@ def _box(textpage, index: int, count: int, width: float, height: float) -> dict 
     return {'x': x, 'y': y, 'w': share(right, width) - x, 'h': share(height - bottom, height) - y}
 
 
-def _forms(value: str) -> list[str]:
+def value_forms(value: str) -> list[str]:
     """The ways a sheet's value may be written in a source: an amount like 2500.85 also as 2,500.85, a whole
     number also with .00. Signs, brackets and currency are dropped, since sources write them in many ways. Values
     too short to tell apart, and zero, are left out: they would be found everywhere."""
@@ -409,7 +435,7 @@ def _where_values(path: Path, groups: list[tuple[str, ...]]) -> tuple[dict[int, 
     def look(value, place: str, spot: dict) -> None:
         if value is None or value == '' or isinstance(value, bool):
             return
-        numbers = set(_forms(str(value))) if isinstance(value, (int, float)) else set()
+        numbers = set(value_forms(str(value))) if isinstance(value, (int, float)) else set()
         text = str(_cell(value))
         for g in [g for g in wanted if g not in places]:
             if (numbers and numbers & wanted[g]) or (not numbers and patterns[g].search(text)):
@@ -446,7 +472,7 @@ def locate_values(root: Path, relative: str, values: list[str]) -> dict:
     For a PDF, also the page where most of them appear and the boxes around them there; `page` is None when none is
     found, or for another kind of file. A picture is not searched."""
     forms: dict[str, set[int]] = {}  # each way of writing a value, and which values it stands for
-    groups = list(dict.fromkeys(tuple(_forms(v)) for v in dict.fromkeys(values)))
+    groups = list(dict.fromkeys(tuple(value_forms(v)) for v in dict.fromkeys(values)))
     for g, group in enumerate(groups):
         for form in group:
             forms.setdefault(form, set()).add(g)
@@ -458,7 +484,7 @@ def locate_values(root: Path, relative: str, values: list[str]) -> dict:
     kind = path.suffix.lower()
 
     def named(places: dict[int, str]) -> dict[str, str]:
-        return {v: places[g] for v in dict.fromkeys(values) if (g := groups.index(tuple(_forms(v)))) in places}
+        return {v: places[g] for v in dict.fromkeys(values) if (g := groups.index(tuple(value_forms(v)))) in places}
 
     if kind != '.pdf':
         places, spots = _where_values(path, groups)

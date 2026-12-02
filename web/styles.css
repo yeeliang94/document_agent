@@ -393,6 +393,36 @@ body.loading #main {
   background: var(--accent-bg);
   color: var(--accent-fg);
 }
+/* A status as a 16px icon in a 24px box; its words are its hover hint (DESIGN.md, Colour) */
+.status {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.status.warn {
+  color: var(--warn-fg);
+}
+.status.bad {
+  color: var(--bad-fg);
+}
+.status.live {
+  color: var(--accent);
+}
+.status.live svg {
+  animation: spin 1s linear infinite;
+}
+.status:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.item .status {
+  flex: none;
+  overflow: visible;
+}
 .tag {
   font-size: var(--fs-4);
   color: var(--muted);
@@ -1890,6 +1920,12 @@ button.file:hover {
   justify-content: space-between;
   gap: 8px;
 }
+.list.sources h3,
+.files .list > h3 {
+  min-height: 36px;
+  padding: 0;
+  align-items: center;
+}
 .frow {
   display: flex;
   align-items: center;
@@ -1910,12 +1946,6 @@ button.file:hover {
 .list .empty {
   padding: 8px 0;
 }
-.folder {
-  color: var(--muted);
-  font-size: var(--fs-4);
-  padding: 16px 0 4px;
-  overflow-wrap: anywhere;
-}
 .fix {
   margin: 0;
   padding: 8px 0 0 24px;
@@ -1926,26 +1956,113 @@ button.file:hover {
   overflow-wrap: anywhere;
 }
 
-/* A run with many files: compact rows, names cut in the middle, folders that fold, a find box and filter chips */
-button.frow {
-  min-height: 28px;
-  padding: 4px 8px;
-  margin: 0 -8px;
+/* The Files list (DESIGN.md, "Files list row"): every line on one grid of a 32px lead (type tag or fold arrow), the
+   name, and marks and links on the right edge; 36px lines. The lead and name are one button (.ln-main) on the row's
+   own columns, so its edges line up with every other line. One level in (.level), a line's lead sits under its
+   parent's name. */
+.ln-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+  min-height: 36px;
   width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 0 8px;
   border-radius: 8px;
   font-size: var(--fs-3);
+  transition: background 0.15s;
 }
-button.frow:hover {
+.ln-row:has(> .ln-main:hover) {
   background: var(--grey-bg);
 }
-button.frow:hover .name {
-  color: inherit;
-}
-button.frow[aria-current='true'] {
+.ln-row:has(> .ln-main[aria-current='true']) {
   background: var(--sheet);
 }
-button.frow.dim .name {
+.ln-main {
+  grid-column: 1 / 3;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 36px;
+  text-align: left;
+  color: var(--text);
+}
+.ln-row .lead {
+  display: flex;
+  align-items: center;
   color: var(--muted);
+  font-size: var(--fs-4);
+  text-transform: uppercase;
+}
+.ln-row .lead svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s;
+}
+.ln-main[aria-expanded='true'] .lead svg {
+  transform: rotate(90deg);
+}
+.ln-row .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ln-row .end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: end;
+}
+.ln-row .count {
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+.ln-row.strong .name {
+  font-weight: 700;
+}
+.ln-row.dim .name,
+.ln-row.label .name {
+  color: var(--muted);
+}
+/* The sources of the output row that is chosen */
+.ln-row.linked {
+  background: var(--accent-bg);
+}
+.ln-row.linked .name {
+  color: var(--accent-fg);
+}
+.level {
+  padding-left: 40px;
+}
+.list .sift .seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.list .sift .seg button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Go to the output: an arrow at a line's right edge */
+.ln-row .to {
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.ln-row .to svg {
+  width: 16px;
+  height: 16px;
+}
+.ln-row .to:hover {
+  background: var(--hover-grey);
+  color: var(--text);
 }
 .frow .tag {
   width: 32px;
@@ -1978,7 +2095,8 @@ div.frow button.name {
   flex: none;
   white-space: pre;
 }
-.frow mark {
+.frow mark,
+.ln-row mark {
   background: var(--warn-bg);
   color: inherit;
 }
@@ -2071,27 +2189,6 @@ div.frow button.name {
   font-size: var(--fs-4);
   color: var(--muted);
 }
-.fold.checks {
-  color: var(--text);
-  font-weight: 700;
-}
-.inside {
-  padding-left: 16px;
-}
-.check-list {
-  padding: 0 0 4px 16px;
-  font-size: var(--fs-3);
-}
-.check-list div {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-}
-.list .folder {
-  padding: 8px 0 4px;
-}
 
 /* Under an open file's name: sheet tabs that scroll sideways, what the agent made of the file, and Changes */
 .file-bar {
@@ -2100,6 +2197,10 @@ div.frow button.name {
   gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
+}
+/* An output's status sits at the bar's right edge, with or without sheet tabs */
+.file-bar > .status {
+  margin-left: auto;
 }
 .file-bar .tabs {
   display: flex;
@@ -2132,10 +2233,21 @@ div.frow button.name {
 .file-bar:has(.changes) {
   margin-bottom: -16px;
 }
+/* What the agent made of a source: its status icon, then its reason */
 .reason {
   color: var(--muted);
   font-size: var(--fs-3);
-  margin: -16px 0 0;
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.reason .status {
+  margin-top: -2px;
+}
+.file-bar + .reason,
+.reason + .file-bar {
+  margin-top: -16px;
 }
 .comment-btn[aria-pressed='true'],
 .comment-btn[aria-pressed='true']:hover {
@@ -3301,6 +3413,10 @@ button.chip:hover {
   }
 }
 
+/* The rows a source fed: each row a link to it */
+.came-from.used .file {
+  color: var(--accent-fg);
+}
 /* Which value of a row came from which file */
 .came-from {
   width: 100%;
@@ -4098,7 +4214,7 @@ button.chip:hover {
   .comment-btn[aria-pressed='true'],
   .seg button.on,
   .filter button.on,
-  button.frow[aria-current='true'] {
+  .ln-main[aria-current='true'] {
     outline: 2px solid Highlight;
   }
 }

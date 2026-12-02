@@ -3,7 +3,7 @@
 
 import {
   attr, baseName, btn, isDeliverable, nameHtml, duration, esc, fmtTime, icon, inGroup, isActive, isWarning, jobStatus, jobTitle, money, pill, playbooks,
-  plural, state, STATUS, storedPath,
+  outputStatus, plural, state, STATUS, storedPath,
 } from './core.js'; // prettier-ignore
 import { micButton, voiceNote } from './voice.js';
 import { followingHtml } from './clients.js';
@@ -578,7 +578,7 @@ function reportCard(job) {
     .map(
       (a, i) => `<div class="filerow"><span class="tag">${esc(a.name.split('.').pop())}</span>
         <button class="name" data-open="${esc(a.path)}" title="${esc(a.name)}">${nameHtml(a.name)}</button>
-        <span class="file-acts">${a.status === 'validated' ? pill('ok', 'Checked') : a.status === 'draft' ? pill('warn', 'Draft') : ''}
+        <span class="file-acts">${outputStatus(a)}
         <button class="btn ${!partial && i === 0 ? 'primary' : 'quiet'} small" data-download="${esc(a.path)}">${icon('down')}Download</button></span></div>`,
     )
     .join('');

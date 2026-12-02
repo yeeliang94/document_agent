@@ -145,9 +145,40 @@ def test_an_output_sheet_names_the_uploaded_files_behind_each_row(client):
     ]
     (outputs / 'provenance.json').write_text(json.dumps(records), encoding='utf-8')
     found = get(client, job, 'outputs/filled.xlsx').json()['row_sources']
-    assert found['2'] == [source] and found['3'] == [source, '/mnt/data/packet/elsewhere.pdf']
+    plain = {'page': None, 'values': []}
+    assert found['2'] == [{'path': source, **plain}]
+    assert found['3'] == [{'path': source, **plain}, {'path': '/mnt/data/packet/elsewhere.pdf', **plain}]
     # A path with the sandbox folder in front still finds the upload, and a huge range stops at the last row shown.
-    assert found['4'] == [source] and found['500'] == [source] and len(found) == 499
+    assert found['4'] == [{'path': source, **plain}] and found['500'] == [{'path': source, **plain}] and len(found) == 499
+
+
+def test_a_row_source_can_say_the_page_and_the_figures_read_there(client):
+    job, source = upload(client, 'Claims/receipt.jpeg', b'not really a picture')
+    outputs = client.root / 'jobs' / job['id'] / 'outputs'
+    outputs.mkdir(exist_ok=True)
+    (outputs / 'filled.xlsx').write_bytes(workbook_bytes())
+    sheet = get(client, job, 'outputs/filled.xlsx').json()['sheet']
+    records = [
+        {'file': 'filled.xlsx', 'sheet': sheet, 'rows': 2, 'sources': [{'file': 'Claims/receipt.jpeg', 'page': 1, 'values': ['860.00']}]},
+        {'file': 'filled.xlsx', 'sheet': sheet, 'rows': '2-3', 'sources': [{'file': 'Claims/receipt.jpeg', 'values': ['14/07/2026', ' ', None]}]},
+        {'file': 'filled.xlsx', 'sheet': sheet, 'rows': 3, 'sources': [{'file': 'Claims/receipt.jpeg', 'page': 'two'}]},
+    ]
+    (outputs / 'provenance.json').write_text(json.dumps(records), encoding='utf-8')
+    found = get(client, job, 'outputs/filled.xlsx').json()['row_sources']
+    # One entry per file and page, so a figure keeps the page it was read on; a page that is not a number is dropped.
+    assert found['2'] == [{'path': source, 'page': 1, 'values': ['860.00']}, {'path': source, 'page': None, 'values': ['14/07/2026']}]
+    assert found['3'] == [{'path': source, 'page': None, 'values': ['14/07/2026']}]
+    # The whole record, for a source opened on its own.
+    found_all = client.get(f'/api/jobs/{job["id"]}/provenance').json()
+    assert found_all['preview_rows'] == 500  # the screen links only rows a preview can open at
+    listed = found_all['records']
+    assert listed[0] == {'file': 'filled.xlsx', 'sheet': sheet, 'rows': [2], 'later': [], 'sources': [{'path': source, 'page': 1, 'values': ['860.00']}]}
+    assert [r['rows'] for r in listed] == [[2], [2, 3], [3]]
+    # Rows past what a preview shows are kept as ranges, however far they go: none is dropped or expanded.
+    far = {'file': 'filled.xlsx', 'sheet': sheet, 'rows': '499-501, 9000000000', 'sources': ['Claims/receipt.jpeg']}
+    (outputs / 'provenance.json').write_text(json.dumps([far]), encoding='utf-8')
+    listed = client.get(f'/api/jobs/{job["id"]}/provenance').json()['records']
+    assert listed[0]['rows'] == [499, 500] and listed[0]['later'] == [[501, 501], [9000000000, 9000000000]]
 
 
 def test_a_long_word_file_is_read_only_as_far_as_the_preview_shows(tmp_path, monkeypatch):
@@ -383,16 +414,32 @@ def test_each_value_of_a_row_says_where_it_was_found_in_a_source(client):
 
 
 def test_amounts_are_looked_for_in_the_ways_a_source_writes_them():
-    from app.preview import _forms
+    from app.preview import value_forms
 
-    assert _forms('2500.85') == ['2,500.85', '2500.85']
-    assert _forms('(RM 12,960)') == ['12,960.00', '12960.00', '12,960', '12960']
+    assert value_forms('2500.85') == ['2,500.85', '2500.85']
+    assert value_forms('(RM 12,960)') == ['12,960.00', '12960.00', '12,960', '12960']
     assert (
-        _forms('0.00') == []
-        and _forms('7') == []
-        and _forms('40.00') == []
-        and _forms('5000') == ['5,000.00', '5000.00', '5,000', '5000']
-        and _forms('ab') == []
+        value_forms('0.00') == []
+        and value_forms('7') == []
+        and value_forms('40.00') == []
+        and value_forms('5000') == ['5,000.00', '5000.00', '5,000', '5000']
+        and value_forms('ab') == []
     )
-    assert _forms('SC26100217') == ['SC26100217'] and _forms('S$ 250.5') == ['250.50']
-    assert _forms('Raj Kumar') == ['Raj Kumar']
+    assert value_forms('SC26100217') == ['SC26100217'] and value_forms('S$ 250.5') == ['250.50']
+    assert value_forms('Raj Kumar') == ['Raj Kumar']
+
+
+def test_the_document_map_names_the_record_each_file_belongs_to(client):
+    job, source = upload(client, 'PV0412/invoice.pdf', b'%PDF')
+    outputs = client.root / 'jobs' / job['id'] / 'outputs'
+    outputs.mkdir(exist_ok=True)
+    entry = {'path': 'PV0412/invoice.pdf', 'decision': 'used', 'reason': 'r', 'item': ['PV0412 Acme', ' ', 'PV0413 Acme'], 'part': 'Taxi claim'}
+    (outputs / 'document_map.json').write_text(json.dumps({'item_kind': 'voucher', 'files': [entry]}), encoding='utf-8')
+    found = client.get(f'/api/jobs/{job["id"]}/document-map').json()
+    assert found['item_kind'] == 'voucher'
+    assert found['files'][0]['items'] == ['PV0412 Acme', 'PV0413 Acme'] and found['files'][0]['part'] == 'Taxi claim'
+    # One name instead of a list works too, and a map without items says none.
+    entry |= {'item': 'PV0412 Acme', 'part': None}
+    (outputs / 'document_map.json').write_text(json.dumps({'files': [entry]}), encoding='utf-8')
+    found = client.get(f'/api/jobs/{job["id"]}/document-map').json()
+    assert found['item_kind'] == '' and found['files'][0]['items'] == ['PV0412 Acme'] and found['files'][0]['part'] == ''
