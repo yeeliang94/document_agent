@@ -970,9 +970,8 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
         result['used_not_cited_more'] = uncited_more
     missed = figures.get('not_found') or []
     if missed:
-        result['figures_not_found'] = missed[:10]
-        if len(missed) > 10:
-            result['figures_not_found_more'] = len(missed) - 10
+        # Every one: the agent leaves the right ones in place, so a short list would hide the rest on every save.
+        result['figures_not_found'] = missed
     if unsupported:
         result['totals_not_worked_out'] = (
             f'{len(unsupported)} formula(s) use something this machine cannot work out: {some(unsupported)}. Check '
