@@ -117,3 +117,10 @@ def test_a_figure_inside_a_bigger_one_is_not_found(tmp_path):
         'found': 0,
         'not_found': ['500.85 on page 2 of PV1/invoice.pdf', '315.60 on page 2 of PV1/invoice.pdf'],
     }
+
+
+def test_every_recorded_figure_is_kept_whole():
+    from app.engine.checks import source_values
+
+    figures = [f'{n},000.00' for n in range(1, 81)] + ['A' * 300, ' ', None]
+    assert source_values({'file': 'a.pdf', 'values': figures}) == figures[:81]

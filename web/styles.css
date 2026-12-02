@@ -2040,6 +2040,12 @@ button.file:hover {
   display: grid;
   grid-template-columns: 1fr 1fr;
 }
+.list .sift .seg button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* Go to the output: an arrow at a line's right edge */
 .ln-row .to {
   width: 28px;

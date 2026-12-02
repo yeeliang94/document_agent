@@ -979,10 +979,10 @@ def create_app(settings_override: Settings | None = None):
             raise HTTPException(404, str(error)) from None
         return feedback.rounds(store, job_id)
 
-    def map_names(value, limit: int = 8) -> list[str]:
+    def map_names(value) -> list[str]:
         """An item the agent named for a file, or several: one name or a list, the blank ones left out."""
         items = value if isinstance(value, list) else [value]
-        return [str(v).strip()[:120] for v in items if isinstance(v, (str, int)) and str(v).strip()][:limit]
+        return [str(v).strip() for v in items if isinstance(v, (str, int)) and str(v).strip()]
 
     @api.get('/api/jobs/{job_id}/document-map')
     def document_map(job_id):
@@ -1000,14 +1000,14 @@ def create_app(settings_override: Settings | None = None):
                 'decision': normal_decision(e.get('decision')),
                 'reason': str(e.get('reason') or ''),
                 'items': map_names(e.get('item')),
-                'part': (map_names(e.get('part'), 1) or [''])[0],
+                'part': (map_names(e.get('part')) or [''])[0],
             }
             for p, e in sorted(entries.items())
         ]
         kind = ''
         try:
             top = json.loads((outputs / DOCUMENT_MAP).read_text(encoding='utf-8'))
-            kind = (map_names(top.get('item_kind'), 1) or [''])[0][:40] if isinstance(top, dict) else ''
+            kind = (map_names(top.get('item_kind')) or [''])[0] if isinstance(top, dict) else ''
         except (OSError, ValueError):
             pass
         return {'files': files, 'item_kind': kind}

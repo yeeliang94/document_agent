@@ -708,7 +708,7 @@ def source_values(source) -> list[str]:
     values = source.get('values') if isinstance(source, dict) else None
     if not isinstance(values, list):
         return []
-    return [str(v).strip()[:200] for v in values if v is not None and str(v).strip()][:60]
+    return [str(v).strip() for v in values if v is not None and str(v).strip()]
 
 
 def source_page(source) -> int | None:
