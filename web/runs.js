@@ -1,6 +1,6 @@
 // The run list in the sidebar: each run's own name and status, and a menu to rename or delete it.
 
-import { $, STATUS, api, esc, icon, inGroup, jobTitle, pill, state, telling, toast } from './core.js';
+import { $, api, esc, icon, inGroup, jobTitle, runStatus, state, telling, toast } from './core.js';
 
 const STILL_GOING = 'This run is still going. Stop it before you delete it.';
 
@@ -11,7 +11,6 @@ export function runItems() {
   const when = telling(state.jobs);
   return state.jobs.map((j) => {
     const status = statusOf(j);
-    const [tone, label] = STATUS[status] || ['', status];
     const on = j.id === state.job?.id && ['run', 'log'].includes(state.view);
     const open = state.menu === `run:${j.id}`;
     const title = jobTitle(j);
@@ -21,7 +20,7 @@ export function runItems() {
           <button type="button" role="menuitem" data-run-delete="${esc(j.id)}">Delete</button></div>`
       : '';
     return `<div class="item run ${on ? 'on' : ''}" data-job="${esc(j.id)}">
-      <button type="button" class="run-open" ${on ? 'aria-current="page"' : ''}><span>${esc(title)}</span>${when[j.id] ? `<span class="when">${esc(when[j.id])}</span>` : ''}</button>${pill(tone, label)}
+      <button type="button" class="run-open" ${on ? 'aria-current="page"' : ''}><span>${esc(title)}</span>${when[j.id] ? `<span class="when">${esc(when[j.id])}</span>` : ''}</button>${runStatus(status)}
       <span class="menu-wrap"><button type="button" class="icon-btn run-more" data-menu="run:${esc(j.id)}" aria-haspopup="menu" aria-expanded="${open}" aria-label="More for ${esc(title)}${when[j.id] ? `, ${esc(when[j.id])}` : ''}" title="More">${icon('more')}</button>${menu}</span>
     </div>`;
   });

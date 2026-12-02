@@ -33,20 +33,25 @@ function show(el) {
   shownFor = el;
 }
 
+// Move an element's `title` into `data-tip`, so the browser's own box never shows. The words stay with screen
+// readers: as the name of an icon-only element, else as its description. False when there are no words.
+function adopt(el) {
+  if (!el.hasAttribute('title')) return true;
+  const words = el.getAttribute('title');
+  el.removeAttribute('title');
+  if (!words) return false;
+  el.dataset.tip = words;
+  if (!el.textContent.trim()) {
+    if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', words);
+  } else if (!el.hasAttribute('aria-description')) el.setAttribute('aria-description', words);
+  return true;
+}
+
 document.addEventListener('pointerover', (e) => {
   const el = e.target.closest?.('[title], [data-tip]');
   if (!el || el === shownFor) return;
   const still = pressedAt && Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) < 8;
-  if (el.hasAttribute('title')) {
-    const words = el.getAttribute('title');
-    el.removeAttribute('title');
-    if (!words) return;
-    el.dataset.tip = words;
-    // The words stay with screen readers: as the name of an icon-only button, else as its description.
-    if (!el.textContent.trim()) {
-      if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', words);
-    } else if (!el.hasAttribute('aria-description')) el.setAttribute('aria-description', words);
-  }
+  if (!adopt(el)) return;
   hide();
   if (still) return;
   timer = setTimeout(() => el.isConnected && show(el), DELAY);
@@ -59,4 +64,14 @@ addEventListener('pointerdown', (e) => (pressedAt = { x: e.clientX, y: e.clientY
 addEventListener('pointermove', (e) => {
   if (pressedAt && Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) >= 8) pressedAt = null;
 });
-for (const type of ['pointerdown', 'keydown', 'scroll', 'blur']) addEventListener(type, hide, true);
+for (const type of ['pointerdown', 'scroll', 'blur']) addEventListener(type, hide, true);
+// A key hides the hint, except Tab, which moves focus to what may show the next one.
+addEventListener('keydown', (e) => e.key !== 'Tab' && hide(), true);
+// Keyboard focus shows the hint too, so a status icon's words can be read without a mouse.
+document.addEventListener('focusin', (e) => {
+  const el = e.target.closest?.('[title], [data-tip]');
+  if (!el || !el.matches(':focus-visible') || !adopt(el)) return;
+  hide();
+  show(el);
+});
+document.addEventListener('focusout', hide);

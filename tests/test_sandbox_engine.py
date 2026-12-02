@@ -539,7 +539,7 @@ def test_the_document_map_and_check_summary_reach_the_screens(tmp_path, monkeypa
         assert done['engine_check']['reviews'] == 1 and done['engine_check']['doubts'] == 1
         assert done['engine_team'] == {'max_scouts': 3, 'reviewer': True}
         files = client.get(f'/api/jobs/{job["id"]}/document-map').json()['files']
-        assert files == [{'path': 'HR/a.txt', 'decision': 'not_relevant', 'reason': 'Other entity'}]
+        assert files == [{'path': 'HR/a.txt', 'decision': 'not_relevant', 'reason': 'Other entity', 'items': [], 'part': ''}]
 
 
 def test_parallel_questions_reach_the_user_one_at_a_time(tmp_path, monkeypatch):

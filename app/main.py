@@ -41,7 +41,7 @@ from . import (
 from .config import ROOT, Settings, settings
 from .engine import versions
 from .engine.agent import UPLOAD_LIMIT
-from .engine.checks import normal_decision, read_map
+from .engine.checks import DOCUMENT_MAP, normal_decision, read_map
 from .engine.rules import check_format_definition
 from .engine.runstore import lead_scripts, read_code
 from .engine.service import DAY_USED_UP
@@ -979,18 +979,47 @@ def create_app(settings_override: Settings | None = None):
             raise HTTPException(404, str(error)) from None
         return feedback.rounds(store, job_id)
 
+    def map_names(value, limit: int = 8) -> list[str]:
+        """An item the agent named for a file, or several: one name or a list, the blank ones left out."""
+        items = value if isinstance(value, list) else [value]
+        return [str(v).strip()[:120] for v in items if isinstance(v, (str, int)) and str(v).strip()][:limit]
+
     @api.get('/api/jobs/{job_id}/document-map')
     def document_map(job_id):
-        """The agent's file-by-file record: each packet file, its decision and the reason."""
+        """The agent's file-by-file record: each packet file, its decision and the reason, and the record (item) it
+        belongs to when the agent named one, with the part of that item. `item_kind` is what the agent calls an item
+        ("voucher"), for the screen's "By voucher"."""
         get(job_id)
-        entries, error = read_map(store.path(job_id) / 'outputs')
+        outputs = store.path(job_id) / 'outputs'
+        entries, error = read_map(outputs)
         if entries is None:
             return {'files': [], 'error': None if error.endswith('not been saved yet.') else error}
         files = [
-            {'path': p, 'decision': normal_decision(e.get('decision')), 'reason': str(e.get('reason') or '')}
+            {
+                'path': p,
+                'decision': normal_decision(e.get('decision')),
+                'reason': str(e.get('reason') or ''),
+                'items': map_names(e.get('item')),
+                'part': (map_names(e.get('part'), 1) or [''])[0],
+            }
             for p, e in sorted(entries.items())
         ]
-        return {'files': files}
+        kind = ''
+        try:
+            top = json.loads((outputs / DOCUMENT_MAP).read_text(encoding='utf-8'))
+            kind = (map_names(top.get('item_kind'), 1) or [''])[0][:40] if isinstance(top, dict) else ''
+        except (OSError, ValueError):
+            pass
+        return {'files': files, 'item_kind': kind}
+
+    PROVENANCE_ROWS = 100_000  # rows of an output a source can be shown to feed, well past any real listing
+
+    @api.get('/api/jobs/{job_id}/provenance')
+    def provenance_records(job_id):
+        """Where the agent says each row of its outputs came from: the stored upload, and the page and figures when
+        it gave them. For a source opened on its own, to show the rows it fed."""
+        paths = [f['path'] for f in get(job_id)['files']]
+        return {'records': preview.provenance(store.path(job_id) / 'outputs', paths, PROVENANCE_ROWS)}
 
     @api.get('/api/jobs/{job_id}/events')
     def events(job_id, after: int = 0):
