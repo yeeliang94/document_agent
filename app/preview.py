@@ -16,7 +16,7 @@ from pathlib import Path
 from openpyxl.utils import get_column_letter
 
 from . import books, cell_format, formula_calc
-from .engine.checks import PROVENANCE, parse_rows, source_file, source_page, source_values
+from .engine.checks import PROVENANCE, row_ranges, source_file, source_page, source_values
 from .files import within
 
 FOLDERS = ('inputs', 'template', 'outputs')
@@ -205,10 +205,10 @@ def _stored_finder(paths: list[str]):
     return stored_file
 
 
-def provenance(outputs: Path, paths: list[str], top: int = MAX_ROWS) -> list[dict]:
+def provenance(outputs: Path, paths: list[str]) -> list[dict]:
     """The agent's record of where its rows came from, with each source as the stored upload it means: {file, sheet,
-    rows, sources: [{path, page, values}]}. A source given as a plain path has no page and no values. Rows are kept to
-    `top`: the ones a preview shows, unless asked for more."""
+    rows, later, sources: [{path, page, values}]}. A source given as a plain path has no page and no values. `rows`
+    are the rows a preview shows; `later` the ranges past them, as [first, last], so no row is ever dropped."""
     try:
         records = json.loads((outputs / PROVENANCE).read_text(encoding='utf-8'))
     except (OSError, ValueError):
@@ -217,12 +217,14 @@ def provenance(outputs: Path, paths: list[str], top: int = MAX_ROWS) -> list[dic
     out = []
     for record in records if isinstance(records, list) else []:
         try:
-            rows = sorted(parse_rows(record['rows'], top))
+            ranges = row_ranges(record['rows'])
+            rows = sorted({n for low, high in ranges for n in range(low, min(high, MAX_ROWS) + 1)})
+            later = sorted([max(low, MAX_ROWS + 1), high] for low, high in ranges if high > MAX_ROWS)
             sources = [
                 {'path': stored_file(source_file(s)), 'page': source_page(s), 'values': source_values(s)}
                 for s in record['sources']
             ]
-            out.append({'file': str(record['file']), 'sheet': record['sheet'], 'rows': rows, 'sources': sources})
+            out.append({'file': str(record['file']), 'sheet': record['sheet'], 'rows': rows, 'later': later, 'sources': sources})
         except (KeyError, TypeError, ValueError):
             continue
     return out

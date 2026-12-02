@@ -101,8 +101,7 @@ export function rowsText(rows) {
     if (last && n === last[1] + 1) last[1] = n;
     else runs.push([n, n]);
   }
-  const parts = runs.slice(0, 6).map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`));
-  if (runs.length > 6) parts.push(`${runs.length - 6} more`);
+  const parts = runs.map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`));
   const joined = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
   return `${rows.length === 1 ? 'row' : 'rows'} ${joined}`;
 }
@@ -133,15 +132,17 @@ function toOutput(paths) {
   return `<button class="to" data-goto-path="${esc(hit.path)}" data-goto-sheet="${esc(hit.sheet ?? '')}" data-goto-row="${hit.rows[0]}" aria-label="Open ${esc(words)}" title="Open in the output: ${esc(words)}">${icon('open')}</button>`;
 }
 
-// Every row the agent says this source fed, by output sheet: [{file, sheet, path, rows: [{row, values}]}].
+// Every row the agent says this source fed, by output sheet: [{file, sheet, path, rows: [{row, values}], later}].
+// `later` are the ranges past what a preview shows, kept as ranges.
 function usedIn(path) {
   const by = new Map();
   for (const record of state.provenance || []) {
     const mine = record.sources.filter((s) => s.path === path);
     if (!mine.length) continue;
     const key = `${record.file}|${record.sheet}`;
-    if (!by.has(key)) by.set(key, { file: record.file, sheet: record.sheet, path: outputPath(record.file), rows: new Map() });
+    if (!by.has(key)) by.set(key, { file: record.file, sheet: record.sheet, path: outputPath(record.file), rows: new Map(), later: [] });
     const values = [...new Set(mine.flatMap((s) => s.values))];
+    for (const [first, last] of record.later || []) by.get(key).later.push({ first, last, values });
     for (const n of record.rows) {
       const known = by.get(key).rows.get(n) || [];
       by.get(key).rows.set(n, [...new Set([...known, ...values])]);
@@ -658,8 +659,8 @@ function toolsHtml(view, find) {
 }
 
 // The rows a source fed, by output sheet: a link per row, with the figures the agent says it read there. Rows next
-// to each other that took the same figures run together ("Rows 2 to 40"). Shown only when the agent recorded where its rows came from.
-const MAX_USED = 30;
+// to each other that took the same figures run together ("Rows 2 to 40"). Rows past what a preview shows are named,
+// not linked. Shown only when the agent recorded where its rows came from.
 function usedHtml(path) {
   if (!state.provenance) return '';
   const groups = usedIn(path);
@@ -674,8 +675,10 @@ function usedHtml(path) {
       if (last && r.values.join('|') === last.values.join('|') && r.row === last.rows.at(-1) + 1) last.rows.push(r.row);
       else runs.push({ rows: [r.row], values: r.values });
     }
+    // Ranges past the preview come as ranges: [first, last] with the figures taken there.
+    for (const later of g.later) runs.push({ rows: [later.first, later.last], values: later.values, range: true });
     for (const run of runs) {
-      const label = rowsText(run.rows).replace(/^r/, 'R');
+      const label = (run.range ? (run.rows[0] === run.rows[1] ? `row ${run.rows[0]}` : `rows ${run.rows[0]} to ${run.rows[1]}`) : rowsText(run.rows)).replace(/^r/, 'R');
       const open = g.path && inPreview(run.rows[0]);
       const link = open
         ? `<button class="file" data-goto-path="${esc(g.path)}" data-goto-sheet="${esc(g.sheet ?? '')}" data-goto-row="${run.rows[0]}">${esc(label)}</button>`
@@ -688,8 +691,7 @@ function usedHtml(path) {
       lines.push(`<tr><td>${link}</td><td>${esc(took)}${took && where ? ' ' : ''}${where}</td></tr>`);
     }
   }
-  const more = lines.length > MAX_USED ? `<tr><td></td><td class="where">${lines.length - MAX_USED} more not listed</td></tr>` : '';
-  return `<div class="proof list">${head}<table class="came-from used">${lines.slice(0, MAX_USED).join('')}${more}</table></div>`;
+  return `<div class="proof list">${head}<table class="came-from used">${lines.join('')}</table></div>`;
 }
 
 // One button for comment mode, lit while it is on: what a click in the preview does. The C key flips it.

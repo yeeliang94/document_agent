@@ -1012,14 +1012,12 @@ def create_app(settings_override: Settings | None = None):
             pass
         return {'files': files, 'item_kind': kind}
 
-    PROVENANCE_ROWS = 100_000  # rows of an output a source can be shown to feed, well past any real listing
-
     @api.get('/api/jobs/{job_id}/provenance')
     def provenance_records(job_id):
         """Where the agent says each row of its outputs came from: the stored upload, and the page and figures when
         it gave them. For a source opened on its own, to show the rows it fed."""
         paths = [f['path'] for f in get(job_id)['files']]
-        records = preview.provenance(store.path(job_id) / 'outputs', paths, PROVENANCE_ROWS)
+        records = preview.provenance(store.path(job_id) / 'outputs', paths)
         return {'records': records, 'preview_rows': preview.MAX_ROWS}  # rows past it cannot be opened at
 
     @api.get('/api/jobs/{job_id}/events')

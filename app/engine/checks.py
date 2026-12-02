@@ -666,21 +666,26 @@ def check_map(entries: dict[str, dict], files: list[dict]) -> tuple[list[str], i
     return issues, decided
 
 
-def parse_rows(rows, top: int) -> set[int]:
-    """Rows as 7, [7, 8], "7-12" or "7-12, 15", keeping rows 1 to top. Ranges are clipped before they are expanded,
-    so a record that names billions of rows costs nothing."""
+def row_ranges(rows) -> list[tuple[int, int]]:
+    """Rows as 7, [7, 8], "7-12" or "7-12, 15", as (first, last) ranges from row 1 up, never expanded."""
     if isinstance(rows, int):
-        return {rows} if 1 <= rows <= top else set()
+        return [(rows, rows)] if rows >= 1 else []
     if isinstance(rows, list):
-        return {n for item in rows for n in parse_rows(item, top)}
-    found = set()
+        return [r for item in rows for r in row_ranges(item)]
+    found = []
     for part in str(rows).split(','):
         low, dash, high = part.strip().partition('-')
         if dash and not (low and high):
             raise ValueError(f'Not a row range: {part!r}')
-        if low:
-            found |= set(range(max(int(low), 1), min(int(high or low), top) + 1))
+        if low and int(high or low) >= 1:
+            found.append((max(int(low), 1), int(high or low)))
     return found
+
+
+def parse_rows(rows, top: int) -> set[int]:
+    """Rows as 7, [7, 8], "7-12" or "7-12, 15", keeping rows 1 to top. Ranges are clipped before they are expanded,
+    so a record that names billions of rows costs nothing."""
+    return {n for low, high in row_ranges(rows) for n in range(low, min(high, top) + 1)}
 
 
 def _ranges(numbers: set[int]) -> str:

@@ -587,7 +587,7 @@ export function rowProof(data, row, files) {
         }
       }
       // Not found by searching (a scan, a photo): where the agent says it read the figure, once every search is in.
-      if (!from && !looking) from = recordedFrom(field, files.slice(0, MAX_SOURCES));
+      if (!from && !looking) from = recordedFrom(field, files); // no search needed, so every source
     }
     if (from) used.add(from.path);
     const status = field.formula

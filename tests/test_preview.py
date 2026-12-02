@@ -172,8 +172,13 @@ def test_a_row_source_can_say_the_page_and_the_figures_read_there(client):
     found_all = client.get(f'/api/jobs/{job["id"]}/provenance').json()
     assert found_all['preview_rows'] == 500  # the screen links only rows a preview can open at
     listed = found_all['records']
-    assert listed[0] == {'file': 'filled.xlsx', 'sheet': sheet, 'rows': [2], 'sources': [{'path': source, 'page': 1, 'values': ['860.00']}]}
+    assert listed[0] == {'file': 'filled.xlsx', 'sheet': sheet, 'rows': [2], 'later': [], 'sources': [{'path': source, 'page': 1, 'values': ['860.00']}]}
     assert [r['rows'] for r in listed] == [[2], [2, 3], [3]]
+    # Rows past what a preview shows are kept as ranges, however far they go: none is dropped or expanded.
+    far = {'file': 'filled.xlsx', 'sheet': sheet, 'rows': '499-501, 9000000000', 'sources': ['Claims/receipt.jpeg']}
+    (outputs / 'provenance.json').write_text(json.dumps([far]), encoding='utf-8')
+    listed = client.get(f'/api/jobs/{job["id"]}/provenance').json()['records']
+    assert listed[0]['rows'] == [499, 500] and listed[0]['later'] == [[501, 501], [9000000000, 9000000000]]
 
 
 def test_a_long_word_file_is_read_only_as_far_as_the_preview_shows(tmp_path, monkeypatch):
