@@ -1019,7 +1019,8 @@ def create_app(settings_override: Settings | None = None):
         """Where the agent says each row of its outputs came from: the stored upload, and the page and figures when
         it gave them. For a source opened on its own, to show the rows it fed."""
         paths = [f['path'] for f in get(job_id)['files']]
-        return {'records': preview.provenance(store.path(job_id) / 'outputs', paths, PROVENANCE_ROWS)}
+        records = preview.provenance(store.path(job_id) / 'outputs', paths, PROVENANCE_ROWS)
+        return {'records': records, 'preview_rows': preview.MAX_ROWS}  # rows past it cannot be opened at
 
     @api.get('/api/jobs/{job_id}/events')
     def events(job_id, after: int = 0):

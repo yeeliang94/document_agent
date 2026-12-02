@@ -283,7 +283,7 @@ async function refreshConfig() {
 
 function leaveRun() {
   closeFile();
-  Object.assign(state, { events: [], seen: 0, map: null, mapKey: '', itemKind: '', provenance: null, showFiles: false, search: '', filter: 'all' });
+  Object.assign(state, { events: [], seen: 0, map: null, mapKey: '', itemKind: '', provenance: null, previewRows: Infinity, showFiles: false, search: '', filter: 'all' });
   Object.assign(state, { fileQuery: '', openFolders: new Set(), sourceGroup: null, checksOpen: false });
   Object.assign(state, { commentDraft: null, rounds: [], roundsKey: '', versions: [], versionsKey: '', showVersions: false });
   Object.assign(state, { reply: null, activeComment: '', showResolved: false, menu: null });

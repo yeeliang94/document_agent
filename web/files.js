@@ -57,6 +57,7 @@ export async function loadMap() {
     state.itemKind = map.item_kind || '';
   }
   state.provenance = records?.records || null;
+  state.previewRows = records?.preview_rows || Infinity;
   return true;
 }
 
@@ -121,10 +122,13 @@ function outputRows(paths) {
   return { ...hit, path: outputPath(hit.file), rows: [...hit.rows].sort((a, b) => a - b) };
 }
 
+// Whether a row of an output can be opened at: the preview shows only the sheet's first rows.
+const inPreview = (row) => row <= (state.previewRows ?? Infinity);
+
 // A link to an output row, as an arrow at a line's right edge (DESIGN.md, "Go to the output").
 function toOutput(paths) {
   const hit = outputRows(paths);
-  if (!hit) return '';
+  if (!hit || !inPreview(hit.rows[0])) return '';
   const words = `${hit.file}, ${hit.sheet}, ${rowsText(hit.rows)}`;
   return `<button class="to" data-goto-path="${esc(hit.path)}" data-goto-sheet="${esc(hit.sheet ?? '')}" data-goto-row="${hit.rows[0]}" aria-label="Open ${esc(words)}" title="Open in the output: ${esc(words)}">${icon('open')}</button>`;
 }
@@ -653,8 +657,8 @@ function toolsHtml(view, find) {
       <span class="tools ${open ? 'open' : ''}" role="group" aria-label="File tools">${zoomHtml()}${find}${download}</span></span>`;
 }
 
-// The rows a source fed, by output sheet: a link per row, with the figures the agent says it read there. Rows that
-// name no figures run together ("Rows 2 to 40"). Shown only when the agent recorded where its rows came from.
+// The rows a source fed, by output sheet: a link per row, with the figures the agent says it read there. Rows next
+// to each other that took the same figures run together ("Rows 2 to 40"). Shown only when the agent recorded where its rows came from.
 const MAX_USED = 30;
 function usedHtml(path) {
   if (!state.provenance) return '';
@@ -667,15 +671,19 @@ function usedHtml(path) {
     const runs = [];
     for (const r of g.rows) {
       const last = runs.at(-1);
-      if (last && !r.values.length && !last.values.length && r.row === last.rows.at(-1) + 1) last.rows.push(r.row);
+      if (last && r.values.join('|') === last.values.join('|') && r.row === last.rows.at(-1) + 1) last.rows.push(r.row);
       else runs.push({ rows: [r.row], values: r.values });
     }
     for (const run of runs) {
       const label = rowsText(run.rows).replace(/^r/, 'R');
-      const link = g.path
+      const open = g.path && inPreview(run.rows[0]);
+      const link = open
         ? `<button class="file" data-goto-path="${esc(g.path)}" data-goto-sheet="${esc(g.sheet ?? '')}" data-goto-row="${run.rows[0]}">${esc(label)}</button>`
         : esc(label);
-      const took = run.values.length ? `Took ${run.values.join(', ')}` : '';
+      // A row past the preview is named but cannot be opened at: download the file to see it.
+      const took = [run.values.length ? `Took ${run.values.join(', ')}` : '', g.path && !open ? 'not in the preview' : '']
+        .filter(Boolean)
+        .join(', ');
       const where = several ? `<span class="where">${esc(`${g.file}, ${g.sheet}`)}</span>` : '';
       lines.push(`<tr><td>${link}</td><td>${esc(took)}${took && where ? ' ' : ''}${where}</td></tr>`);
     }

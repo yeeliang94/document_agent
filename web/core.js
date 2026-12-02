@@ -166,6 +166,7 @@ export const state = {
   mapKey: '',
   itemKind: '', // what the agent calls one record it grouped the sources by ("voucher")
   provenance: null, // where the agent says each output row came from (files.js loadMap)
+  previewRows: Infinity, // rows of an output sheet the preview shows; a row past it cannot be opened at
   sourceGroup: null, // 'items' or 'folders' when chosen; by item when the agent named items
   fileQuery: '', // the find box over the source files
   openFolders: new Set(), // folders and items folded or unfolded by a click, against how they start

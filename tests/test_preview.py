@@ -169,7 +169,9 @@ def test_a_row_source_can_say_the_page_and_the_figures_read_there(client):
     assert found['2'] == [{'path': source, 'page': 1, 'values': ['860.00']}, {'path': source, 'page': None, 'values': ['14/07/2026']}]
     assert found['3'] == [{'path': source, 'page': None, 'values': ['14/07/2026']}]
     # The whole record, for a source opened on its own.
-    listed = client.get(f'/api/jobs/{job["id"]}/provenance').json()['records']
+    found_all = client.get(f'/api/jobs/{job["id"]}/provenance').json()
+    assert found_all['preview_rows'] == 500  # the screen links only rows a preview can open at
+    listed = found_all['records']
     assert listed[0] == {'file': 'filled.xlsx', 'sheet': sheet, 'rows': [2], 'sources': [{'path': source, 'page': 1, 'values': ['860.00']}]}
     assert [r['rows'] for r in listed] == [[2], [2, 3], [3]]
 

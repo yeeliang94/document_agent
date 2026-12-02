@@ -721,9 +721,6 @@ def source_page(source) -> int | None:
     return page if page >= 1 else None
 
 
-MAX_FIGURE_PAGES = 200  # PDF pages read to check cited figures, so a huge packet cannot slow every save
-
-
 def check_figures(packet: Path, files: list[dict], claims: list[tuple[str, int, list[str]]]) -> dict:
     """Whether each figure cited on a page of a PDF is on that page's text, written in any of the usual ways (2,500.85
     or 2500.85). A scanned page has no text, so its figures cannot be checked here and are not counted; a page past
@@ -741,11 +738,8 @@ def check_figures(packet: Path, files: list[dict], claims: list[tuple[str, int, 
         return result
     import pypdfium2 as pdfium
 
-    read = 0
     with zipfile.ZipFile(packet) as archive:
         for path, cited in by_file.items():
-            if read >= MAX_FIGURE_PAGES:
-                break
             texts: dict[int, str] = {}
             try:
                 data = archive.read(members[path])
@@ -753,9 +747,8 @@ def check_figures(packet: Path, files: list[dict], claims: list[tuple[str, int, 
                     document = pdfium.PdfDocument(data)
                     try:
                         pages = len(document)
-                        for page in sorted({p for p, _ in cited if p <= pages})[: MAX_FIGURE_PAGES - read]:
+                        for page in sorted({p for p, _ in cited if p <= pages}):
                             texts[page] = ' '.join(document[page - 1].get_textpage().get_text_range().lower().split())
-                            read += 1
                     finally:
                         document.close()
             except Exception:  # noqa: BLE001 - a damaged or locked PDF is not checked here; the agent read it
@@ -769,7 +762,7 @@ def check_figures(packet: Path, files: list[dict], claims: list[tuple[str, int, 
                     continue
                 text = texts.get(page)
                 if not text:
-                    continue  # a scan, or past the pages read
+                    continue  # a scan: no text to check against
                 for value, ways in forms:
                     result['checked'] += 1
                     # A whole figure, as the screen's search finds it: 500.85 is not found inside 2,500.85.
