@@ -2,7 +2,28 @@
 
 How every screen in this app looks and reads. Read this before you build, change or prototype any screen, popover, dialog or prototype HTML.
 
-This file is specific to Document Agent. Where it is silent, `~/.agents/taste/ui.md` fills the gap. Where the two disagree, this file wins. The live values are in `web/styles.css`; if you change a value there, change it here in the same commit. The owner approved this design on 1 Dec 2026; the boards are in the "Document Agent design system" Claude Design canvas.
+This file is specific to Document Agent. It applies the owner's general principles in `~/.agents/taste/` to this one product: `purpose.md`, `ui.md`, `product.md`, `voice.md` and `motion.md`. Where this file is silent, those fill the gap. Where the two disagree, this file wins. The live values are in `web/styles.css`; if you change a value there, change it here in the same commit. The owner approved this design on 1 Dec 2026; the boards are in the "Document Agent design system" Claude Design canvas.
+
+## Purpose
+
+The answers to the five questions in `~/.agents/taste/purpose.md`. Every choice below follows from them. If one of these answers changes, revisit the choices that depend on it.
+
+| Question | Answer for Document Agent | What it settles here |
+|---|---|---|
+| Who uses it, and how often? | Finance and payroll staff who know their documents well, for a few runs each month | Plain labels and no tutorials, but nothing that needs remembering between visits |
+| What is at stake? | Real pay and finance figures in a workbook someone will rely on | The agent asks when a choice calls for judgement, every figure can be traced to its source file, and a gap is shown as a gap |
+| What character? | A calm working tool | Grey panels, black buttons, one blue accent, quiet movement, a neutral voice |
+| What does one visit look like? | Start a run, wait a few minutes, check the result, download it | The result and what still needs fixing lead the page once a run ends; files sit beside the conversation for checking |
+| Where do people wait? | While the agent works, from one minute to many | The run always says what it is doing now, and the person can message, pause or stop it without waiting |
+
+## On every screen
+
+- **The content leads.** File names, figures, the result and the next action are the loudest things on screen. Labels and frames step back.
+- **Every mark carries meaning.** A colour, status label, icon or weight is there because it tells the person something. A label that every row would carry tells nobody anything, so show a status only where it differs from the ordinary: a finished run in a list needs none; a paused, stopped, failed or review-required one does.
+- **Say each thing once.** A fact has one home on a screen. A result that is marked as checked in the conversation is not marked again beside the same file elsewhere.
+- **Never sound better than the truth.** Say what was checked, not only that something was. "4 checks passed", with the checks named, beats "Checked". What the agent could not find or do is listed, never filled in.
+- **Same job, same look.** One component per job (see Components). This ranks above making any one screen leaner.
+- **Decide, do not hand back.** A default is filled in wherever most people would choose the same thing. An option appears only where people really differ.
 
 ## The feel
 
@@ -10,12 +31,16 @@ Clean, minimal and modern. Flat grey panels on a white page, black main buttons,
 
 ## Copy
 
-- Professional business English. Not casual, no exclamation marks.
+- Professional business English in a neutral tone: this is a working tool, so no warmth for its own sake. Not casual, no exclamation marks.
 - The label is the copy. Each control gets a short label and nothing else. If a label needs explaining, rewrite the label.
 - Say each thing once. A title appears in one place, not again in a subtitle, badge or panel header.
 - Sentence case everywhere. Bold is for headings only.
 - Never join facts with " · " or dashes. Use commas, colons, separate columns or new lines.
-- Remove on sight: eyebrows (small labels above titles), helper sentences under fields, captions that explain a section, status written as small print, decorative dots and glyphs.
+- Remove on sight: eyebrows (small labels above titles), helper sentences under fields, captions that explain a section, status written as small print, decorative dots and glyphs, and counts that repeat what the list under them already shows.
+- A button names what it does: "Download", "Delete run", "Start run". Never "OK" or "Yes".
+- A message says what happened and what to do, in one sentence.
+- Dates read day first with a three-letter month: "20 Nov 2026". Where the year is obvious, as in the run list, "20 Nov, 01:06". Never "2026-03-01" in anything a person reads.
+- What the agent writes to the person follows the same rules as the rest of the screen. The result comes first, in a sentence. It is as short as a system message, with no account of its own reasoning; that belongs in the Technical log. A figure points to the source file it came from.
 
 ## Colour
 
@@ -38,7 +63,7 @@ Use the variables, never raw hex, in new code.
 | `--accent-bg` | `#e8f0fd` | Running status, selected cells |
 | `--line` | `#e7e7ea` | Only the cell lines of a spreadsheet in the file viewer |
 
-Status labels are a pale fill with dark text from the same family. Use them only where they carry meaning.
+The colours are few on purpose: grey and black carry the tool, blue marks where the person is, and a tint appears only when something needs them. Status labels are a pale fill with dark text from the same family. Use them only where they carry meaning (see On every screen).
 
 | Status | Fill | Text | Example |
 |---|---|---|---|
@@ -76,7 +101,25 @@ Blue is never a button fill or an "on" state. Chosen, pressed and on states read
 - Heights: 36px for buttons, fields, segmented controls, icon buttons and sidebar rows; 28px for small controls (chips, tabs, filters, `.btn.small`); 24px for status labels; table headers 36px and table rows at least 44px. Anything holding text uses `min-height`, never a fixed height, so text is never cut off. Icon-only buttons are fixed 36px squares.
 - Side-by-side headers share one line: the run title and the Files panel heading both sit 48px from the top.
 - Depth is flat. No borders and no divider lines anywhere in the app's own interface; the run list is set apart by its grey fill. Panels are `--panel` on `--bg`; fields are `--sheet` on a panel. The one shadow (`--shadow`) is for things that float: menus, popovers, dialogs.
-- Alignment is strict. Items in a column share one left edge; side-by-side controls share one height; text inside sidebar rows lines up with the app name and the "Recent" heading.
+
+## Alignment
+
+Alignment is exact. A near miss of a pixel or two counts as a bug.
+
+- **Few edges.** Everything in a column starts on one line, and every right-hand item ends on one line. A third line needs a reason.
+- **One height, one centre in a row.** Side-by-side controls share one height and one centre line. An icon sits on the middle of its word.
+- **Text lines up with text.** Text inside a padded row lines up with the plain text above it: sidebar rows line up with the app name and the "Recent" heading. The box sticks out; the words do not move.
+- **One reading edge.** Words start on the left and numbers end on the right. Centre only what sits inside a button or alone in an empty area.
+- **Shared top line.** Side-by-side headers sit on one line (see Space, corners, heights, depth).
+
+## Behaviour
+
+- **Never a blank wait.** A run that takes more than a few seconds says what it is doing now and how far it has got, in words. The person can keep reading files, send a message, pause or stop while it works.
+- **Keep the draft; let the person commit.** What is typed is kept without being asked: a New run form keeps its contents, and a failed action keeps the text. Starting a run, saving a playbook and deleting anything are deliberate acts.
+- **The agent acts alone only where it is safe.** It carries routine steps through without asking. Where a choice calls for judgement about the figures, it asks, with its evidence and a suggested answer, and the person can let it decide.
+- **Undo for small things, ask for big ones.** A small action happens at once. Deleting and overwriting ask first, in a dialog whose button names the thing.
+- **Every result can be checked.** Each output row shows the source files it came from, and the Technical log holds every step.
+- **Errors sit where they happened,** keep what was typed and say how to fix it.
 
 ## Accessibility (from Google's Modern Web Guidance)
 
@@ -146,11 +189,24 @@ What a file shows stays as the file has it: a spreadsheet keeps its cell lines, 
 
 ## Motion
 
-Short and quiet: 0.15s for colour and background, 0.1s press-in (`scale(0.98)`) on buttons, 0.2s for the toast. No bouncing, no slides longer than that. None at all when reduced motion is on.
+Short and quiet, as a working tool should be. Movement explains where something came from or what changed; nothing moves for decoration. Things settle softly and leave faster than they arrive. Pointing at a row changes its shade only.
+
+The values: 0.15s for colour and background, 0.1s press-in (`scale(0.98)`) on buttons, 0.2s for the toast. No bouncing, no slides longer than that. None at all when reduced motion is on.
 
 ## States to check
 
 Every screen change is checked in the browser in each state it has: each page, dropdown, popover, dialog, empty state, error state, disabled state and keyboard focus.
+
+## Where the app does not match this file yet
+
+Found on 4 Dec 2026 by checking the finished-run page against this file. Each needs a prototype and the owner's approval before the app changes. Remove a line when it is fixed.
+
+- The run list shows a "Finished" label on every finished run.
+- The output file is marked "Checked" in the conversation and again in the Files panel, which also says "All passed". None of them says what was checked.
+- The stage line ("Reading files › Filling in › Checking") stays after a run has finished.
+- A "Notes" button under the result opens the same file the Files panel already lists.
+- Dates read "Nov 20, 01:06", and the agent's summary writes "2026-03-01".
+- "Sources" carries a count beside its heading.
 
 ## How screen work runs
 
