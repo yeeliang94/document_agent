@@ -31,6 +31,8 @@ class Parked:
     outputs: str = ''  # fingerprint of the saved outputs the sandbox's outputs folder matches; '' if it may not
     until: float = 0.0
     wanted: bool = False  # set by the run once it ends well, so the sandbox is kept for the next one
+    changed: list[str] = field(default_factory=list)  # inputs uploaded again that no agent has been told of yet
+    worked: bool = False  # an agent has worked in it; one kept from a run paused while setting up has none to resume
     timer: asyncio.Task | None = None
 
 
@@ -73,6 +75,9 @@ async def take(key: str, memory: str) -> Parked | None:
         return None
     try:
         alive = await parked.box.status() not in ('expired', 'deleted')
+    except asyncio.CancelledError:  # the run was paused or stopped meanwhile: it stays parked for the next one
+        park(key, parked)
+        raise
     except Exception:  # noqa: BLE001 - a sandbox that cannot be asked is treated as gone
         alive = False
     if not alive:

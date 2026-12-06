@@ -331,10 +331,11 @@ def _kept(keep: Path, model: str, key: str) -> Path:
 
 
 async def read_all(
-    settings: Settings, pages: list[Page], keep: Path, on_progress=None, budget: int | None = None
+    settings: Settings, pages: list[Page], keep: Path, on_progress=None, budget: int | None = None, spent_log=None
 ) -> dict[str, Reading]:
     """Read every page not read before, AT_ONCE at a time. on_progress(done, to_read, read_before) after each.
-    Once the readings have used budget tokens, the pages not yet started are left not read."""
+    Once the readings have used budget tokens, the pages not yet started are left not read. spent_log, a list, gets
+    each page's usage as the page ends."""
     loop = asyncio.get_running_loop()
     readings: dict[str, Reading] = {}
     to_read: dict[str, Page] = {}
@@ -388,6 +389,8 @@ async def read_all(
                 with contextlib.suppress(OSError):
                     await loop.run_in_executor(None, _write, _kept(keep, settings.model, key), record)
         readings[key] = reading
+        if spent_log is not None and reading.usage:  # counted as each page ends, so a run cut short still counts it
+            spent_log.append(reading.usage)
         done += 1
         if on_progress:
             on_progress(done, len(to_read), before)

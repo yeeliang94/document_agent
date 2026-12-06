@@ -11,7 +11,7 @@ import { learnedHtml, roundHtml } from './comments.js';
 import { linked } from './links.js';
 import { versionRows, versionWhat } from './versions.js';
 import { stageSummary, stagesOf, stepFiles, stepStages } from './stages.js';
-import { startedLine, startingNow, startUpCard, startUpKept, startUpPanel } from './startup.js';
+import { startedLine, startingNow, startUpCard, startUpPanel } from './startup.js';
 
 // The run setting up, step by step: each is said on the live line while it lasts.
 const SETTING_UP = ['engine.run.preparing', 'engine.sandbox.opening', 'engine.sandbox.reused', 'engine.scans.reading', 'engine.files.uploading', 'engine.outputs.restoring'];
@@ -518,18 +518,21 @@ function stoppedCard(job) {
   if (showingVersions()) return versionsCard();
   const failed = job.status === 'failed';
   const starting = startingNow();
-  if (starting && !failed) {
-    // Paused or stopped before the agent started: the step it was on, what is kept, and Continue from there.
-    const { head, text } = startUpCard(starting);
+  if (starting) {
+    // Ended before the agent started: the step it was on, what is kept, and the way back from there.
+    const { head, text } = startUpCard(starting, job.error);
     const more = kept.length ? `${btn('show-versions', 'Earlier versions', 'text')}${btn('start-over', 'Start over', 'text', state.busy)}` : '';
-    return `<div class="card"><h2>${esc(head)}</h2><p>${esc(text)}</p><div class="choices">${btn('resume', 'Continue', 'primary', state.busy)}${more}</div></div>`;
+    const choices = failed
+      ? `${btn('resume', 'Try again', 'primary', state.busy)}${btn('connection', 'Check the connection', 'text', state.busy)}`
+      : `${btn('resume', 'Continue', 'primary', state.busy)}${more}`;
+    return `<div class="card ${failed ? 'bad' : ''}"><h2>${esc(head)}</h2><p>${esc(text)}</p><div class="choices">${choices}</div>${failed ? rawDetail(job) : ''}</div>`;
   }
   // The plain error is what happened, then what to do about it: the first sentence heads the card.
   const [, said, next] = String(job.error || (failed ? 'The run stopped.' : '')).match(/^(.*?[.!?])(?:\s+(.*))?$/s) || ['', job.error || '', ''];
   const latest = kept[0];
   const where = latest
     ? `Your work is saved up to step ${latest.step}${versionWhat(latest) ? ': ' + versionWhat(latest) : ''}.`
-    : starting ? startUpKept(starting) : 'The run stopped before anything was saved. Your files are still uploaded.';
+    : 'The run stopped before anything was saved. Your files are still uploaded.';
   const choices = latest
     ? `${btn('resume', 'Continue', 'primary', state.busy)}
        ${kept.length ? btn('show-versions', 'Earlier versions', 'text') : ''}${btn('start-over', 'Start over', 'text', state.busy)}`

@@ -1,6 +1,7 @@
 """The steps before the agent starts: Pause, Stop and the time limit take effect there too, and what was done is kept."""
 
 import asyncio
+import contextlib
 import json
 import shutil
 import subprocess
@@ -121,7 +122,7 @@ globalThis.localStorage = store();
 globalThis.window = { matchMedia: () => ({ matches: false }), addEventListener() {}, location: { hash: '' } };
 globalThis.document = { addEventListener() {}, querySelector: () => null };
 const { state } = await import('./core.js');
-const { startUp, startUpCard, startUpKept, startedLine } = await import('./startup.js');
+const { startUp, startUpCard, startedLine } = await import('./startup.js');
 state.config = { statuses: { active: ['queued', 'running', 'pausing'] } };
 let seq = 0;
 const e = (name, setup = {}) => ({ seq: ++seq, type: 'engine', run: 1, name: 'engine.' + name, timestamp: new Date(seq * 1000).toISOString(), setup });
@@ -136,7 +137,7 @@ const paused = states();
 const card = startUpCard(startUp(1));
 state.job = { id: 'j', status: 'failed' };
 const failed = states();
-const kept = startUpKept(startUp(1));
+const kept = startUpCard(startUp(1), 'OpenAI did not answer in time.');
 state.events = [...begun, e('files.uploaded', { count: 6, size: 9437184 }), e('scans.read', { pages: 43, read_now: 43, sure: 36, doubts: 7 }),
   e('sandbox.ready'), e('stage.changed')];
 state.job = { id: 'j', status: 'running' };
@@ -147,17 +148,110 @@ console.log(JSON.stringify({ going, paused, card, failed, kept, line: startedLin
     got = json.loads(out.stdout)
     assert got['going'] == [
         'done 51 files',
-        'done Ready in 13 s',
+        'done Ready in 13s',
         'now 19 of 43 pages',
-        'now 4.5 MB of 9.0 MB',
+        'now 4.5 of 9.0 MB',
         'later',
     ]
-    assert got['paused'][2:4] == ['stopped 19 of 43 pages', 'stopped 4.5 MB of 9.0 MB']
+    assert got['paused'][2:4] == ['stopped 19 of 43 pages', 'stopped 4.5 of 9.0 MB']
     assert got['card'] == {
         'head': 'Paused while reading the scans.',
         'text': '19 of the 43 pages are read and kept. Continue reads the other 24, then the agent starts.',
     }
     # Reading never fails a run by itself, so a failed start is put on the other step that had not finished.
-    assert got['failed'][2:4] == ['stopped 19 of 43 pages', 'problem 4.5 MB of 9.0 MB']
-    assert got['kept'] == 'Your files and the 19 pages read so far are kept.'
+    assert got['failed'][2:4] == ['stopped 19 of 43 pages', 'problem 4.5 of 9.0 MB']
+    assert got['kept'] == {
+        'head': 'Could not upload the files.',
+        'text': 'OpenAI did not answer in time. Your files and the 19 pages read so far are kept.',
+    }
     assert 'Started in 9s' in got['line'] and '51 files, 43 pages read: 36 sure, 7 with doubts' in got['line']
+
+
+def test_a_start_over_or_chosen_version_survives_a_run_paused_before_its_agent_started(tmp_path):
+    from app.config import Settings
+    from app.engine import service
+
+    store = Store(tmp_path)
+    engine = service.SandboxEngine(store, Settings())
+    choice = {'number': 3, 'step': 9, 'run': 'run 1', 'description': 'first draft'}
+    for started, kept in ((False, True), (True, False)):
+        job = store.create('payroll', '2026-10', 'x', 'y')
+        (store.path(job['id']) / 'outputs').mkdir(parents=True, exist_ok=True)
+        store.update(job['id'], status='running', start_over=True, resume_from=choice)
+        engine.settle(job['id'], {'status': 'paused', 'agent_started': started}, waiting=False)
+        after = store.get(job['id'])
+        assert bool(after.get('start_over')) is kept and bool(after.get('resume_from')) is kept
+
+
+def test_scan_reading_paid_for_before_a_pause_is_counted(monkeypatch, tmp_path):
+    control = Asks()
+
+    async def read_all(settings, pages, keep, on_progress=None, budget=None, spent_log=None):
+        spent_log.append({'requests': 1, 'input_tokens': 900, 'cached_input_tokens': 0, 'output_tokens': 100})
+        control.asked = 'paused'
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(engine.reader, 'collect', lambda zip_path, files: (['a page'], []))
+    monkeypatch.setattr(engine.reader, 'read_all', read_all)
+    store, held, took = run(monkeypatch, tmp_path, box=FakeBox, control=control)
+    assert store.record['status'] == 'paused' and store.record['usage']['readers'][0]['input_tokens'] == 900
+
+
+def test_an_input_changed_before_a_pause_is_still_named_to_the_agent_that_carries_on(monkeypatch, tmp_path):
+    """A workspace an agent worked in gets a changed packet; the run pauses before its agent starts. The next run
+    finds the packet already there, but its agent is still told to extract it again."""
+    FakeBox.made = {}
+    monkeypatch.setattr(engine, 'STOP_POLL_SECONDS', 0.01)
+    monkeypatch.setattr(engine, 'Sandbox', SlowBox)
+    seen = {}
+
+    async def drive(agent, prompt, job, store, echo, control):
+        seen['prompt'] = prompt
+        raise engine.RunStopped('paused', None)
+
+    monkeypatch.setattr(engine, '_drive', drive)
+    spec = spec_with_skills(tmp_path)
+    resume = f'{engine.FRESH_LINE} Continue from where the work stands.'
+
+    async def go():
+        box = SlowBox()
+        warm.park('job', warm.Parked(box, '4g', {'packet.zip': ('old', '/mnt/data/packet.zip')}, worked=True))
+        control = Asks()
+        original = SlowBox.upload_bytes
+
+        async def upload(self, filename, data):
+            if self.uploads:
+                control.asked = 'paused'
+            return await original(self, filename, data)
+
+        monkeypatch.setattr(SlowBox, 'upload_bytes', upload)
+        options = dict(echo=lambda _: None, warm_key='job', reuse_warm=True, resume=resume)
+        await engine.run_job(spec, Endpoint(api_key='unused'), tmp_path / 'runs', control=control, **options)
+        changed = list(warm._parked['job'].changed)
+        monkeypatch.setattr(SlowBox, 'upload_bytes', FakeBox.upload_bytes)
+        await engine.run_job(spec, Endpoint(api_key='unused'), tmp_path / 'runs2', control=Asks(), **options)
+        await warm.close_all()
+        return changed
+
+    changed = asyncio.run(go())
+    assert [c.split(' at ')[0] for c in changed] == ['packet.zip']
+    assert 'These inputs changed since the earlier run' in seen['prompt'] and 'packet.zip' in seen['prompt']
+
+
+def test_a_pause_while_a_kept_workspace_is_checked_leaves_it_kept():
+    class Checking(FakeBox):
+        async def status(self):
+            await asyncio.sleep(60)
+
+    async def go():
+        warm.park('job', warm.Parked(Checking(), '4g'))
+        taking = asyncio.create_task(warm.take('job', '4g'))
+        await asyncio.sleep(0.01)
+        taking.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await taking
+        kept = warm.is_parked('job')
+        await warm.close_all()
+        return kept
+
+    assert asyncio.run(go())

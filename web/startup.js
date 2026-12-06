@@ -3,17 +3,22 @@
 // starts they fold into one line at the top of its work. Pause and Stop work at every step (app/engine/agent.py
 // _stoppable), so a run can also end here, paused, stopped or failed, with the step it was on marked.
 
-import { duration, esc, icon, jobStatus, plural, state } from './core.js';
+import { bytes, duration, esc, icon, jobStatus, plural, state } from './core.js';
 
-// "48.2 MB", as the Technical log says it (app/engine/service.py megabytes).
-const mb = (size) => ((size || 0) >= 104858 ? `${((size || 0) / 1048576).toFixed(1)} MB` : 'under 0.1 MB');
+// How far an upload has got: "9 of 14 MB", with one decimal for a small packet ("0.4 of 1.9 MB").
+function sentOf(done, size) {
+  const whole = size >= 10 * 1048576;
+  const mb = (n) => (whole ? Math.round(n / 1048576) : (n / 1048576).toFixed(1));
+  return `${mb(done)} of ${mb(size)} MB`;
+}
 const at = (e) => (e ? new Date(e.timestamp).getTime() : 0);
 
 // The newest run of the agent: its engine events carry the run's number.
 export const latestRun = () => Math.max(0, ...state.events.filter((e) => e.type === 'engine').map((e) => e.run || 0));
 
-// One run's start-up: { steps: [{ what, state, result, from, to }], began, started (the agent's start event, or
-// null), ended ('paused', 'cancelled', 'failed' or '') }. null for a run with no start-up events.
+// One run's start-up: { steps: [{ key, what, state, result, from, to }], began, started (the agent's start event, or
+// null), ended ('paused', 'cancelled', 'failed' or '') }. The scans step also carries its pages: { done, all }.
+// null for a run with no start-up events.
 export function startUp(run = latestRun()) {
   const events = state.events.filter((e) => e.type === 'engine' && (e.run || 0) === run);
   const first = (name) => events.find((e) => e.name === 'engine.' + name);
@@ -43,24 +48,26 @@ export function startUp(run = latestRun()) {
       const said = !before ? plural(f.pages || 0, 'page') : fresh ? `${plural(fresh, 'new page')}, ${before} read before` : `${plural(f.pages || 0, 'page')} read before`;
       return f.not_read ? `${said}, ${f.not_read} not read` : said;
     }
-    const now = figures(last('scans.reading'));
     if (!reading) return '';
     return now.before ? `${now.done || 0} of ${plural(now.pages || 0, 'new page')}, ${now.before} read before` : `${now.done || 0} of ${plural(now.pages || 0, 'page')}`;
   };
   const sent = () => {
     const f = figures(first('files.uploaded'));
-    if (first('files.uploaded')) return reused ? (f.count ? plural(f.count, 'file') : 'Nothing changed') : mb(f.size);
+    if (first('files.uploaded')) return reused ? (f.count ? plural(f.count, 'file') : 'Nothing changed') : bytes(f.size);
     const now = figures(last('files.uploading'));
-    return now.done ? `${mb(now.done)} of ${mb(now.size)}` : now.size ? mb(now.size) : '';
+    return now.done ? sentOf(now.done, now.size) : ''; // nothing beside the turning mark until some of it is up
   };
+  const now = figures(last('scans.reading'));
 
+  // doing: what the cards say it was doing when paused; fail: what they say could not be done.
   const steps = [
-    { what: 'Getting the files ready', from: began, to: files || opening, result: files ? plural(figures(files).files || 0, 'file') : '' },
-    { what: reused ? 'Carrying on in your last workspace' : 'Opening the workspace', from: opening, to: opened, result: reused ? 'Ready at once' : first('sandbox.opened') ? `Ready in ${figures(first('sandbox.opened')).seconds} s` : '' },
-    { what: 'Reading scans and pictures', from: reading || read, to: read || ready, result: scans() },
-    { what: reused ? 'Uploading what changed' : 'Uploading the files', from: uploading, to: uploaded, result: sent() },
-    { what: 'Briefing the agent', from: uploaded && (read || ready) ? ready || uploaded : null, to: started, result: '' },
+    { key: 'files', what: 'Getting the files ready', doing: 'getting the files ready', fail: 'get the files ready', from: began, to: files || opening, result: files ? plural(figures(files).files || 0, 'file') : '' },
+    { key: 'workspace', what: reused ? 'Carrying on in your last workspace' : 'Opening the workspace', doing: 'opening the workspace', fail: 'open the workspace', from: opening, to: opened, result: reused ? 'Ready at once' : first('sandbox.opened') ? `Ready in ${duration(figures(first('sandbox.opened')).seconds * 1000)}` : '' },
+    { key: 'scans', what: 'Reading scans and pictures', doing: 'reading the scans', fail: 'read the scans', from: reading || read, to: read || ready, result: scans(), pages: reading && !read ? { done: now.done || 0, all: now.pages || 0 } : null },
+    { key: 'upload', what: reused ? 'Uploading what changed' : 'Uploading the files', doing: 'uploading the files', fail: 'upload the files', from: uploading, to: uploaded, result: sent() },
+    { key: 'brief', what: 'Briefing the agent', doing: 'briefing the agent', fail: 'brief the agent', from: uploaded && (read || ready) ? ready || uploaded : null, to: started, result: '' },
   ];
+  const scansStep = steps[2];
   // How the run ended before its agent started: the job's own last word, when this is its latest run.
   const status = jobStatus();
   const ended = !started && run === latestRun() && ['paused', 'cancelled', 'failed'].includes(status) ? status : '';
@@ -75,7 +82,7 @@ export function startUp(run = latestRun()) {
   // left to the agent, so reading alone never fails a run.
   if (ended === 'failed') {
     const open = steps.filter((s) => s.state === 'stopped');
-    const blamed = open.find((s) => s !== steps[2]) || open[0];
+    const blamed = open.find((s) => s !== scansStep) || open[0];
     if (blamed) blamed.state = 'problem';
   }
   return { steps, began, started, ended, going };
@@ -109,7 +116,7 @@ export function startUpPanel(s) {
     <h2>Getting started</h2><span class="count">${done} of ${s.steps.length} done${since}</span>${icon('chev')}</button><ol>${rows}</ol></section>`;
 }
 
-// Once the agent has started: one folded line at the top of its work, "Started in 32 s", which opens to the steps.
+// Once the agent has started: one folded line at the top of its work, "Started in 32s", which opens to the steps.
 export function startedLine(run) {
   const s = startUp(run);
   if (!s?.started) return '';
@@ -123,7 +130,9 @@ export function startedLine(run) {
     .map((x) => {
       const ms = x.from && x.to ? at(x.to) - at(x.from) : 0;
       const took = ms >= 1000 ? `<time>${duration(ms)}</time>` : ''; // a step over at once needs no time
-      const under = x.result ? `<span class="step-files"><span class="more">${esc(x.result)}</span></span>` : '';
+      // The workspace's time is already on the line: its "Ready in 13s" would say it twice.
+      const result = x.key === 'workspace' && took ? '' : x.result;
+      const under = result ? `<span class="step-files"><span class="more">${esc(result)}</span></span>` : '';
       return `<div class="step plain"><span class="sm">${icon('tick')}</span><span class="words">${esc(x.what)}</span>${took}${under}</div>`;
     })
     .join('');
@@ -132,24 +141,19 @@ export function startedLine(run) {
     <div class="slide"><div><div class="stage-body"><div class="acts">${lines}</div></div></div></div></div>`;
 }
 
-// The card of a run that ended before its agent started: where it was, what is kept, and the way back.
-export function startUpCard(s) {
-  const at = s.steps.find((x) => x.state === 'problem') || s.steps.find((x) => x.state === 'stopped' && x.what.startsWith('Reading')) || s.steps.find((x) => x.state === 'stopped');
-  const step = at ? at.what.charAt(0).toLowerCase() + at.what.slice(1) : 'getting started';
-  const reading = s.steps[2];
-  const counts = /^(\d+) of (\d+)/.exec(reading.result || '');
-  const pages = counts && reading.state !== 'done' ? { done: Number(counts[1]), all: Number(counts[2]) } : null;
-  const head = `${s.ended === 'paused' ? 'Paused' : 'Stopped'} while ${step.replace(/^reading scans and pictures$/, 'reading the scans')}.`;
-  const next = at === reading && pages
+// The card of a run that ended before its agent started: the step it was on, what is kept, and the way back.
+// error: the job's error, for a failed start. Returns { head, text }.
+export function startUpCard(s, error = '') {
+  const scans = s.steps.find((x) => x.key === 'scans');
+  const at = s.steps.find((x) => x.state === 'problem') || (scans.state === 'stopped' ? scans : s.steps.find((x) => x.state === 'stopped'));
+  const pages = scans.pages;
+  if (s.ended === 'failed') {
+    const kept = pages?.done ? `Your files and the ${plural(pages.done, 'page')} read so far are kept.` : 'Your files are kept.';
+    return { head: at ? `Could not ${at.fail}.` : 'The run stopped.', text: [error, kept].filter(Boolean).join(' ') };
+  }
+  const head = `${s.ended === 'paused' ? 'Paused' : 'Stopped'} while ${at ? at.doing : 'getting started'}.`;
+  const text = at === scans && pages
     ? `${pages.done} of the ${pages.all} pages are read and kept. Continue reads the other ${pages.all - pages.done}, then the agent starts.`
     : 'What was done is kept. Continue picks up from this step, then the agent starts.';
-  return { head, text: next };
-}
-
-// What a run that failed before its agent started still has, for the failed card.
-export function startUpKept(s) {
-  const reading = s.steps[2];
-  const counts = /^(\d+) of (\d+)/.exec(reading.result || '');
-  const done = reading.state === 'done' ? null : counts ? Number(counts[1]) : 0;
-  return done ? `Your files and the ${plural(done, 'page')} read so far are kept.` : 'Your files are kept.';
+  return { head, text };
 }

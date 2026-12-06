@@ -901,7 +901,9 @@ class SandboxEngine:
             # A cancel the run did not see in time still wins; nothing the run reports overrides it.
             final['status'] = 'cancelled' if job['status'] == 'cancelled' else status
             job.update(updates, status=final['status'])
-            if record['status'] != 'failed':  # where a run started from is said once, by a run that got going
+            # Where a run started from is said once, by a run that got going: one paused before its agent started
+            # leaves it for the run that continues it.
+            if record['status'] != 'failed' and record.get('agent_started', True):
                 job.pop('resume_from', None)
                 job.pop('start_over', None)
             if final['status'] != 'waiting':

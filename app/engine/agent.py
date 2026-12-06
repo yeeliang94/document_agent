@@ -1398,8 +1398,9 @@ READ_EVENTS = 10  # progress lines while pages are read, at most (plus the first
 
 
 async def _read_packet(
-    settings: Settings, zip_path: Path, files: list[dict], keep: Path, store: RunStore, budget: int | None = None
-):
+    settings: Settings, zip_path: Path, files: list[dict], keep: Path, store: RunStore, budget: int | None = None,
+    spent_log: list | None = None,
+):  # fmt: skip
     """The packet's pages, read (reader.py); None when it has none. A failure leaves the lead to look by eye."""
     started = time.monotonic()
     try:
@@ -1417,7 +1418,7 @@ async def _read_packet(
                 store.event('scans.reading', done=done, pages=to_read, before=before)
 
         try:
-            readings = await reader.read_all(settings, pages, keep, said, budget)
+            readings = await reader.read_all(settings, pages, keep, said, budget, spent_log)
         except asyncio.CancelledError:  # paused or stopped: say exactly how many pages are read and kept
             if step['now'] and step['now'][0] != step['last']:
                 done, to_read, before = step['now']
@@ -1465,6 +1466,21 @@ async def _stoppable(control: Control):
         watcher.cancel()
 
 
+def _once_made(key: str | None, memory: str, stopping):
+    """For a sandbox that finishes opening after its run stopped: kept for the next run when the user paused or
+    stopped it, else deleted."""
+
+    def done(task: asyncio.Future) -> None:
+        if task.cancelled() or task.exception() is not None:
+            return
+        if key and stopping is not None and stopping.asked:
+            warm.park(key, warm.Parked(task.result(), memory))
+        else:
+            asyncio.ensure_future(warm.delete(task.result()))
+
+    return done
+
+
 @contextlib.asynccontextmanager
 async def _workspace(
     settings: Settings, name: str, memory: str, key: str | None, reuse: bool, store: RunStore, stopping=None
@@ -1480,11 +1496,15 @@ async def _workspace(
     else:
         store.event('sandbox.opening')
         started = time.monotonic()
-        box = await Sandbox.create(settings, name, memory)
+        creating = asyncio.ensure_future(Sandbox.create(settings, name, memory))
+        try:
+            box = await asyncio.shield(creating)
+        except asyncio.CancelledError:  # paused or stopped while it opens: it is not left running unseen
+            creating.add_done_callback(_once_made(key, memory, stopping))
+            raise
         store.event('sandbox.opened', container=box.id, seconds=round(time.monotonic() - started))
-    keep = warm.Parked(
-        box, memory, dict(earlier.uploads) if earlier else {}, outputs=earlier.outputs if earlier else ''
-    )
+    keep = warm.Parked(box, memory, dict(earlier.uploads) if earlier else {}, outputs=earlier.outputs if earlier else '',
+                       changed=list(earlier.changed) if earlier else [], worked=bool(earlier and earlier.worked))  # fmt: skip
     try:
         yield box, earlier, keep
     except BaseException as exc:
@@ -1582,6 +1602,7 @@ async def run_job(
     cut_short = None
     reviews: list[dict] = []
     reading = None
+    reader_spent: list[dict] = []  # what reading the pages cost, counted even when the run stops before its agent
     try:
         # Until the agent starts, Pause and Stop take effect within a second (_stoppable), and the run's time limit
         # counts from here, so a hung step cannot hold the run. The workspace stays open past this block, for the agent.
@@ -1604,11 +1625,12 @@ async def run_job(
                 # The pages are read while the sandbox opens and the files go in, so reading adds little to the wait.
                 keep_readings = readings_dir or runs_root.parent / 'readings'
                 budget = int(max_tokens * reader.BUDGET_SHARE)
-                reading = asyncio.create_task(_read_packet(settings, zip_copy, files, keep_readings, store, budget))
+                reading = asyncio.create_task(
+                    _read_packet(settings, zip_copy, files, keep_readings, store, budget, reader_spent)
+                )
                 main, earlier, keep = await stack.enter_async_context(
                     _workspace(settings, f'job-{store.id}', memory, warm_key, reuse_warm, store, stopping))  # fmt: skip
                 store.save_record(container=main.id, sandbox_reused=bool(earlier))
-                changed: list[str] = []  # inputs uploaded again into a sandbox kept from the last run
                 sent: list[int] = []  # the size of each file uploaded, for the screen
 
                 async def put(name: str, data: bytes) -> str:
@@ -1620,8 +1642,8 @@ async def run_job(
                     path = await main.upload_bytes(name, data)
                     keep.uploads[name] = (mark, path)
                     sent.append(len(data))
-                    if earlier:
-                        changed.append(f'{name} at {path}')
+                    if earlier:  # kept with the sandbox until an agent is told, should this run stop first
+                        keep.changed.append(f'{name} at {path}')
                     return path
 
                 parts = await asyncio.to_thread(split_zip, zip_copy)
@@ -1736,11 +1758,14 @@ async def run_job(
             # taken back, a file edited); then they are copied in again, as for a fresh sandbox.
             in_place = bool(earlier) and earlier.outputs == await asyncio.to_thread(warm.outputs_fingerprint, store.outputs)
             restoring = bool(resume) and not in_place and any(store.outputs.iterdir())
-            if earlier and resume:
+            # Only a run that carries on from an earlier agent's work is told what changed under it: a first run, one
+            # after a start-up pause included, extracts everything anyway. Either way the agent now knows.
+            if earlier and earlier.worked and resume and FRESH_LINE in resume:
                 resume = resume.replace(FRESH_LINE, SAME_LINE)
-                if changed:
+                if keep.changed:
                     resume += ('\n\nThese inputs changed since the earlier run and were uploaded again: '
-                               + '; '.join(changed) + '. Extract them again where they replace what you extracted.')  # fmt: skip
+                               + '; '.join(keep.changed) + '. Extract them again where they replace what you extracted.')  # fmt: skip
+            keep.changed, keep.worked = [], True
             keepalive = asyncio.create_task(_keepalive(main, store))
             watch_quiet = asyncio.create_task(_watch_quiet(job, store))
             passed = False  # the work passed its checks; what follows (house rules, review) only improves it
@@ -1897,7 +1922,7 @@ async def run_job(
                 'lead': job.usage if job else [],
                 'scouts': job.scout_usage if job else [],
                 'reviews': job.review_usage if job else [],
-                'readers': job.reader_usage if job else [],
+                'readers': job.reader_usage if job else reader_spent,
             },
             scouts=job.scouts_started if job else 0,
             skills_read=job.skills_read if job else {},
