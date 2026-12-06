@@ -1,0 +1,157 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Start-up steps: what shows before the agent starts, with Pause and Continue at every step</title>
+<link rel="stylesheet" href="../web/styles.css">
+<style>
+  body { padding: 24px 32px; background: var(--bg); }
+  .switcher { max-width: 1104px; margin: 0 auto 16px; display: flex; flex-direction: column; gap: 8px; }
+  .switcher .rowline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .switcher .rowline > span { color: var(--muted); width: 72px; }
+  .frame { max-width: 1104px; height: 640px; margin: 0 auto; box-shadow: var(--shadow); border-radius: 12px; overflow: hidden; display: flex; }
+  .frame .chat { flex: 1; }
+  .why { max-width: 1104px; margin: 16px auto 0; color: var(--muted); }
+  /* Option B only: Pause on the step going on now */
+  .plan li .row-act { margin-left: 8px; }
+  /* Proposed: a step that failed is marked as a problem, not left as a waiting number */
+  .plan li.problem .mark { background: var(--bad-bg); color: var(--bad-fg); box-shadow: none; }
+  .plan li.problem .what { color: var(--text); }
+  /* Proposed: the live mark as wide as a stage's arrow, so the words of both lines start on one edge */
+  .live .sm { width: 14px; }
+</style>
+
+<div class="switcher">
+  <div class="rowline"><span>State</span><div class="seg" id="states"></div></div>
+  <div class="rowline"><span>Buttons</span><div class="seg" id="options"></div></div>
+</div>
+
+<div class="frame">
+  <section class="chat">
+    <header class="chat-head" id="head"></header>
+    <div class="stages" id="stages"></div>
+    <div class="plan-wrap" id="plan"></div>
+    <div class="scroll"><div class="thread" id="thread"></div></div>
+    <div class="composer" id="composer"></div>
+  </section>
+</div>
+<p class="why" id="why"></p>
+
+<script>
+const ICON = { tick: 'M5 12.5l4.5 4.5L19 7', chev: 'M9 6l6 6-6 6', stop: 'M8 8h8v8H8z',
+  clip: 'M16 7l-7.5 7.5a2 2 0 002.8 2.8L19 9.6a4 4 0 00-5.7-5.7L5.6 11.6a6 6 0 008.5 8.5L20 14',
+  mic: 'M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4' };
+const svg = (n, fill) => `<svg viewBox="0 0 24 24"${fill ? ' style="fill:currentColor;stroke:none"' : ''}><path d="${ICON[n]}"/></svg>`;
+
+// The start-up steps, as the run reports them. Three of them go on at the same time.
+const STEPS = [
+  { what: 'Getting the files ready' },
+  { what: 'Opening the workspace' },
+  { what: 'Reading scans and pictures' },
+  { what: 'Uploading the files' },
+  { what: 'Briefing the agent' },
+];
+
+const STATES = {
+  running: {
+    label: 'Starting', pill: ['live', 'Running'], open: true,
+    marks: ['done', 'done', 'now', 'now', 'later'],
+    results: ['51 files', 'Ready in 13 s', '19 of 43 pages', '9 of 14 MB', ''],
+    since: '0:21',
+    why: 'While the run starts, the panel lists the start-up steps in place of the plan the agent has not written yet. Three steps go on together, each with how far it has got. The time since the run started sits in the panel head; no second line repeats the step. Pause stays at the top, Stop beside Send, as today, and both now work at every step.',
+  },
+  folded: {
+    label: 'Folded', pill: ['live', 'Running'], open: false,
+    marks: ['done', 'done', 'now', 'done', 'later'],
+    results: ['51 files', 'Ready in 13 s', '31 of 43 pages', '14 MB', ''],
+    since: '0:27',
+    why: 'Folded, the panel shows only the step going on now, like the plan does. Clicking it opens the full list.',
+  },
+  warm: {
+    label: 'Follow-up', pill: ['live', 'Running'], open: true,
+    steps: ['Getting the files ready', 'Carrying on in your last workspace', 'Reading scans and pictures', 'Uploading what changed', 'Briefing the agent'],
+    marks: ['done', 'done', 'done', 'now', 'later'],
+    results: ['52 files', 'Ready at once', '1 new page, 43 read before', '1 file', ''],
+    since: '0:03',
+    why: 'A follow-up within 18 minutes carries on in the same workspace: only new pages are read and only changed files go up, so the list runs through in a few seconds.',
+  },
+  paused: {
+    label: 'Paused', pill: ['', 'Paused'], open: true, paused: true,
+    marks: ['done', 'done', 'stopped', 'done', 'later'],
+    results: ['51 files', 'Ready in 13 s', '19 of 43 pages', '14 MB', ''],
+    card: { tone: '', title: 'Paused while reading the scans.', text: '19 of the 43 pages are read and kept. Continue reads the other 24, then the agent starts.', primary: 'Continue' },
+    why: 'Pause during start-up stops at once: pages being read finish, the rest wait. Nothing done is lost: Continue picks up at the same step and reads only the pages still to read. Stop moves to the top while paused, as today.',
+  },
+  failed: {
+    label: 'Failed', pill: ['bad', 'Stopped'], open: true, paused: true,
+    marks: ['done', 'problem', 'stopped', 'later', 'later'],
+    results: ['51 files', '', '19 of 43 pages', '', ''],
+    card: { tone: 'bad', title: 'Could not open the workspace.', text: 'OpenAI did not answer in time. Your files and the 19 pages read so far are kept.', primary: 'Try again', second: 'Check the connection' },
+    why: 'A step that fails is marked on its row, and the card says what happened and what is kept. Try again starts from that step.',
+  },
+  started: {
+    label: 'Agent started', pill: ['live', 'Running'], open: false, started: true,
+    why: 'Once the agent starts, the panel gives way to the agent\'s plan, as today. The start-up becomes one line at the top of the conversation, which opens to the same list.',
+  },
+};
+
+const OPTIONS = {
+  one: { label: 'Pause at the top (recommended)', why: 'One Pause and one Stop for the whole run, in the places they are today. They work at every step, so there is no second button to learn.' },
+  row: { label: 'Pause on the step', why: 'The step going on now carries its own Pause as well. It does the same as Pause at the top, so the run has two buttons for one job.' },
+};
+
+let state = 'running', option = 'one';
+
+function seg(id, items, current, set) {
+  document.getElementById(id).innerHTML = Object.entries(items)
+    .map(([k, v]) => `<button class="${k === current ? 'on' : ''}" aria-pressed="${k === current}" data-k="${k}">${v.label}</button>`).join('');
+  document.getElementById(id).onclick = (e) => { const k = e.target.dataset.k; if (k) { set(k); draw(); } };
+}
+
+function stepsHtml(s, open) {
+  const names = s.steps || STEPS.map((x) => x.what);
+  const done = s.marks.filter((m) => m === 'done').length;
+  const rows = names.map((what, i) => {
+    const m = s.marks[i];
+    const cls = m === 'done' ? 'done' : m === 'now' ? 'now' : m === 'problem' ? 'problem' : 'later';
+    const mark = m === 'done' ? svg('tick') : m === 'problem' ? '!' : i + 1;
+    const flag = '';
+    const act = option === 'row' && m === 'now' ? `<button class="btn text small row-act">Pause</button>` : '';
+    const tuck = open || ['now', 'stopped', 'problem'].includes(m) ? '' : 'tuck';  // where it stopped stays in view
+    return `<li class="${cls} ${tuck}"><div><div class="step-row"><span class="mark">${mark}</span><span class="what">${what}</span><span class="result"${flag}>${s.results[i] || ''}</span>${act}</div></div></li>`;
+  }).join('');
+  return `<section class="plan ${open ? 'open' : ''}"><button class="plan-head" data-toggle aria-expanded="${open}"><h2>Getting started</h2><span class="count">${done} of ${names.length} done${s.since ? `, ${s.since}` : ''}</span>${svg('chev')}</button><ol>${rows}</ol></section>`;
+}
+
+let openOverride = null;
+
+function draw() {
+  seg('states', STATES, state, (k) => { state = k; openOverride = null; });
+  seg('options', OPTIONS, option, (k) => { option = k; });
+  const s = STATES[state];
+  const open = openOverride ?? s.open;
+  const going = !s.paused;
+  document.getElementById('head').innerHTML = `<h1>Expense claims, July</h1><div class="controls"><span class="pill ${s.pill[0]}">${s.pill[1]}</span>
+    ${going ? '<button class="btn text">Pause</button>' : '<button class="btn text">Stop</button>'}<button class="btn text">Technical log</button></div>`;
+  document.getElementById('stages').innerHTML = s.started
+    ? '<span class="now">Working</span><span>Checking</span><span>Done</span><span class="budget">Step 2 of 60, 1 of 30 min</span>'
+    : '<span class="now">Starting</span><span>Working</span><span>Checking</span><span>Done</span>';
+  document.getElementById('plan').innerHTML = s.started
+    ? `<section class="plan"><button class="plan-head"><h2>Plan</h2><span class="count">0 of 6 done</span>${svg('chev')}</button><ol><li class="now"><div><div class="step-row"><span class="mark">1</span><span class="what">Map every claim to its employee and receipt</span></div></div></li></ol></section>`
+    : stepsHtml(s, open);
+  let thread = '<div class="me"><p>Fill the July claims template from this packet and flag anything that breaks the policy.</p></div>';
+  if (s.started) {
+    thread += `<div class="stage"><button class="stage-head">${svg('chev')}<span class="name">Started in 32 s</span><span class="sum">51 files, 43 pages read: 36 sure, 7 with doubts</span></button></div>`;
+    thread += '<div class="live"><span class="sm now"></span><b>Reading index.md and the claim files</b><time>0:04</time></div>';
+  } else if (s.card) {
+    const c = s.card;
+    thread += `<div class="card ${c.tone}"><h2>${c.title}</h2><p>${c.text}</p><div class="choices"><button class="btn primary">${c.primary}</button>${c.second ? `<button class="btn text">${c.second}</button>` : ''}</div></div>`;
+  }
+  document.getElementById('thread').innerHTML = thread;
+  const stop = going ? `<button type="button" class="btn quiet">${svg('stop', true)}Stop</button>` : '';
+  document.getElementById('composer').innerHTML = `<form><div class="line"><button type="button" class="icon-btn" aria-label="Add files">${svg('clip')}</button>
+    <textarea rows="1" placeholder="Message the agent"></textarea><button type="button" class="mic">${svg('mic')}</button>${stop}<button class="send" disabled>Send</button></div></form>`;
+  document.getElementById('why').textContent = `${s.why} ${OPTIONS[option].why}`;
+  const toggle = document.querySelector('[data-toggle]');
+  if (toggle) toggle.onclick = () => { openOverride = !open; draw(); };
+}
+draw();
+</script>
