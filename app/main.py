@@ -39,7 +39,7 @@ from . import (
     voice,
 )
 from .config import ROOT, Settings, settings
-from .engine import versions
+from .engine import versions, warm
 from .engine.agent import UPLOAD_LIMIT
 from .engine.checks import normal_decision, read_map
 from .engine.rules import check_format_definition
@@ -91,6 +91,7 @@ def create_app(settings_override: Settings | None = None):
         await runner.start()
         yield
         await runner.close()
+        await warm.close_all()  # sandboxes kept open for a follow-up
 
     api = FastAPI(title='Document Intelligence', lifespan=lifespan)
     api.state.store = store

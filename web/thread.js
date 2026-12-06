@@ -13,11 +13,12 @@ import { versionRows, versionWhat } from './versions.js';
 import { stageSummary, stagesOf, stepFiles, stepStages } from './stages.js';
 
 // The run setting up, step by step: each is said on the live line while it lasts.
-const SETTING_UP = ['engine.run.preparing', 'engine.sandbox.opening', 'engine.files.uploading', 'engine.outputs.restoring'];
+const SETTING_UP = ['engine.run.preparing', 'engine.sandbox.opening', 'engine.sandbox.reused', 'engine.scans.reading', 'engine.files.uploading', 'engine.outputs.restoring'];
 // Engine events that are housekeeping, or that another item already shows.
 const QUIET = new Set([
   'engine.question.answered', 'engine.run.finished', 'engine.instructions.delivered', 'engine.model.retry',
   'engine.thinking.refused', // the Settings page says some services send no thinking; the log keeps the warning
+  'engine.scans.read', // the Technical log keeps how the pages were read
   ...SETTING_UP, 'engine.model.no_answer', 'engine.model.quiet', 'engine.model.answering', // said on the live line; the Technical log keeps them
 ]); // prettier-ignore
 // A plan update that changed the steps themselves, not only their ticks.

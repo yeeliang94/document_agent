@@ -127,6 +127,10 @@ class FakeBox:
     async def open(cls, settings, name, memory='4g'):
         yield cls.made.setdefault(name.split('-')[0], cls())
 
+    @classmethod
+    async def create(cls, settings, name, memory='4g'):
+        return cls.made.setdefault(name.split('-')[0], cls())
+
     async def upload_bytes(self, filename, data):
         self.uploads[filename] = data
         return f'/mnt/data/{filename}'

@@ -35,7 +35,6 @@ MODEL_LONG_SIDE = 2048  # pixels: the model shrinks a picture's longer side to t
 OVERVIEW_COLUMNS, OVERVIEW_ROWS = 4, 3  # pages per overview picture
 MAX_ENLARGE = 3  # a small picture file is enlarged at most this many times for a close look
 OVERLAP = 0.04  # of a page: how far the close-up quarters overlap, so a line on the cut is in both
-MAX_PNG = 700_000  # bytes; a larger picture (a scan, a photo) is sent as a JPEG to stay under the model's URL limit
 CONVERT_SECONDS = 120  # a fixed safety stop for Word or LibreOffice, not a choice the person makes
 WORD = {'.docx', '.doc', '.docm', '.rtf'}
 # Wider than the file preview's list: scans often come as TIFF, which the agent can read though a browser cannot.
@@ -45,7 +44,7 @@ _CONVERT_LOCK = threading.Lock()  # one Word or LibreOffice at a time: neither l
 
 @dataclass
 class Pages:
-    images: list[bytes] = field(default_factory=list)  # PNG, or JPEG for a large scan or photo
+    images: list[bytes] = field(default_factory=list)  # JPEG
     shown: str = ''  # what the pictures cover, e.g. "pages 2-5 of 12"
     notes: list[str] = field(default_factory=list)
 
@@ -75,10 +74,8 @@ def parse_pages(text: str, count: int) -> tuple[list[int], list[str]]:
 
 
 def _encode(image: Image.Image) -> bytes:
-    out = io.BytesIO()
-    image.save(out, 'PNG', optimize=True)
-    if out.tell() <= MAX_PNG:
-        return out.getvalue()
+    """A page or picture as a JPEG: a third fewer bytes than PNG for a scan, in every later request of the run. The
+    model counts a picture by its pixels, so this saves bytes on the way, not tokens."""
     out = io.BytesIO()
     image.convert('RGB').save(out, 'JPEG', quality=85)
     return out.getvalue()

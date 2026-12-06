@@ -17,6 +17,7 @@ import asyncio
 import base64
 import hashlib
 import re
+import zipfile
 from pathlib import Path, PurePosixPath
 
 from agents import ToolOutputImage, ToolOutputText
@@ -85,6 +86,27 @@ def _pages_items(local: Path, label: str, part: str, detail: str, convert_to: Pa
     return items, sum(tokens(png) for png in drawn.images)
 
 
+def _from_packet(job, path: str) -> bytes | None:
+    """A packet file's bytes from the copy on this machine, which saves a download from the sandbox (about 5 seconds
+    each). None for anything else: outputs, files the agent made, or a path the packet does not have."""
+    files = getattr(job, 'files', None)
+    zip_path = getattr(job, 'zip_path', None)
+    if not files or zip_path is None or not path.startswith(DATA_DIR + '/packet/'):
+        return None
+    name = path.removeprefix(DATA_DIR + '/packet/')
+    by_path = {f['path']: f for f in files}
+    entry = by_path.get(name) or by_path.get(name.partition('/')[2])  # extracted with the zip's top folder kept
+    if entry is None:
+        return None
+    try:
+        if entry.get('local'):  # added during the run, kept on this machine
+            return Path(entry['local']).read_bytes()
+        with zipfile.ZipFile(zip_path) as archive:
+            return archive.read(entry['member'])
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return None
+
+
 async def look(job, file: str, sheet: str = '', part: str = '', detail: str = 'normal') -> list:
     """Pictures of one file as it is now in the sandbox, for the look_at_file tool."""
     path = _sandbox_path(file)
@@ -97,7 +119,9 @@ async def look(job, file: str, sheet: str = '', part: str = '', detail: str = 'n
         return [ToolOutputText(text=f'{label} cannot be drawn: pictures are made of workbooks (.xlsx, .xlsm), PDFs, '
                                     'Word documents and picture files. Read this one with code.')]  # fmt: skip
     try:
-        data = await job.main.download(path)
+        data = await asyncio.to_thread(_from_packet, job, path)
+        if data is None:
+            data = await job.main.download(path)
     except FileNotFoundError:
         return [ToolOutputText(text=f'{path} is not in the sandbox. Check the path; files your code made or '
                                     'extracted are under /mnt/data/.')]  # fmt: skip
