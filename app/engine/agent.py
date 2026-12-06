@@ -249,8 +249,8 @@ SCOUT_LINE = (
 )
 # How the lead reads scans: from the readings made before it started (reader.py), or, with none, by eye.
 SCAN_LINE_READ = (
-    "Every page of the packet's PDFs and picture files, and each picture inside a Word file, has already been read "
-    'by eye for you. The readings are in {readings}, a zip: extract it to /mnt/data/readings and start with index.md, '
+    "Every page of the packet's PDFs and picture files, and each picture inside a .docx file, has already been read "
+    'by eye for you, except what index.md lists as not read. The readings are in {readings}, a zip: extract it to /mnt/data/readings and start with index.md, '
     'which lists each file with how sure the reader was and what it could not read for certain; each file\'s reading '
     'is at its packet path plus ".md". Work from the readings as you would from the pages: they keep every word and '
     'figure as printed, so read them with code like any text. Settle a doubt (a page not rated sure, figures that '
@@ -259,7 +259,8 @@ SCAN_LINE_READ = (
     'included, is a doubt to settle, not the answer. Look at a page yourself with look_at_file only when that does not settle '
     'it: each picture you look at stays in this conversation and is sent again with every later step. A file the '
     'readings do not cover (listed as not read, or added later) you read by eye with look_at_file. A figure you '
-    'still cannot be sure of goes into the output as read, with a note for the person to confirm it.'
+    'still cannot be sure of is an unclear fact like any other: ask the person if it decides the outcome, otherwise '
+    'put it in as read with a note for them to confirm.'
 )
 SCAN_LINE_LOOK = (
     "You read a scan, a photo or a page's layout by eye: look at it with look_at_file, or show it from your code (you "
@@ -1396,7 +1397,9 @@ async def review(job: Job, round_number: int, changes: list[str]) -> dict:
 READ_EVENTS = 10  # progress lines while pages are read, at most (plus the first and the last)
 
 
-async def _read_packet(settings: Settings, zip_path: Path, files: list[dict], keep: Path, store: RunStore):
+async def _read_packet(
+    settings: Settings, zip_path: Path, files: list[dict], keep: Path, store: RunStore, budget: int | None = None
+):
     """The packet's pages, read (reader.py); None when it has none. A failure leaves the lead to look by eye."""
     started = time.monotonic()
     try:
@@ -1411,8 +1414,9 @@ async def _read_packet(settings: Settings, zip_path: Path, files: list[dict], ke
                 step['last'] = done
                 store.event('scans.reading', done=done, pages=to_read, before=before)
 
-        readings = await reader.read_all(settings, pages, keep, said)
-        found = reader.Readings(pages, readings, skipped, fresh=sum(1 for r in readings.values() if r.usage),
+        readings = await reader.read_all(settings, pages, keep, said, budget)
+        fresh = sum(1 for r in readings.values() if r.usage or r.confidence == 'not read')
+        found = reader.Readings(pages, readings, skipped, fresh=fresh,
                                 seconds=time.monotonic() - started)  # fmt: skip
         store.event('scans.read', **reader.summary(found))
         return found
@@ -1543,7 +1547,8 @@ async def run_job(
             await asyncio.to_thread((store.dir / 'input' / 'skills.zip').write_bytes, packed)
         # The pages are read while the sandbox opens and the files go in, so reading adds little to the wait.
         keep_readings = readings_dir or runs_root.parent / 'readings'
-        reading = asyncio.create_task(_read_packet(settings, zip_copy, files, keep_readings, store))
+        budget = int(max_tokens * reader.BUDGET_SHARE)
+        reading = asyncio.create_task(_read_packet(settings, zip_copy, files, keep_readings, store, budget))
         async with _workspace(settings, f'job-{store.id}', memory, warm_key, reuse_warm, store) as (main, earlier, keep):
             store.save_record(container=main.id, sandbox_reused=bool(earlier))
             changed: list[str] = []  # inputs uploaded again into a sandbox kept from the last run

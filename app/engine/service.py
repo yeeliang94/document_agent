@@ -58,13 +58,14 @@ MESSAGES = {
     'scans.read': lambda d: (
         (
             f'Read {count(d.get("pages"), "page")} in {d.get("seconds")} s'
-            if d.get('read_now') == d.get('pages')
+            if d.get('read_now') == d.get('pages') and not d.get('not_read')
             else f'Read {count(d.get("read_now"), "new page")} in {d.get("seconds")} s and used earlier readings of '
             f'{d.get("pages", 0) - d.get("read_now", 0)}'
-            if d.get('read_now')
+            if d.get('read_now') or d.get('not_read')
             else f'Used the earlier readings of {count(d.get("pages"), "page")}'
         )
-        + f': {d.get("sure")} sure, {d.get("doubts")} with doubts the agent will check'
+        + f': {d.get("sure")} sure, {d.get("doubts") - (d.get("not_read") or 0)} with doubts the agent will check'
+        + (f', {d.get("not_read")} not read, which the agent will look at itself' if d.get('not_read') else '')
         + (f'; {count(len(d.get("skipped") or []), "file")} could not be read' if d.get('skipped') else '')
     ),
     'scans.failed': lambda d: 'Could not read the scans ahead; the agent will look at them itself',
@@ -794,7 +795,7 @@ class SandboxEngine:
                 rules_held_before=job.get('rules_held') if resume and not job.get('start_over') else None,  # as read before run() cleared it
                 # A follow-up carries on in the sandbox the last run left open, unless the user set the work aside.
                 warm_key=spec.id,
-                reuse_warm=bool(resume) and not job.get('start_over'),
+                reuse_warm=bool(resume) and not job.get('start_over') and not job.get('resume_from'),
                 readings_dir=self.store.root / 'readings',
                 echo=lambda _: None,
             )

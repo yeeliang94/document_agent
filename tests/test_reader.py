@@ -193,7 +193,7 @@ def test_the_lead_asks_about_a_page_in_words_and_pays_for_it(tmp_path):
     said = ask(job, file='/mnt/data/packet/docs/receipt.png', page=1, question='What is the total?')
     assert said == 'The total is MYR 65.00, printed at the bottom.'
     assert 'What is the total?' in responses.calls[0]['input'][0]['content'][0]['text']
-    assert job.reader_usage == [{'input_tokens': 1000, 'cached_tokens': 0, 'output_tokens': 200}]
+    assert job.reader_usage == [{'requests': 1, 'input_tokens': 1000, 'cached_input_tokens': 0, 'output_tokens': 200}]
     assert events == [('page.asked', {'file': 'docs/receipt.png', 'page': 1, 'question': 'What is the total?'})]
 
 
@@ -232,7 +232,7 @@ def test_a_page_the_reader_is_not_sure_of_is_read_again_and_each_disagreement_be
     again = responses.calls[1]['input'][0]['content']
     assert 'four overlapping enlarged quarters' in again[0]['text'] and len(again) == 5  # the prompt, four quarters
     assert 'the first reads 960.00, CP-3200, the second 980.00, CP-3302' in reading.unsure
-    assert reading.usage == {'input_tokens': 2000, 'cached_tokens': 0, 'output_tokens': 400}
+    assert reading.usage == {'requests': 2, 'input_tokens': 2000, 'cached_input_tokens': 0, 'output_tokens': 400}
 
     agreeing = Answers('Total 12.50\nConfidence: medium\nUnsure: faint', 'Total 12.50\nConfidence: high\nUnsure: none')
     other = reader.Page('scans/other.png', 1, jpeg_page('faint'))
@@ -242,3 +242,73 @@ def test_a_page_the_reader_is_not_sure_of_is_read_again_and_each_disagreement_be
     sure = Responses()
     asyncio.run(reader.read_all(settings_with(sure), [reader.Page('a.png', 1, b'\xff\xd8 clear')], tmp_path))
     assert len(sure.calls) == 1  # a page read with no doubt is read once
+
+
+def test_a_failed_second_reading_keeps_the_first_with_its_doubt_and_is_not_kept_for_later(tmp_path):
+    page = reader.Page('scans/invoice.png', 1, jpeg_page())
+    responses = Responses('TOTAL 960.00\nConfidence: medium\nUnsure: none')
+    first = responses.create
+
+    async def second_fails(**request):
+        if responses.calls:
+            responses.calls.append(request)
+            raise refused(400)
+        return await first(**request)
+
+    responses.create = second_fails
+    reading = asyncio.run(reader.read_all(settings_with(responses), [page], tmp_path))[page.key]
+    assert reading.confidence == 'medium' and 'TOTAL 960.00' in reading.text
+    assert 'A second reading failed (APIStatusError)' in reading.unsure and reading.usage['requests'] == 1
+    assert not any(tmp_path.rglob('*.json'))  # tried again in full on the next run
+
+
+def test_any_error_on_one_page_leaves_that_page_not_read_and_keeps_the_others(tmp_path):
+    good, bad = reader.Page('a.png', 1, b'\xff\xd8 a'), reader.Page('b.png', 1, b'\xff\xd8 b')
+    responses = Responses(fail=[ValueError('odd answer')])
+    readings = asyncio.run(reader.read_all(settings_with(responses), [bad, good], tmp_path))
+    assert readings[bad.key].confidence == 'not read' and 'ValueError' in readings[bad.key].unsure
+    assert readings[good.key].confidence == 'high'
+
+
+def test_reading_stops_starting_pages_once_its_token_budget_is_used(tmp_path, monkeypatch):
+    monkeypatch.setattr(reader, 'AT_ONCE', 1)
+    pages = [reader.Page(f'{n}.png', 1, f'\xff\xd8 {n}'.encode()) for n in range(3)]
+    responses = Responses()
+    readings = asyncio.run(reader.read_all(settings_with(responses), pages, tmp_path, budget=1500))
+    assert len(responses.calls) == 2  # 1,200 tokens after the first page, 2,400 after the second
+    assert sum(r.confidence == 'not read' for r in readings.values()) == 1
+    assert any('token limit' in r.unsure for r in readings.values())
+
+
+def test_readings_of_another_model_are_not_reused(tmp_path):
+    page = reader.Page('a.png', 1, b'\xff\xd8 a')
+    asyncio.run(reader.read_all(settings_with(Responses()), [page], tmp_path))
+    other = Responses()
+    asyncio.run(
+        reader.read_all(SimpleNamespace(client=lambda: SimpleNamespace(responses=other), model='new'), [page], tmp_path)
+    )
+    assert len(other.calls) == 1
+
+
+def test_the_same_readings_make_the_same_zip_and_unreadable_pictures_are_listed(tmp_path):
+    zip_path = packet(tmp_path)
+    pages, skipped = reader.collect(zip_path, inventory(zip_path))
+    readings = asyncio.run(reader.read_all(settings_with(Responses()), pages, tmp_path / 'kept'))
+    found = reader.Readings(pages, readings, skipped)
+    first = reader.bundle(found)
+    import time as clock
+
+    clock.sleep(2.1)  # a zip entry's time is kept to two seconds
+    assert reader.bundle(found) == first
+
+    word = io.BytesIO()
+    with zipfile.ZipFile(word, 'w') as docx:
+        docx.writestr('word/media/image1.emf', b'not a picture Pillow opens')
+    path = tmp_path / 'other.zip'
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr('letter.docx', word.getvalue())
+        archive.writestr('old.doc', b'x')
+        archive.writestr('inner.zip', b'x')
+    pages, skipped = reader.collect(path, inventory(path))
+    assert pages == [] and len(skipped) == 3
+    assert any('image1.emf' in s for s in skipped) and any(s.startswith('old.doc') for s in skipped)

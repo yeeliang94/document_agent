@@ -21,6 +21,7 @@ file reads nothing again.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
@@ -29,14 +30,15 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from openai import APIConnectionError, APIError, APIStatusError
+from openai import APIConnectionError, APIStatusError
 from PIL import Image, ImageOps
 
 from .. import page_picture
 from ..preview import PDF_LOCK
 from .endpoint import Settings
+from .pictures import MAX_URL, smaller
 
-AT_ONCE = 8  # pages read at the same time; a gateway that says it is busy gets fewer (see _call)
+AT_ONCE = 8  # pages read at the same time in one run; a busy gateway is waited for and tried again (see _call)
 WAITS = (2, 10, 30)  # seconds before each retry of a busy or failed call
 DRAW_SIDE = 3200  # pixels along a page's longer side when drawn, before its margins are cut off
 SEND_SIDE = 2048  # the model shrinks a picture's longer side to this, so no larger is sent
@@ -46,6 +48,7 @@ SMALLEST = 200  # pixels: a picture in a Word file smaller than this on both sid
 TEXT_LIMIT = 8000  # characters of a page's text layer sent with it
 EFFORT = 'low'  # reading needs care, not long thought; tried live on 43 pages
 VERSION = 3  # change when the prompt, the drawing or the checking changes, so earlier readings are not reused
+BUDGET_SHARE = 0.5  # reading stops starting pages once it has used this share of the run's token limit
 QUARTER_SIDE = 1600  # pixels along a quarter's longer side for the second reading
 OVERLAP = 0.06  # of a page: how far the quarters overlap, so a line on a cut is whole in one of them
 # A figure or code: amounts, dates, invoice and account numbers. A page the reader is not sure of is read a second
@@ -54,6 +57,9 @@ OVERLAP = 0.06  # of a page: how far the quarters overlap, so a line on a cut is
 # blurred invoice gave the same wrong number twice).
 FIGURE = re.compile(r'[A-Za-z]{0,6}[-/#]?\d[\d\-/.,:]*\d|\d')
 DOCUMENTS = {'.pdf'} | page_picture.IMAGES | {'.docx', '.docm'}
+# Files that may hold pictures the reader does not reach, listed as not read so the lead knows to look.
+OTHERS = {'.zip': 'a zip inside the packet; its files were not read', '.doc': 'any pictures in it were not read',
+          '.rtf': 'any pictures in it were not read'}  # fmt: skip
 
 PROMPT = """You read one page of a business document for an accountant who cannot see it. Write down everything on the page in Markdown, in reading order:
 - every word, name, date, number and amount exactly as printed or written; never correct, total or reformat a figure
@@ -199,8 +205,9 @@ def _image_pages(name: str, data: bytes) -> list[Page]:
     return pages
 
 
-def _word_pictures(name: str, data: bytes) -> list[Page]:
-    """The pictures inside a Word file, in the order Word keeps them. Its text is read by code, as before."""
+def _word_pictures(name: str, data: bytes, skipped: list[str]) -> list[Page]:
+    """The pictures inside a Word file, in the order Word keeps them. Its text is read by code, as before. A picture
+    that cannot be drawn is added to skipped."""
     pages = []
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         media = sorted(n for n in archive.namelist() if n.startswith('word/media/'))
@@ -211,12 +218,13 @@ def _word_pictures(name: str, data: bytes) -> list[Page]:
                         continue
                     picture = _trimmed(opened.copy())
             except Exception:  # noqa: BLE001 - a drawing format Pillow cannot open (EMF, WMF) is left to the agent
+                skipped.append(f'{name}, {PurePosixPath(member).name} (a picture kind the reader cannot draw)')
                 continue
             pages.append(Page(name, len(pages) + 1, picture, what='picture'))
     return pages
 
 
-def draw(name: str, data: bytes) -> list[Page]:
+def draw(name: str, data: bytes, skipped: list[str] | None = None) -> list[Page]:
     """The pages of one packet file to read; none for a kind of file code reads better."""
     suffix = PurePosixPath(name).suffix.lower()
     if suffix == '.pdf':
@@ -224,7 +232,7 @@ def draw(name: str, data: bytes) -> list[Page]:
     if suffix in page_picture.IMAGES:
         return _image_pages(name, data)
     if suffix in ('.docx', '.docm'):
-        return _word_pictures(name, data)
+        return _word_pictures(name, data, [] if skipped is None else skipped)
     return []
 
 
@@ -233,10 +241,13 @@ def collect(zip_path: Path, files: list[dict]) -> tuple[list[Page], list[str]]:
     pages, skipped = [], []
     with zipfile.ZipFile(zip_path) as archive:
         for entry in files:
-            if entry.get('junk') or PurePosixPath(entry['path']).suffix.lower() not in DOCUMENTS:
+            suffix = PurePosixPath(entry['path']).suffix.lower()
+            if not entry.get('junk') and suffix in OTHERS:
+                skipped.append(f'{entry["path"]} ({OTHERS[suffix]})')
+            if entry.get('junk') or suffix not in DOCUMENTS:
                 continue
             try:
-                pages += draw(entry['path'], archive.read(entry['member']))
+                pages += draw(entry['path'], archive.read(entry['member']), skipped)
             except Exception as error:  # noqa: BLE001 - a damaged or locked file is the agent's to look into
                 skipped.append(f'{entry["path"]} ({type(error).__name__}: {error})'[:200])
     return pages, skipped
@@ -260,10 +271,11 @@ async def _call(client, model: str, prompt: str, picture: bytes | list[bytes], g
     import base64
 
     pictures = picture if isinstance(picture, list) else [picture]
+    urls = ['data:image/jpeg;base64,' + base64.b64encode(p).decode() for p in pictures]
+    urls = [smaller(u) or u if len(u) > MAX_URL else u for u in urls]  # a grainy photo can be over the service's limit
     content = [{'type': 'input_text', 'text': prompt}] + [
-        {'type': 'input_image', 'image_url': 'data:image/jpeg;base64,' + base64.b64encode(p).decode(), 'detail': 'high'}
-        for p in pictures
-    ]  # fmt: skip
+        {'type': 'input_image', 'image_url': u, 'detail': 'high'} for u in urls
+    ]
     for wait in (*WAITS, None):
         try:
             async with gate:
@@ -282,8 +294,8 @@ async def _call(client, model: str, prompt: str, picture: bytes | list[bytes], g
 def _usage(response) -> dict:
     usage = response.usage
     details = getattr(usage, 'input_tokens_details', None)
-    return {'input_tokens': usage.input_tokens, 'cached_tokens': getattr(details, 'cached_tokens', 0) or 0,
-            'output_tokens': usage.output_tokens}  # fmt: skip
+    return {'requests': 1, 'input_tokens': usage.input_tokens,
+            'cached_input_tokens': getattr(details, 'cached_tokens', 0) or 0, 'output_tokens': usage.output_tokens}  # fmt: skip
 
 
 def _figures(text: str) -> set[str]:
@@ -312,15 +324,25 @@ def _doubt(reading: Reading) -> bool:
     return reading.confidence != 'high' or bool(reading.unsure)
 
 
-async def read_all(settings: Settings, pages: list[Page], keep: Path, on_progress=None) -> dict[str, Reading]:
-    """Read every page not read before, AT_ONCE at a time. on_progress(done, to_read, read_before) after each."""
+def _kept(keep: Path, model: str, key: str) -> Path:
+    """Where a page's reading is kept: by the page's fingerprint and the model that read it."""
+    name = hashlib.sha256(f'{model}|{key}'.encode()).hexdigest()
+    return keep / name[:2] / f'{name}.json'
+
+
+async def read_all(
+    settings: Settings, pages: list[Page], keep: Path, on_progress=None, budget: int | None = None
+) -> dict[str, Reading]:
+    """Read every page not read before, AT_ONCE at a time. on_progress(done, to_read, read_before) after each.
+    Once the readings have used budget tokens, the pages not yet started are left not read."""
     loop = asyncio.get_running_loop()
     readings: dict[str, Reading] = {}
     to_read: dict[str, Page] = {}
+    spent = 0
     for page in pages:
         if page.key in readings or page.key in to_read:
             continue
-        kept = keep / page.key[:2] / f'{page.key}.json'
+        kept = _kept(keep, settings.model, page.key)
         if kept.exists():
             readings[page.key] = Reading(**{**json.loads(kept.read_text(encoding='utf-8')), 'usage': {}})
         else:
@@ -332,22 +354,39 @@ async def read_all(settings: Settings, pages: list[Page], keep: Path, on_progres
     client = settings.client()
 
     async def one(key: str, page: Page):
-        nonlocal done
+        nonlocal done, spent
         prompt = PROMPT + (WITH_TEXT.format(text=page.text) if page.text else '')
         try:
+            async with gate:  # the budget is checked as each page starts, not when it was queued
+                if budget is not None and spent >= budget:
+                    raise Spent()
             response = await _call(client, settings.model, prompt, page.picture, gate)
             reading = _parse(response.output_text or '')
             reading.usage = _usage(response)
-            if _doubt(reading):  # a page the reader is not sure of is read again, and the two compared
-                quarters = await loop.run_in_executor(None, _quarters, page.picture)
-                again = await _call(client, settings.model, QUARTERS + prompt, quarters, gate)
-                reading = _compare(reading, again.output_text or '')
-                reading.usage = {k: v + _usage(again)[k] for k, v in reading.usage.items()}
-            kept = keep / key[:2] / f'{key}.json'
-            record = {'text': reading.text, 'confidence': reading.confidence, 'unsure': reading.unsure}
-            await loop.run_in_executor(None, _write, kept, record)
-        except APIError as error:
+            spent += reading.usage['input_tokens'] + reading.usage['output_tokens']
+        except Spent:
+            reading = Reading(
+                '', 'not read', f"Reading stopped at its share of the run's token limit before this {page.what}."
+            )
+        except Exception as error:  # noqa: BLE001 - one page the reader cannot read is the lead's to look at
             reading = Reading('', 'not read', f'The reader could not read this {page.what}: {type(error).__name__}.')
+        if reading.confidence != 'not read':
+            whole = True
+            if _doubt(reading):  # a page the reader is not sure of is read again, and the two compared
+                try:
+                    quarters = await loop.run_in_executor(None, _quarters, page.picture)
+                    again = await _call(client, settings.model, QUARTERS + prompt, quarters, gate)
+                    extra = _usage(again)
+                    spent += extra['input_tokens'] + extra['output_tokens']
+                    reading = _compare(reading, again.output_text or '')
+                    reading.usage = {k: v + extra[k] for k, v in reading.usage.items()}
+                except Exception as error:  # noqa: BLE001 - the first reading still stands, with its doubt said
+                    whole = False
+                    reading.unsure = f'{reading.unsure} A second reading failed ({type(error).__name__}).'.strip()
+            if whole:  # kept only when complete, so a later run tries the second reading again
+                record = {'text': reading.text, 'confidence': reading.confidence, 'unsure': reading.unsure}
+                with contextlib.suppress(OSError):
+                    await loop.run_in_executor(None, _write, _kept(keep, settings.model, key), record)
         readings[key] = reading
         done += 1
         if on_progress:
@@ -355,6 +394,10 @@ async def read_all(settings: Settings, pages: list[Page], keep: Path, on_progres
 
     await asyncio.gather(*(one(key, page) for key, page in to_read.items()))
     return readings
+
+
+class Spent(Exception):
+    """Reading's share of the run's tokens is used up."""
 
 
 def _write(path: Path, record: dict) -> None:
@@ -398,14 +441,19 @@ def bundle(found: Readings) -> bytes:
                 parts += [f'## {page.label.capitalize()}', '', reading.text or f'(not read: {reading.unsure})', '']
                 if _doubt(reading):
                     doubts.append(f'{page.label} ({reading.confidence}): {reading.unsure or "no reason given"}')
-            archive.writestr(f'{file}.md', '\n'.join(parts))
+            _add(archive, f'{file}.md', '\n'.join(parts))
             kind = 'picture' if pages[0].what == 'picture' else 'page'
             head = f'- {file}: {len(pages)} {kind}{"" if len(pages) == 1 else "s"}'
             index.append(head + (', all sure' if not doubts else '; doubts: ' + ' | '.join(doubts)))
         if found.skipped:
             index += ['', 'Not read (look at these yourself):'] + [f'- {s}' for s in found.skipped]
-        archive.writestr('index.md', '\n'.join(index) + '\n')
+        _add(archive, 'index.md', '\n'.join(index) + '\n')
     return buffer.getvalue()
+
+
+def _add(archive: zipfile.ZipFile, name: str, text: str) -> None:
+    """One entry with a fixed date, so the same readings make the same zip and a follow-up need not upload it again."""
+    archive.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), text, zipfile.ZIP_DEFLATED)
 
 
 def summary(found: Readings) -> dict:

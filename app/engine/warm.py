@@ -30,6 +30,7 @@ class Parked:
     uploads: dict[str, tuple[str, str]] = field(default_factory=dict)  # name: (fingerprint, path in the sandbox)
     outputs: str = ''  # fingerprint of the saved outputs the sandbox's outputs folder matches; '' if it may not
     until: float = 0.0
+    wanted: bool = False  # set by the run once it ends well, so the sandbox is kept for the next one
     timer: asyncio.Task | None = None
 
 

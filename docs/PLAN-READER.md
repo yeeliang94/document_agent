@@ -10,7 +10,7 @@ Today the lead agent reads every scan by looking at pictures of it. Each picture
 
 The change has two parts:
 - **Reader.** Before the lead starts, small readers read every scanned page and picture in parallel, outside the workspace. The lead gets their readings as text files in the workspace and works from them. It can still look at a page itself when a reading is unsure.
-- **Warm workspace.** After a run, the workspace stays open for a set time (20 minutes by default). A follow-up in that time carries on in the same workspace, with the agent's files and scripts in place, instead of starting over.
+- **Warm workspace.** After a run, the workspace stays open for 18 minutes. A follow-up in that time carries on in the same workspace, with the agent's files and scripts in place, instead of starting over.
 
 ## What the live test showed (6 Dec 2026, direct OpenAI, gpt-6-luna at low thinking)
 
@@ -75,7 +75,7 @@ The app decides these itself, so none is a setting:
   - Verify: a live run shows the status line, the readings are under `/mnt/data/readings/`, and the reader's tokens appear in the run's totals.
 - [x] **Step 3: The lead works from readings.** Change the briefing lines about scans. Add ask_about_page. Draw packet pictures from this computer.
   - Verify: tests for ask_about_page and the local drawing. Then a live run on the 51-file packet, compared with the baseline (13 min, 3.0M tokens, 42 looks). Expect far fewer looks and tokens, and the same rows in the output.
-- [x] **Step 4: Warm workspace.** When a run ends, keep its workspace instead of deleting it, until the setting's minutes pass. Keep it alive meanwhile. A follow-up inside that time reuses it. It uploads only what changed (new files, outputs edited since) and skips the rest. The follow-up's briefing says the earlier files, scripts and readings are still in place. After the time is up, or if the workspace has gone, start fresh as today. Delete any kept workspaces when the app shuts down. Any OpenAI deletes by itself after 20 idle minutes, so none are left behind.
+- [x] **Step 4: Warm workspace.** When a run ends, keep its workspace instead of deleting it, for 18 minutes (OpenAI deletes an idle workspace after 20). A follow-up inside that time reuses it. It uploads only what changed (new files, outputs edited since) and skips the rest. The follow-up's briefing says the earlier files, scripts and readings are still in place. After the time is up, or if the workspace has gone, start fresh as today. Delete any kept workspaces when the app shuts down. Any OpenAI deletes by itself after 20 idle minutes, so none are left behind.
   - Verify: tests for reuse, expiry and gone-away. A live follow-up ("add a payment method column") is compared with the baseline: 33 s to the first step and 7.5 min in total.
 - [x] **Step 5: Settings.** Dropped: the owner chose fixed defaults (see above).
 - [x] **Step 6: Full checks.** Run the whole test suite and the build, then ship-review.
@@ -84,6 +84,6 @@ The app decides these itself, so none is a setting:
 ## Risks
 
 - **A misreading the lead trusts.** Guarded by sharper pages, the reader's self-check against totals, its own list of doubts, and the lead checking readings against other sources (for example, the Excel beside a scan). It is not zero: handwriting and faint stamps are the weak spots.
-- **Reader calls through the gateway.** Eight calls at once may meet the gateway's rate limits. "Pages read at once" lowers that.
-- **Cost of the warm workspace.** OpenAI bills a workspace while it is open. Twenty idle minutes after each run is a small charge; 0 turns it off.
+- **Reader calls through the gateway.** Eight calls at once may meet the gateway's rate limits. Each busy answer is waited for and tried again three times; a page still refused is left for the agent to look at.
+- **Cost of the warm workspace.** OpenAI bills a workspace while it is open. Eighteen idle minutes after each run is a small charge.
 - **The other agent's work.** It has uncommitted edits in `app/engine/agent.py` (one briefing line) and in `web/pages.js`. This work is done on its own branch from `design-fixes` and merged after, so neither overwrites the other.

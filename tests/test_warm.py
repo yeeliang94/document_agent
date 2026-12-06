@@ -72,3 +72,7 @@ def test_the_outputs_fingerprint_changes_with_any_file_or_name(tmp_path):
     (tmp_path / 'a.xlsx').rename(tmp_path / 'b.xlsx')
     assert len({first, second, warm.outputs_fingerprint(tmp_path)}) == 3
     assert warm.outputs_fingerprint(tmp_path / 'missing') == warm.outputs_fingerprint(tmp_path / 'also-missing')
+
+
+def test_a_new_parked_sandbox_is_not_wanted_until_the_run_says_so():
+    assert warm.Parked(Box(), '4g').wanted is False
