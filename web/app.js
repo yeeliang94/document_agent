@@ -850,6 +850,11 @@ document.addEventListener('click', async (e) => {
     else if ((el = target('[data-act-code]'))) {
       state.actCode = true;
       render();
+    } else if ((el = target('[data-startup]'))) {
+      // The start-up steps: the panel while the run starts, or the line they fold into once the agent started.
+      const key = el.dataset.startup;
+      state.toggled.set(key, el.getAttribute('aria-expanded') !== 'true');
+      slide(key, state.toggled.get(key));
     } else if ((el = target('[data-plan]'))) {
       keepPlanOpen(el.getAttribute('aria-expanded') !== 'true');
       slide('plan', state.planOpen);

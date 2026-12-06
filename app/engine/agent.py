@@ -1405,16 +1405,24 @@ async def _read_packet(
     try:
         pages, skipped = await asyncio.to_thread(reader.collect, zip_path, files)
         if not pages and not skipped:
+            store.event('scans.none')
             return None
-        step = {'last': -1}
+        step = {'last': -1, 'now': None}
 
         def said(done: int, to_read: int, before: int) -> None:
+            step['now'] = (done, to_read, before)
             every = max(1, to_read // READ_EVENTS)
             if done in (0, to_read) or done - step['last'] >= every:
                 step['last'] = done
                 store.event('scans.reading', done=done, pages=to_read, before=before)
 
-        readings = await reader.read_all(settings, pages, keep, said, budget)
+        try:
+            readings = await reader.read_all(settings, pages, keep, said, budget)
+        except asyncio.CancelledError:  # paused or stopped: say exactly how many pages are read and kept
+            if step['now'] and step['now'][0] != step['last']:
+                done, to_read, before = step['now']
+                store.event('scans.reading', done=done, pages=to_read, before=before)
+            raise
         fresh = sum(1 for r in readings.values() if r.usage or r.confidence == 'not read')
         found = reader.Readings(pages, readings, skipped, fresh=fresh,
                                 seconds=time.monotonic() - started)  # fmt: skip
@@ -1425,23 +1433,65 @@ async def _read_packet(
         return None
 
 
+STOP_POLL_SECONDS = 1.0
+
+
+class _Stopping:
+    asked: str | None = None  # 'paused' or 'cancelled' once the user asked, while the run was setting up
+
+
 @contextlib.asynccontextmanager
-async def _workspace(settings: Settings, name: str, memory: str, key: str | None, reuse: bool, store: RunStore):
+async def _stoppable(control: Control):
+    """Pause and Stop while the run sets up: the step under way is cut off within a second, and RunStopped raised.
+    What was done is kept: pages read are cached (reader.py), and the workspace is kept with the files already in it
+    (_workspace), so Continue picks up where the run was. Once the agent runs, it stops between its steps instead."""
+    task = asyncio.current_task()
+    stopping = _Stopping()
+
+    async def watch():
+        while (asked := control.stop_requested()) not in ('paused', 'cancelled'):
+            await asyncio.sleep(STOP_POLL_SECONDS)
+        stopping.asked = asked
+        task.cancel()
+
+    watcher = asyncio.create_task(watch())
+    try:
+        yield stopping
+    except asyncio.CancelledError:
+        if stopping.asked and task.uncancel() == 0:
+            raise RunStopped(stopping.asked, None) from None
+        raise
+    finally:
+        watcher.cancel()
+
+
+@contextlib.asynccontextmanager
+async def _workspace(
+    settings: Settings, name: str, memory: str, key: str | None, reuse: bool, store: RunStore, stopping=None
+):
     """The run's sandbox: the one the job's last run left open (warm.py) when reuse allows, else a new one. Yields
     (sandbox, what was parked or None, what to park). Set keep.wanted and keep.outputs to park it when the run ends;
-    otherwise, or when the run fails with an error, it is deleted."""
+    otherwise, or when the run fails with an error, it is deleted. Paused or stopped while the run sets up (stopping,
+    from _stoppable), it is kept for the run that continues."""
     earlier = await warm.take(key, memory) if key and reuse else None
     if earlier:
         box = earlier.box
         store.event('sandbox.reused', container=box.id)
     else:
         store.event('sandbox.opening')
+        started = time.monotonic()
         box = await Sandbox.create(settings, name, memory)
-    keep = warm.Parked(box, memory, dict(earlier.uploads) if earlier else {})
+        store.event('sandbox.opened', container=box.id, seconds=round(time.monotonic() - started))
+    keep = warm.Parked(
+        box, memory, dict(earlier.uploads) if earlier else {}, outputs=earlier.outputs if earlier else ''
+    )
     try:
         yield box, earlier, keep
-    except BaseException:
-        await warm.delete(box)
+    except BaseException as exc:
+        if key and isinstance(exc, RunStopped) and stopping is not None and stopping.asked:
+            warm.park(key, keep)
+        else:
+            await warm.delete(box)
         raise
     if key and keep.wanted:
         warm.park(key, keep)
@@ -1525,6 +1575,7 @@ async def run_job(
         thinking=thinking,
         input_zip=spec.zip.name,
         deliverables=[d.name for d in spec.deliverables],
+        agent_started=False,
     )
     echo(f'Run {store.id} ({spec.id}, shape {shape}). Record: {store.dir}')
     status, error, result, job, final_check = 'failed', None, None, None, None
@@ -1532,62 +1583,76 @@ async def run_job(
     reviews: list[dict] = []
     reading = None
     try:
-        zip_copy = await asyncio.to_thread(store.add_input, spec.zip)
-        local_inputs = [store.add_input(path) for path in spec.inputs]
-        files = await asyncio.to_thread(inventory, zip_copy)
-        store.write_json('inventory.json', files)
-        store.save_record(files=len(files))
-        store.event('run.started', files=len(files), model=settings.model)
-        echo(f'{len(files)} files in the zip.')
-        packed = b''
-        if spec.skills:  # checked before a sandbox is opened: a run never starts without a skill it lists
-            packed = await asyncio.to_thread(load_skills, spec)
-            if len(packed) > UPLOAD_LIMIT:
-                raise ValueError(f'The skills of this job are larger than {UPLOAD_LIMIT // 1024**2} MB packed.')
-            await asyncio.to_thread((store.dir / 'input' / 'skills.zip').write_bytes, packed)
-        # The pages are read while the sandbox opens and the files go in, so reading adds little to the wait.
-        keep_readings = readings_dir or runs_root.parent / 'readings'
-        budget = int(max_tokens * reader.BUDGET_SHARE)
-        reading = asyncio.create_task(_read_packet(settings, zip_copy, files, keep_readings, store, budget))
-        async with _workspace(settings, f'job-{store.id}', memory, warm_key, reuse_warm, store) as (main, earlier, keep):
-            store.save_record(container=main.id, sandbox_reused=bool(earlier))
-            changed: list[str] = []  # inputs uploaded again into a sandbox kept from the last run
+        # Until the agent starts, Pause and Stop take effect within a second (_stoppable), and the run's time limit
+        # counts from here, so a hung step cannot hold the run. The workspace stays open past this block, for the agent.
+        deadline = asyncio.get_running_loop().time() + timeout_seconds
+        async with contextlib.AsyncExitStack() as stack:
+            async with asyncio.timeout_at(deadline), _stoppable(control) as stopping:
+                zip_copy = await asyncio.to_thread(store.add_input, spec.zip)
+                local_inputs = [store.add_input(path) for path in spec.inputs]
+                files = await asyncio.to_thread(inventory, zip_copy)
+                store.write_json('inventory.json', files)
+                store.save_record(files=len(files))
+                store.event('run.started', files=len(files), model=settings.model)
+                echo(f'{len(files)} files in the zip.')
+                packed = b''
+                if spec.skills:  # checked before a sandbox is opened: a run never starts without a skill it lists
+                    packed = await asyncio.to_thread(load_skills, spec)
+                    if len(packed) > UPLOAD_LIMIT:
+                        raise ValueError(f'The skills of this job are larger than {UPLOAD_LIMIT // 1024**2} MB packed.')
+                    await asyncio.to_thread((store.dir / 'input' / 'skills.zip').write_bytes, packed)
+                # The pages are read while the sandbox opens and the files go in, so reading adds little to the wait.
+                keep_readings = readings_dir or runs_root.parent / 'readings'
+                budget = int(max_tokens * reader.BUDGET_SHARE)
+                reading = asyncio.create_task(_read_packet(settings, zip_copy, files, keep_readings, store, budget))
+                main, earlier, keep = await stack.enter_async_context(
+                    _workspace(settings, f'job-{store.id}', memory, warm_key, reuse_warm, store, stopping))  # fmt: skip
+                store.save_record(container=main.id, sandbox_reused=bool(earlier))
+                changed: list[str] = []  # inputs uploaded again into a sandbox kept from the last run
+                sent: list[int] = []  # the size of each file uploaded, for the screen
 
-            async def put(name: str, data: bytes) -> str:
-                """Upload one input, unless the sandbox already holds the same bytes from the last run."""
-                mark = warm.fingerprint(data)
-                had = keep.uploads.get(name)
-                if had and had[0] == mark:
-                    return had[1]
-                path = await main.upload_bytes(name, data)
-                keep.uploads[name] = (mark, path)
-                if earlier:
-                    changed.append(f'{name} at {path}')
-                return path
+                async def put(name: str, data: bytes) -> str:
+                    """Upload one input, unless the sandbox already holds the same bytes from the last run."""
+                    mark = warm.fingerprint(data)
+                    had = keep.uploads.get(name)
+                    if had and had[0] == mark:
+                        return had[1]
+                    path = await main.upload_bytes(name, data)
+                    keep.uploads[name] = (mark, path)
+                    sent.append(len(data))
+                    if earlier:
+                        changed.append(f'{name} at {path}')
+                    return path
 
-            parts = await asyncio.to_thread(split_zip, zip_copy)
-            store.event('files.uploading', files=len(files), size=sum(p.stat().st_size for p in parts))
-            paths = [await put(part.name, await asyncio.to_thread(part.read_bytes))
-                     for part in parts]  # fmt: skip
-            remote = {'packet.zip': paths[0] if len(paths) == 1 else f'{len(paths)} zip parts: ' + ', '.join(paths)}
-            for path in local_inputs:
-                remote[path.name] = await put(path.name, await asyncio.to_thread(path.read_bytes))
-            if spec.skills:
-                remote['skills.zip'] = await put('skills.zip', packed)
-            if not any(d.template for d in spec.deliverables):  # a filled template keeps its own look
-                remote['house_style.py'] = await put('house_style.py', HOUSE_STYLE)
-            listing = [{'path': f['path'], 'bytes': f['bytes'], 'type': f['type']} for f in files]
-            inventory_path = await put('packet_files.json', json.dumps(listing, indent=1).encode())
-            found = await reading
-            if found:
-                bundled = await asyncio.to_thread(reader.bundle, found)
-                await asyncio.to_thread((store.dir / 'input' / 'readings.zip').write_bytes, bundled)
-                remote['readings.zip'] = await put('readings.zip', bundled)
-                store.save_record(readings=reader.summary(found))
-            card = goal_card(spec, remote, proof)
-            store.write_json('goal_card.json', {'card': card})
-            card_path = await put('goal_card.md', card.encode())
-            store.event('sandbox.ready', container=main.id, inputs=remote)
+                parts = await asyncio.to_thread(split_zip, zip_copy)
+                size = sum(p.stat().st_size for p in parts)
+                store.event('files.uploading', files=len(files), size=size)
+                paths, done = [], 0
+                for part in parts:  # a large packet goes up in parts: the screen shows how far it has got
+                    paths.append(await put(part.name, await asyncio.to_thread(part.read_bytes)))
+                    done += part.stat().st_size
+                    if done < size:
+                        store.event('files.uploading', files=len(files), size=size, done=done)
+                remote = {'packet.zip': paths[0] if len(paths) == 1 else f'{len(paths)} zip parts: ' + ', '.join(paths)}
+                for path in local_inputs:
+                    remote[path.name] = await put(path.name, await asyncio.to_thread(path.read_bytes))
+                if spec.skills:
+                    remote['skills.zip'] = await put('skills.zip', packed)
+                if not any(d.template for d in spec.deliverables):  # a filled template keeps its own look
+                    remote['house_style.py'] = await put('house_style.py', HOUSE_STYLE)
+                listing = [{'path': f['path'], 'bytes': f['bytes'], 'type': f['type']} for f in files]
+                inventory_path = await put('packet_files.json', json.dumps(listing, indent=1).encode())
+                store.event('files.uploaded', count=len(sent), size=sum(sent), reused=bool(earlier))
+                found = await reading
+                if found:
+                    bundled = await asyncio.to_thread(reader.bundle, found)
+                    await asyncio.to_thread((store.dir / 'input' / 'readings.zip').write_bytes, bundled)
+                    remote['readings.zip'] = await put('readings.zip', bundled)
+                    store.save_record(readings=reader.summary(found))
+                card = goal_card(spec, remote, proof)
+                store.write_json('goal_card.json', {'card': card})
+                card_path = await put('goal_card.md', card.encode())
+                store.event('sandbox.ready', container=main.id, inputs=remote)
             job = Job(
                 settings=settings,
                 store=store,
@@ -1680,8 +1745,9 @@ async def run_job(
             watch_quiet = asyncio.create_task(_watch_quiet(job, store))
             passed = False  # the work passed its checks; what follows (house rules, review) only improves it
             try:
-                async with asyncio.timeout(timeout_seconds) as clock:
+                async with asyncio.timeout_at(deadline) as clock:  # the time setting up took counts too
                     job.clock, job.time_limit = clock, timeout_seconds
+                    store.save_record(agent_started=True)  # a run stopped before this is carried on as a first run
                     store.event('stage.changed', stage=job.stage)  # the screen folds this run's work by stage
                     progress(job)
                     opening = 'Start the job.'
@@ -1800,11 +1866,16 @@ async def run_job(
             except Exception as exc:  # noqa: BLE001 - recorded; a run without its final files cannot be complete
                 error = (error + ' ' if error else '') + f'Final download failed: {type(exc).__name__}: {exc}'
                 status = 'partial' if status == 'complete' else status
+    except RunStopped as stopped:  # paused or stopped while setting up (_stoppable)
+        status = stopped.status
+    except TimeoutError:  # the time limit ran out while setting up
+        status, error, cut_short = 'stopped', f'Reached the {timeout_seconds // 60}-minute time limit.', 'time'
     except Exception as exc:  # noqa: BLE001 - recorded in run.json; the run folder keeps what was saved
         status, error = 'failed', f'{type(exc).__name__}: {exc}'
     finally:
         if reading is not None and not reading.done():
             reading.cancel()
+            await asyncio.wait([reading])  # it says how many pages it read before the run's record closes
         if job is not None:
             final_check = await asyncio.to_thread(_check, job)
             if status == 'complete' and not final_check['passed']:

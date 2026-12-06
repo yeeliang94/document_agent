@@ -11,6 +11,7 @@ import { learnedHtml, roundHtml } from './comments.js';
 import { linked } from './links.js';
 import { versionRows, versionWhat } from './versions.js';
 import { stageSummary, stagesOf, stepFiles, stepStages } from './stages.js';
+import { startedLine, startingNow, startUpCard, startUpKept, startUpPanel } from './startup.js';
 
 // The run setting up, step by step: each is said on the live line while it lasts.
 const SETTING_UP = ['engine.run.preparing', 'engine.sandbox.opening', 'engine.sandbox.reused', 'engine.scans.reading', 'engine.files.uploading', 'engine.outputs.restoring'];
@@ -20,6 +21,7 @@ const QUIET = new Set([
   'engine.thinking.refused', // the Settings page says some services send no thinking; the log keeps the warning
   'engine.scans.read', // the Technical log keeps how the pages were read
   ...SETTING_UP, 'engine.model.no_answer', 'engine.model.quiet', 'engine.model.answering', // said on the live line; the Technical log keeps them
+  'engine.run.started', 'engine.sandbox.opened', 'engine.scans.none', 'engine.files.uploaded', 'engine.sandbox.ready', // the start-up steps show them (startup.js)
 ]); // prettier-ignore
 // A plan update that changed the steps themselves, not only their ticks.
 const planChanged = (e) => [e.added, e.changed, e.removed].some((list) => list?.length);
@@ -118,10 +120,15 @@ export function threadItems() {
   const asked = job.status === 'waiting' ? events.findLast((e) => e.type === 'question' || e.name === 'engine.question.asked') : null;
   const near = nearLimits(); // drawn as one card, where the first of them came in
 
+  const begun = new Set(); // runs whose agent has started: their start-up is one line above their work
   for (const e of events) {
     if (e.name === 'engine.run.started') stage = null;
     if (e.name === 'engine.stage.changed') {
       stage = e.stage;
+      if (!begun.has(e.run || 0)) {
+        begun.add(e.run || 0);
+        push({ kind: 'startup', seq: e.seq, run: e.run || 0 });
+      }
     }
     if (e.run) lastRun = e.run;
     const run = e.run || lastRun;
@@ -402,6 +409,8 @@ function stagedHtml(g, live) {
 // --- The agent's plan, pinned at the top of the run ------------------------------
 
 export function planHtml() {
+  const starting = state.job && startingNow();
+  if (starting) return startUpPanel(starting); // the agent has written no plan yet in this run
   const steps = state.job?.plan?.steps;
   if (!steps?.length) return '';
   const going = isActive() || jobStatus() === 'waiting';
@@ -508,12 +517,19 @@ function stoppedCard(job) {
   const kept = state.versions || [];
   if (showingVersions()) return versionsCard();
   const failed = job.status === 'failed';
+  const starting = startingNow();
+  if (starting && !failed) {
+    // Paused or stopped before the agent started: the step it was on, what is kept, and Continue from there.
+    const { head, text } = startUpCard(starting);
+    const more = kept.length ? `${btn('show-versions', 'Earlier versions', 'text')}${btn('start-over', 'Start over', 'text', state.busy)}` : '';
+    return `<div class="card"><h2>${esc(head)}</h2><p>${esc(text)}</p><div class="choices">${btn('resume', 'Continue', 'primary', state.busy)}${more}</div></div>`;
+  }
   // The plain error is what happened, then what to do about it: the first sentence heads the card.
   const [, said, next] = String(job.error || (failed ? 'The run stopped.' : '')).match(/^(.*?[.!?])(?:\s+(.*))?$/s) || ['', job.error || '', ''];
   const latest = kept[0];
   const where = latest
     ? `Your work is saved up to step ${latest.step}${versionWhat(latest) ? ': ' + versionWhat(latest) : ''}.`
-    : 'The run stopped before anything was saved. Your files are still uploaded.';
+    : starting ? startUpKept(starting) : 'The run stopped before anything was saved. Your files are still uploaded.';
   const choices = latest
     ? `${btn('resume', 'Continue', 'primary', state.busy)}
        ${kept.length ? btn('show-versions', 'Earlier versions', 'text') : ''}${btn('start-over', 'Start over', 'text', state.busy)}`
@@ -635,10 +651,11 @@ export function threadHtml() {
   const waiting = waitingIds();
   const lastWaiting = items.findLast((it) => it.kind === 'me' && waiting.has(it.id));
   const active = isActive();
-  const line = active ? liveLine(items.script) : '';
+  const line = active && !startingNow() ? liveLine(items.script) : ''; // while it starts, the start-up panel says it
   const inGroupLine = items[items.length - 1]?.kind === 'group';
   const html = items.map((it, i) => {
     if (it.kind === 'group') return groupHtml(it, i === items.length - 1 ? line : '');
+    if (it.kind === 'startup') return startedLine(it.run);
     if (it.kind === 'round') return roundHtml(it.event, fresh(it.seq));
     // Undo sits on the last lesson of a version: one version holds every lesson of a round.
     if (it.kind === 'learned') return learnedHtml(it, !items.slice(i + 1).some((x) => x.kind === 'learned' && x.version === it.version && x.scope === it.scope), fresh(it.seq));
@@ -690,9 +707,11 @@ function budget(p) {
 export function stagesHtml() {
   const progress = state.job.progress;
   if (!progress && !state.events.some((e) => e.type === 'engine')) return '';
-  const at = stageAt(progress);
-  const names = ['Reading files', 'Filling in', 'Checking'];
-  const said = budget(progress);
+  // Starting comes first: the steps before the agent starts (startup.js).
+  const starting = startingNow();
+  const at = starting ? 0 : stageAt(progress) + 1;
+  const names = ['Starting', 'Reading files', 'Filling in', 'Checking'];
+  const said = starting ? '' : budget(progress); // an earlier run's steps and minutes are not this run's
   return (
     names.map((n, i) => `<span class="${i < at ? 'done' : i === at ? 'now' : ''}">${n}</span>`).join('<span>›</span>') +
     (said ? `<span class="budget">${esc(said)}</span>` : '')

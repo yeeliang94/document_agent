@@ -97,7 +97,7 @@ Blue is never a button fill or an "on" state. Chosen, pressed and on states read
 ## Space, corners, heights, depth
 
 - Spacing: 4, 8, 16, 24, 32 (and 48 for page top and bottom). 4 only inside a control or between tight list lines; 8 inside a group; 16 between items and as panel padding; 24 between groups; 32 for page sides.
-- Corners: two only. 8px for every control (buttons, fields, status labels, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles. Two exceptions: the switch, which follows the board (a rounded track with a round knob), and the step marks (the run's plan, the New run parts and the Ready to start list) and progress spinners, which are true circles so the turning ring stays round.
+- Corners: two only. 8px for every control (buttons, fields, status labels, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles. Two exceptions: the switch, which follows the board (a rounded track with a round knob), and the step marks (the run's plan and its start-up steps, the New run parts and the Ready to start list) and progress spinners, which are true circles so the turning ring stays round.
 - Heights: 36px for buttons, fields, segmented controls, icon buttons and sidebar rows; 28px for small controls (chips, tabs, filters, `.btn.small`); 24px for status labels; table headers 36px and table rows at least 44px. Anything holding text uses `min-height`, never a fixed height, so text is never cut off. Icon-only buttons are fixed 36px squares.
 - Side-by-side headers share one line: the run title and the Files panel heading both sit 48px from the top.
 - Depth is flat. No borders and no divider lines anywhere in the app's own interface; the run list is set apart by its grey fill. Panels are `--panel` on `--bg`; fields are `--sheet` on a panel. The one shadow (`--shadow`) is for things that float: menus, popovers, dialogs.
@@ -181,7 +181,8 @@ One component per job. Reuse the class before making a new one.
 | Brief confirmation | `#toast` | Black, 8px corners, 36px, bottom centre. |
 | Chat input | `.composer` + `.send` | Panel box, black "Send" word button, 36px high. |
 | Agent's question | `.question` | Panel card: the question as a heading, up to three one-line facts (cut short, full text on hover), then every choice as the same white row with its number key, the suggested one first with a Suggested pill, then the "Something else" box and "Let the agent decide" on the left. |
-| Stop a run | `.btn.quiet` + filled `stop` icon | In the chat input beside Send while a run is going. Pause, and Stop for a paused or waiting run, stay at the top of the run. |
+| Stop a run | `.btn.quiet` + filled `stop` icon | In the chat input beside Send while a run is going. Pause, and Stop for a paused or waiting run, stay at the top of the run. Both work at every step, the start-up steps included. |
+| Start-up steps | `.plan` headed "Getting started" | In the plan's place until the agent starts: five steps, each with its step mark and a figure ("19 of 43 pages"), the time since the start in the head. Folded, it keeps the steps going on now and the one the run stopped on. A step that failed gets the red "!" mark (`li.problem`, `--bad-bg` and `--bad-fg`). Once the agent starts, it folds into one `.stage` line at the top of the work, "Started in 32 s", which opens to the same steps. No live line under the panel while it shows. |
 
 Icons are 16px line icons: `stroke-width` 1.8, round caps and joins, `currentColor`.
 
@@ -203,7 +204,7 @@ Found on 4 Dec 2026 by checking the finished-run page against this file. Each ne
 
 - The run list shows a "Finished" label on every finished run.
 - The output file is marked "Checked" in the conversation and again in the Files panel, which also says "All passed". None of them says what was checked.
-- The stage line ("Reading files › Filling in › Checking") stays after a run has finished.
+- The stage line ("Starting › Reading files › Filling in › Checking") stays after a run has finished.
 - A "Notes" button under the result opens the same file the Files panel already lists.
 - Dates read "Nov 20, 01:06", and the agent's summary writes "2026-03-01".
 - "Sources" carries a count beside its heading.

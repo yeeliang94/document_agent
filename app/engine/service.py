@@ -48,6 +48,8 @@ MESSAGES = {
     # Setup, step by step: the live line says each while it lasts, and the Technical log keeps when each began.
     'sandbox.opening': lambda d: "Opening the agent's workspace",
     'sandbox.reused': lambda d: 'Carrying on in the workspace from your last run',
+    'sandbox.opened': lambda d: f"Opened the agent's workspace in {d.get('seconds')} s",
+    'scans.none': lambda d: 'No scans or pictures to read',
     'scans.reading': lambda d: (
         f'Reading scans and pictures: {d.get("done")} of {count(d.get("pages"), "page")}'
         if not d.get('before')
@@ -70,7 +72,16 @@ MESSAGES = {
     ),
     'scans.failed': lambda d: 'Could not read the scans ahead; the agent will look at them itself',
     'page.asked': lambda d: f'Asking about {d.get("file")}, page {d.get("page")}',
-    'files.uploading': lambda d: f'Copying {count(d.get("files"), "file")} ({megabytes(d.get("size"))}) into the workspace',
+    'files.uploading': lambda d: (
+        f'Copied {megabytes(d.get("done"))} of {megabytes(d.get("size"))} into the workspace'
+        if d.get('done')
+        else f'Copying {count(d.get("files"), "file")} ({megabytes(d.get("size"))}) into the workspace'
+    ),
+    'files.uploaded': lambda d: (
+        f'Copied {count(d.get("count"), "file")} ({megabytes(d.get("size"))}) into the workspace'
+        if d.get('count')
+        else 'The workspace already held every file'
+    ),
     'outputs.restoring': lambda d: 'Copying the saved work back into the workspace',
     'outputs.restored': lambda d: 'Copied the saved work back into the workspace',
     'outputs.gone': lambda d: f'Skipped {", ".join(d.get("files") or [])}: listed in the workspace but no longer there',
@@ -145,6 +156,11 @@ WARNINGS = {'limit.near', 'tool.failed', 'scans.failed', 'scout.failed', 'sandbo
 # Tools whose work the feed already says in its own words (a save, a look at a file, the plan), so "Using ..." is not.
 OWN_LINE = {'update_plan', 'save_outputs', 'look_at_file', 'look_at_output', 'ask_about_page'}
 STAGE_NAMES = {'reading': 'Reading files', 'filling': 'Filling in', 'checking': 'Checking'}
+# The steps before the agent starts, which the run screen lists with how far each has got (web/startup.js).
+SETTING_UP = {'run.started', 'sandbox.opening', 'sandbox.opened', 'sandbox.reused', 'scans.reading', 'scans.read',
+              'scans.failed', 'scans.none', 'files.uploading', 'files.uploaded', 'sandbox.ready'}  # fmt: skip
+SETUP_FIGURES = ('files', 'seconds', 'done', 'pages', 'before', 'read_now', 'not_read', 'sure', 'doubts', 'size', 'count',
+                 'reused')  # fmt: skip
 
 
 def megabytes(size) -> str:
@@ -453,7 +469,13 @@ def resume_card(store, job: dict, new: list[str] = ()) -> str | None:
     runs = sorted((root / 'engine').glob('run-*/run.json'))
     if not runs:
         return None
-    last = json.loads(runs[-1].read_text(encoding='utf-8'))
+    records = [json.loads(path.read_text(encoding='utf-8')) for path in runs]
+    # A run paused or stopped before its agent started did no work: the job carries on as from its first run.
+    started = [r for r in records if r.get('agent_started', True)]
+    if not started and not job.get('start_over'):
+        held = _still_holds(job, new, fresh=True)
+        return '\n\n'.join(['Start the job.', *held]) if held else None
+    last = started[-1] if started else records[-1]
     if job.get('start_over'):  # the user set the earlier work aside: what still holds is what they said and answered
         parts = [
             'You are starting this job over in a fresh sandbox. The user chose to set the earlier work aside: the '
@@ -675,6 +697,8 @@ class SandboxEngine:
                     extra['interrupted'] = True  # the thread says the step was stopped only once it was
                 if name in ('model.quiet', 'model.no_answer'):  # what kind of silence, and since when, for the live line
                     extra.update(phase=data.get('phase'), since=data.get('since'))
+                if name in SETTING_UP:  # the figures the start-up steps show ("19 of 43 pages", "9 of 14 MB")
+                    extra['setup'] = {k: data[k] for k in SETUP_FIGURES if k in data}
                 if data.get('item'):  # which script, so the screen can open its code and what it printed
                     extra['item'] = data['item']
                 if name == 'code.ran' and data.get('file'):
@@ -795,7 +819,7 @@ class SandboxEngine:
                 rules_held_before=job.get('rules_held') if resume and not job.get('start_over') else None,  # as read before run() cleared it
                 # A follow-up carries on in the sandbox the last run left open, unless the user set the work aside.
                 warm_key=spec.id,
-                reuse_warm=bool(resume) and not job.get('start_over') and not job.get('resume_from'),
+                reuse_warm=run_id != 'run-01' and not job.get('start_over') and not job.get('resume_from'),
                 readings_dir=self.store.root / 'readings',
                 echo=lambda _: None,
             )
