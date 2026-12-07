@@ -574,18 +574,23 @@ function checksHtml(job) {
   const rows = [];
   const add = (label, value, good) => rows.push({ label, value, good });
   if (s.deliverable_problems !== undefined) add('Template rules followed', s.deliverable_problems ? plural(s.deliverable_problems, 'problem') : 'Passed', !s.deliverable_problems);
-  if (s.totals !== undefined) add('Totals add up', !s.totals && !s.totals_problems ? 'No totals' : s.totals_problems ? plural(s.totals_problems, 'problem') : 'Passed', !s.totals_problems);
+  // A workbook with no totals has nothing to add up: shown, but neither passed nor flagged.
+  if (s.totals !== undefined) {
+    const none = !s.totals && !s.totals_problems;
+    add('Totals add up', none ? 'No totals' : s.totals_problems ? plural(s.totals_problems, 'problem') : 'Passed', none ? null : !s.totals_problems);
+  }
   if (s.files !== undefined) add('Every file decided', `${s.files_decided} of ${s.files}`, s.files_decided === s.files);
   if (s.rows_written != null) add('Rows with a source', `${s.rows_sourced} of ${s.rows_written}`, s.rows_sourced === s.rows_written && s.rows_written > 0);
   if (s.figures_checked) add('Figures found where cited', `${s.figures_found} of ${s.figures_checked}`, s.figures_found === s.figures_checked);
   if (check.reviews) add('Reviewer', check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts', true);
   if (!rows.length && check.passed) return '';
-  const bad = rows.filter((r) => !r.good).length;
+  const bad = rows.filter((r) => r.good === false).length;
+  const passed = rows.filter((r) => r.good).length;
   // The saved verdict wins: a check can fail on an issue no summary row counts.
   const failed = bad || !check.passed;
-  const label = bad ? `${plural(bad, 'check')} to look at` : failed ? 'Checks not passed' : `${plural(rows.length, 'check')} passed`;
+  const label = bad ? `${plural(bad, 'check')} to look at` : failed ? 'Checks not passed' : `${plural(passed, 'check')} passed`;
   const open = state.checksOpen;
-  const list = rows.map((r) => `<span>${esc(r.label)}</span><span class="${r.good ? '' : 'flagged'}">${esc(r.value)}</span>`).join('');
+  const list = rows.map((r) => `<span>${esc(r.label)}</span><span class="${r.good === false ? 'flagged' : ''}">${esc(r.value)}</span>`).join('');
   // A finished run lists what is still to fix in its report, so the list shows once, there. Otherwise it stays in
   // view, folded or not: it is what the person most needs from the checks.
   const issues = !check.passed && check.issues?.length && !inGroup('finished', job.status)

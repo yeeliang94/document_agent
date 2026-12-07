@@ -15,22 +15,27 @@ function dayOf(t) {
   const ago = Math.round((start(new Date()) - start(d)) / 86400000);
   return ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : dateText(t);
 }
-const clock = (t) => {
+const two = (n) => String(n).padStart(2, '0');
+const clock = (t, seconds = false) => {
   const d = new Date(t);
-  return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (Number.isNaN(d.getTime())) return '';
+  return `${two(d.getHours())}:${two(d.getMinutes())}${seconds ? `:${two(d.getSeconds())}` : ''}`;
 };
 
 // One line per run under its day: the name, then the time it started. A run that is not simply finished carries a
 // small dot in its status's colour, named on hover and to screen readers.
 export function runItems() {
   let day = null;
-  return state.jobs.map((j) => {
+  // Two runs with the same name started in the same minute on the same day are told apart by the second.
+  const key = (j) => `${jobTitle(j)}|${dayOf(j.created_at)}|${clock(j.created_at)}`;
+  const keys = state.jobs.map(key);
+  return state.jobs.map((j, i) => {
     const status = statusOf(j);
     const [tone, label] = STATUS[status] || ['', status];
     const on = j.id === state.job?.id && ['run', 'log'].includes(state.view);
     const open = state.menu === `run:${j.id}`;
     const title = jobTitle(j);
-    const time = clock(j.created_at);
+    const time = clock(j.created_at, keys.filter((k) => k === keys[i]).length > 1);
     const said = status === 'completed' ? '' : label;
     const heading = dayOf(j.created_at);
     const head = heading !== day ? `<h3>${esc(heading)}</h3>` : '';
