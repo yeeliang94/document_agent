@@ -314,9 +314,9 @@ function groupsHtml(job, { rail = false } = {}) {
   const made = outputs.filter((a) => isDeliverable(a.name));
   const notes = outputs.filter((a) => isNote(a.name));
   const template = (job.files || []).find((f) => f.role === 'template');
-  // A draft is marked once, in the result card. A run that stopped early has no result card, so its draft is
-  // marked here instead.
-  const mark = (a) => (!rail && a.status === 'draft' && inGroup('stopped', job.status) ? outputStatus(a) : '');
+  // A draft is marked once, in the result card. Only a finished run has one: a run that stopped, waits for an answer
+  // or is working again marks its draft here instead.
+  const mark = (a) => (!rail && a.status === 'draft' && !inGroup('finished', job.status) ? outputStatus(a) : '');
   const open = state.openFolders.has(NOTES);
   const kept = notes.length
     ? `<div class="list agent-notes">${foldRow(NOTES, "Agent's notes", open, count(notes.length))}${open ? inside(notes.map((a) => row(a.path, a.name)).join('')) : ''}</div>`
