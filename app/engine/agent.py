@@ -18,6 +18,7 @@ Team shapes: A = lead agent only; B = lead agent with scouts; C = B plus the rev
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
@@ -48,7 +49,7 @@ from openai.types.shared import Reasoning
 from pydantic import BaseModel, Field
 
 from . import plan as plans
-from . import versions
+from . import reader, versions, warm
 from .checks import inventory, run_checks
 from .control import Control, added_files, user_content, without_pictures
 from .control import instructions as _instructions
@@ -204,6 +205,8 @@ class Job:
     # anything. Read by _watch_quiet, so a long silence is put in words rather than left as "Thinking".
     wait: dict = field(default_factory=dict)
     deleted: set = field(default_factory=set)  # output files the agent removed on purpose; see sync_outputs
+    readings: reader.Readings | None = None  # the packet's pages, read before the lead started; see reader.py
+    reader_usage: list[dict] = field(default_factory=list)  # the readers', one entry per page read or question
 
 
 COORDINATOR = """You are a document-processing agent with a Python sandbox (the code interpreter). You own one job from start to finish: decide what matters, do the work, check it, and hand back a result a finance team can trust. The goal card at the end says what this job needs.
@@ -222,7 +225,7 @@ How to work:
 - Start from the goal: work out what the deliverables need, then which files can supply it.
 - Once you have had a first look at the files, write your plan with update_plan: three to eight steps in plain words, each a piece of work the person would recognise ("Match each employee to the bank file"), not a single script. As you go, tick each step done and mark the one you are on, and give each step done or under way its result in a count or a few words ("48 staff", "12 of 18 files"), so the person sees what each step came to. Each update takes a step, so update it when a step of the plan finishes or the plan changes, ticking several at once when you can, not after every script. When the plan changes, send the new plan and say why in a sentence. The person sees the plan at the top of the run, and it is kept with the run: after the conversation is condensed, or when a run continues later, you are given it back.
 - Keep notes.md from the start, not only at the end: write each finding there in a line when you reach it, before your first save (which file wins where two compete, where each output column comes from, what you excluded and why, each open doubt). Keep it short: a person should read it in a minute, and the time goes into the work, not the notes. In a long run the older part of this conversation is condensed and keeps only the gist, and a run that stops early continues in a fresh sandbox; your notes keep every word for both. When you are told the conversation was condensed, re-read notes.md before you carry on.
-- Read the real files before you decide anything. Extract the packet zip (every part, if it comes in parts) into /mnt/data/packet and explore with code: walk the tree, open workbooks with openpyxl (hidden sheets too) and pandas, read documents (python-docx, pypdf), open nested zips, and print compact summaries. Never print whole large sheets. You read a scan, a photo or a page's layout by eye: look at it with look_at_file, or show it from your code (you see any image your code shows), and take names, dates and figures from what you see. In a long stack of scans, look at many pages small at once (detail "overview") to find the ones that matter, then look closer at those; OCR can help find them too, but it misreads digits and drops faint or handwritten marks, so figures always come from your own look at the page. Work with what the sandbox already has: check once for a library you want, and if it is missing take another route rather than search for or install it. Cover a lot of ground per call; one script can profile many files. Open each script with a one-line comment that says in plain words what it is for; the user sees that line as your progress.
+- Read the real files before you decide anything. Extract the packet zip (every part, if it comes in parts) into /mnt/data/packet and explore with code: walk the tree, open workbooks with openpyxl (hidden sheets too) and pandas, read documents (python-docx, pypdf), open nested zips, and print compact summaries. Never print whole large sheets. {scan_line} Work with what the sandbox already has: check once for a library you want, and if it is missing take another route rather than search for or install it. Cover a lot of ground per call; one script can profile many files. Open each script with a one-line comment that says in plain words what it is for; the user sees that line as your progress.
 - Read each template the same way before you fill it: where its instructions, tables, totals and lookup lists sit, and what is example or leftover content. Templates vary and can be messy; decide from what you see.
 - Read a table the way the person who built it would. A row belongs to a table through the cells under that table's own headings; a note, source remark or label beside the table, outside those columns, does not make the row taken. Keep such notes where they are and fill the row if the table needs it. Leave a row inside a table empty only when the template's author clearly meant it (a spacer, a section break), and say why in notes.md.
 {scout_line}- Judge meaning, not formatting: a clear date stored as text is still a date, and a renamed column can still be the right one. An unfamiliar value is something to investigate, not something to accept or reject on sight.
@@ -244,6 +247,35 @@ SCOUT_LINE = (
     '- scout_folders profiles folders in parallel, each in its own sandbox, and returns a digest plus the full '
     'profiles as a file in your sandbox. It pays off for many or large files; a few small files are quicker to read '
     'yourself. The decisions stay with you.\n'
+)
+# How the lead reads scans: from the readings made before it started (reader.py), or, with none, by eye.
+SCAN_LINE_READ = (
+    "Every page of the packet's PDFs and picture files, and each picture inside a .docx file, has already been read "
+    'by eye for you, except what index.md lists as not read. The readings are in {readings}, a zip: extract it to /mnt/data/readings and start with index.md, '
+    'which lists each file with how sure the reader was and what it could not read for certain; each file\'s reading '
+    'is at its packet path plus ".md". Work from the readings as you would from the pages: they keep every word and '
+    'figure as printed, so read them with code like any text. Settle a doubt (a page not rated sure, figures that '
+    'disagree with another source, a mark that decides the outcome) with ask_about_page, which has the page read '
+    'again to answer one question in words. A reading that disagrees with another source, the file\'s own name '
+    'included, is a doubt to settle, not the answer. Look at a page yourself with look_at_file only when that does not settle '
+    'it: each picture you look at stays in this conversation and is sent again with every later step. A file the '
+    'readings do not cover (listed as not read, or added later) you read by eye with look_at_file. A figure you '
+    'still cannot be sure of is an unclear fact like any other: ask the person if it decides the outcome, otherwise '
+    'put it in as read with a note for them to confirm.'
+)
+SCAN_LINE_LOOK = (
+    "You read a scan, a photo or a page's layout by eye: look at it with look_at_file, or show it from your code (you "
+    'see any image your code shows), and take names, dates and figures from what you see. In a long stack of scans, '
+    'look at many pages small at once (detail "overview") to find the ones that matter, then look closer at those; '
+    'OCR can help find them too, but it misreads digits and drops faint or handwritten marks, so figures always come '
+    'from your own look at the page.'
+)
+# The first line of the resume card (service.resume_card), and what it becomes when the run carries on in the same
+# sandbox, kept open since the earlier run ended (warm.py).
+FRESH_LINE = 'You are resuming this job in a fresh sandbox; the earlier sandbox is gone.'
+SAME_LINE = (
+    'You are resuming this job in the same sandbox as the earlier run, kept open for you: the extracted packet, the '
+    'readings and everything else you left under /mnt/data are where you left them.'
 )
 
 RULES_CHECK = (
@@ -647,6 +679,45 @@ async def look_at_file(
     return await look(ctx.context, file, sheet, part, detail)
 
 
+def _packet_path(job: Job, file: str) -> str | None:
+    """The packet path (as packet_files.json gives it) of a file named by that path or by its path in the sandbox."""
+    name = file.strip().replace('\\', '/').removeprefix('/mnt/data/').removeprefix('packet/').lstrip('/')
+    known = {f['path'] for f in job.files}
+    if name in known:
+        return name
+    rest = name.partition('/')[2]  # extracted with the zip's own top folder kept
+    return rest if rest in known else None
+
+
+@function_tool(failure_error_function=_tool_error)
+async def ask_about_page(ctx: RunContextWrapper[Job], file: str, page: int, question: str) -> str:
+    """Have one page of a packet file read again to answer one question, in words. Use it to settle a doubt in the
+    readings: a figure the reader was unsure of, a mark that decides the outcome, a reading that disagrees with
+    another source. No picture enters this conversation, so it costs far less than look_at_file.
+
+    Args:
+        file: The packet file, as packet_files.json and the readings name it, e.g. "claims/Nick Goh/receipt.pdf"; its
+            path under /mnt/data/packet/ works too.
+        page: The page, from 1. For a picture inside a Word file, the picture's number as its reading gives it.
+        question: One plain question, e.g. "What is the total, and is it written by hand?"
+    """
+    job = ctx.context
+    name = _packet_path(job, file)
+    found = job.readings
+    if name is None:
+        return f'"{file}" is not a packet file. ask_about_page reads packet files; use look_at_file for your outputs.'
+    shown = found.page(name, page) if found else None
+    if shown is None:
+        pages = [p.number for p in found.pages if p.file == name] if found else []
+        if pages:
+            return f'{name} has pages 1 to {max(pages)}; page {page} is not one of them.'
+        return f'{name} has no pages to read this way. Read it with code, or look at it with look_at_file.'
+    job.store.event('page.asked', file=name, page=page, question=brief(question, 200))
+    answer, usage = await reader.ask(job.settings, shown, question)
+    job.reader_usage.append(usage)
+    return answer or 'The reader gave no answer; look at the page with look_at_file.'
+
+
 class Choice(BaseModel):
     label: str = Field(description='The answer in a few words, e.g. "17 November".')
     detail: str = Field(description='What choosing it means for the output, in one short sentence; may be empty.')
@@ -909,7 +980,8 @@ class LimitReached(Exception):
 
 
 def _tokens_used(job: Job, live=None) -> int:
-    parts = [*job.usage, *job.scout_usage, *job.review_usage] + ([_usage(live)] if live is not None else [])
+    parts = [*job.usage, *job.scout_usage, *job.review_usage, *job.reader_usage]
+    parts += [_usage(live)] if live is not None else []
     return sum(p.get('input_tokens', 0) + p.get('output_tokens', 0) for p in parts)
 
 
@@ -1323,6 +1395,131 @@ async def review(job: Job, round_number: int, changes: list[str]) -> dict:
     return {**report, 'usage': usage}
 
 
+READ_EVENTS = 10  # progress lines while pages are read, at most (plus the first and the last)
+
+
+async def _read_packet(
+    settings: Settings, zip_path: Path, files: list[dict], keep: Path, store: RunStore, budget: int | None = None,
+    spent_log: list | None = None,
+):  # fmt: skip
+    """The packet's pages, read (reader.py); None when it has none. A failure leaves the lead to look by eye."""
+    started = time.monotonic()
+    try:
+        pages, skipped = await asyncio.to_thread(reader.collect, zip_path, files)
+        if not pages and not skipped:
+            store.event('scans.none')
+            return None
+        step = {'last': -1, 'now': None}
+
+        def said(done: int, to_read: int, before: int) -> None:
+            step['now'] = (done, to_read, before)
+            every = max(1, to_read // READ_EVENTS)
+            if done in (0, to_read) or done - step['last'] >= every:
+                step['last'] = done
+                store.event('scans.reading', done=done, pages=to_read, before=before)
+
+        try:
+            readings = await reader.read_all(settings, pages, keep, said, budget, spent_log)
+        except asyncio.CancelledError:  # paused or stopped: say exactly how many pages are read and kept
+            if step['now'] and step['now'][0] != step['last']:
+                done, to_read, before = step['now']
+                store.event('scans.reading', done=done, pages=to_read, before=before)
+            raise
+        fresh = sum(1 for r in readings.values() if r.usage or r.confidence == 'not read')
+        found = reader.Readings(pages, readings, skipped, fresh=fresh,
+                                seconds=time.monotonic() - started)  # fmt: skip
+        store.event('scans.read', **reader.summary(found))
+        return found
+    except Exception as error:  # noqa: BLE001 - the lead can still look at every page itself
+        store.event('scans.failed', error=f'{type(error).__name__}: {error}'[:300])
+        return None
+
+
+STOP_POLL_SECONDS = 1.0
+
+
+class _Stopping:
+    asked: str | None = None  # 'paused' or 'cancelled' once the user asked, while the run was setting up
+
+
+@contextlib.asynccontextmanager
+async def _stoppable(control: Control):
+    """Pause and Stop while the run sets up: the step under way is cut off within a second, and RunStopped raised.
+    What was done is kept: pages read are cached (reader.py), and the workspace is kept with the files already in it
+    (_workspace), so Continue picks up where the run was. Once the agent runs, it stops between its steps instead."""
+    task = asyncio.current_task()
+    stopping = _Stopping()
+
+    async def watch():
+        while (asked := control.stop_requested()) not in ('paused', 'cancelled'):
+            await asyncio.sleep(STOP_POLL_SECONDS)
+        stopping.asked = asked
+        task.cancel()
+
+    watcher = asyncio.create_task(watch())
+    try:
+        yield stopping
+    except asyncio.CancelledError:
+        if stopping.asked and task.uncancel() == 0:
+            raise RunStopped(stopping.asked, None) from None
+        raise
+    finally:
+        watcher.cancel()
+
+
+def _once_made(key: str | None, memory: str, stopping):
+    """For a sandbox that finishes opening after its run stopped: kept for the next run when the user paused or
+    stopped it, else deleted."""
+
+    def done(task: asyncio.Future) -> None:
+        if task.cancelled() or task.exception() is not None:
+            return
+        if key and stopping is not None and stopping.asked:
+            warm.park(key, warm.Parked(task.result(), memory))
+        else:
+            asyncio.ensure_future(warm.delete(task.result()))
+
+    return done
+
+
+@contextlib.asynccontextmanager
+async def _workspace(
+    settings: Settings, name: str, memory: str, key: str | None, reuse: bool, store: RunStore, stopping=None
+):
+    """The run's sandbox: the one the job's last run left open (warm.py) when reuse allows, else a new one. Yields
+    (sandbox, what was parked or None, what to park). Set keep.wanted and keep.outputs to park it when the run ends;
+    otherwise, or when the run fails with an error, it is deleted. Paused or stopped while the run sets up (stopping,
+    from _stoppable), it is kept for the run that continues."""
+    earlier = await warm.take(key, memory) if key and reuse else None
+    if earlier:
+        box = earlier.box
+        store.event('sandbox.reused', container=box.id)
+    else:
+        store.event('sandbox.opening')
+        started = time.monotonic()
+        creating = asyncio.ensure_future(Sandbox.create(settings, name, memory))
+        try:
+            box = await asyncio.shield(creating)
+        except asyncio.CancelledError:  # paused or stopped while it opens: it is not left running unseen
+            creating.add_done_callback(_once_made(key, memory, stopping))
+            raise
+        store.event('sandbox.opened', container=box.id, seconds=round(time.monotonic() - started))
+    keep = warm.Parked(box, memory, dict(earlier.uploads) if earlier else {}, outputs=earlier.outputs if earlier else '',
+                       changed=list(earlier.changed) if earlier else [], worked=bool(earlier and earlier.worked))  # fmt: skip
+    try:
+        yield box, earlier, keep
+    except BaseException as exc:
+        if key and isinstance(exc, RunStopped) and stopping is not None and stopping.asked:
+            warm.park(key, keep)
+        else:
+            await warm.delete(box)
+        raise
+    if key and keep.wanted:
+        warm.park(key, keep)
+    else:
+        await warm.delete(box)
+
+
 async def run_job(
     spec: JobSpec,
     settings: Settings,
@@ -1354,6 +1551,9 @@ async def run_job(
     thinking: str = 'off',
     plan: list | None = None,
     rules_held_before: str | None = None,
+    warm_key: str | None = None,
+    reuse_warm: bool = False,
+    readings_dir: Path | None = None,
 ) -> RunStore:
     """Run one job. outputs, on_event and control let the app keep outputs in the job folder, show events and steer
     the run. resume, for a run that continues an earlier one in a fresh sandbox, replaces the opening prompt (with
@@ -1361,7 +1561,10 @@ async def run_job(
     thinking: 'off', 'short' or 'detailed', whether the lead asks for summaries of its thinking (plan.SUMMARY).
     plan: the agent's plan from the run this one continues, kept as it was (plan.py).
     rules_held_before: the rules (jobspec.rules_fingerprint) an earlier run of this job finished holding its work
-    against; while they are still the rules, this run holds only what it changes (RULES_CHECK_AGAIN)."""
+    against; while they are still the rules, this run holds only what it changes (RULES_CHECK_AGAIN).
+    warm_key: keep the sandbox open under this key when the run ends, for the job's next run (warm.py); reuse_warm:
+    take the one the job's last run left open, if it is still there.
+    readings_dir: where readings of pages are kept between runs (reader.py); the run folder's parent when None."""
     set_tracing_disabled(True)  # keep traces local; the run folder is the record
     shape_settings = SHAPES[shape]
     max_scouts = shape_settings['max_scouts'] if max_scouts is None else max_scouts
@@ -1393,43 +1596,86 @@ async def run_job(
         thinking=thinking,
         input_zip=spec.zip.name,
         deliverables=[d.name for d in spec.deliverables],
+        agent_started=False,
     )
     echo(f'Run {store.id} ({spec.id}, shape {shape}). Record: {store.dir}')
     status, error, result, job, final_check = 'failed', None, None, None, None
     cut_short = None
     reviews: list[dict] = []
+    reading = None
+    reader_spent: list[dict] = []  # what reading the pages cost, counted even when the run stops before its agent
     try:
-        zip_copy = await asyncio.to_thread(store.add_input, spec.zip)
-        local_inputs = [store.add_input(path) for path in spec.inputs]
-        files = await asyncio.to_thread(inventory, zip_copy)
-        store.write_json('inventory.json', files)
-        store.save_record(files=len(files))
-        store.event('run.started', files=len(files), model=settings.model)
-        echo(f'{len(files)} files in the zip.')
-        packed = b''
-        if spec.skills:  # checked before a sandbox is opened: a run never starts without a skill it lists
-            packed = await asyncio.to_thread(load_skills, spec)
-            if len(packed) > UPLOAD_LIMIT:
-                raise ValueError(f'The skills of this job are larger than {UPLOAD_LIMIT // 1024**2} MB packed.')
-            await asyncio.to_thread((store.dir / 'input' / 'skills.zip').write_bytes, packed)
-        store.event('sandbox.opening')
-        async with Sandbox.open(settings, f'job-{store.id}', memory) as main:
-            store.save_record(container=main.id)
-            parts = await asyncio.to_thread(split_zip, zip_copy)
-            store.event('files.uploading', files=len(files), size=sum(p.stat().st_size for p in parts))
-            remote = {'packet.zip': await _upload_packet(main, parts)}
-            for path in local_inputs:
-                remote[path.name] = await main.upload_file(path)
-            if spec.skills:
-                remote['skills.zip'] = await main.upload_bytes('skills.zip', packed)
-            if not any(d.template for d in spec.deliverables):  # a filled template keeps its own look
-                remote['house_style.py'] = await main.upload_bytes('house_style.py', HOUSE_STYLE)
-            listing = [{'path': f['path'], 'bytes': f['bytes'], 'type': f['type']} for f in files]
-            inventory_path = await main.upload_bytes('packet_files.json', json.dumps(listing, indent=1).encode())
-            card = goal_card(spec, remote, proof)
-            store.write_json('goal_card.json', {'card': card})
-            card_path = await main.upload_bytes('goal_card.md', card.encode())
-            store.event('sandbox.ready', container=main.id, inputs=remote)
+        # Until the agent starts, Pause and Stop take effect within a second (_stoppable), and the run's time limit
+        # counts from here, so a hung step cannot hold the run. The workspace stays open past this block, for the agent.
+        deadline = asyncio.get_running_loop().time() + timeout_seconds
+        async with contextlib.AsyncExitStack() as stack:
+            async with asyncio.timeout_at(deadline), _stoppable(control) as stopping:
+                zip_copy = await asyncio.to_thread(store.add_input, spec.zip)
+                local_inputs = [store.add_input(path) for path in spec.inputs]
+                files = await asyncio.to_thread(inventory, zip_copy)
+                store.write_json('inventory.json', files)
+                store.save_record(files=len(files))
+                store.event('run.started', files=len(files), model=settings.model)
+                echo(f'{len(files)} files in the zip.')
+                packed = b''
+                if spec.skills:  # checked before a sandbox is opened: a run never starts without a skill it lists
+                    packed = await asyncio.to_thread(load_skills, spec)
+                    if len(packed) > UPLOAD_LIMIT:
+                        raise ValueError(f'The skills of this job are larger than {UPLOAD_LIMIT // 1024**2} MB packed.')
+                    await asyncio.to_thread((store.dir / 'input' / 'skills.zip').write_bytes, packed)
+                # The pages are read while the sandbox opens and the files go in, so reading adds little to the wait.
+                keep_readings = readings_dir or runs_root.parent / 'readings'
+                budget = int(max_tokens * reader.BUDGET_SHARE)
+                reading = asyncio.create_task(
+                    _read_packet(settings, zip_copy, files, keep_readings, store, budget, reader_spent)
+                )
+                main, earlier, keep = await stack.enter_async_context(
+                    _workspace(settings, f'job-{store.id}', memory, warm_key, reuse_warm, store, stopping))  # fmt: skip
+                store.save_record(container=main.id, sandbox_reused=bool(earlier))
+                sent: list[int] = []  # the size of each file uploaded, for the screen
+
+                async def put(name: str, data: bytes) -> str:
+                    """Upload one input, unless the sandbox already holds the same bytes from the last run."""
+                    mark = warm.fingerprint(data)
+                    had = keep.uploads.get(name)
+                    if had and had[0] == mark:
+                        return had[1]
+                    path = await main.upload_bytes(name, data)
+                    keep.uploads[name] = (mark, path)
+                    sent.append(len(data))
+                    if earlier:  # kept with the sandbox until an agent is told, should this run stop first
+                        keep.changed.append(f'{name} at {path}')
+                    return path
+
+                parts = await asyncio.to_thread(split_zip, zip_copy)
+                size = sum(p.stat().st_size for p in parts)
+                store.event('files.uploading', files=len(files), size=size)
+                paths, done = [], 0
+                for part in parts:  # a large packet goes up in parts: the screen shows how far it has got
+                    paths.append(await put(part.name, await asyncio.to_thread(part.read_bytes)))
+                    done += part.stat().st_size
+                    if done < size:
+                        store.event('files.uploading', files=len(files), size=size, done=done)
+                remote = {'packet.zip': paths[0] if len(paths) == 1 else f'{len(paths)} zip parts: ' + ', '.join(paths)}
+                for path in local_inputs:
+                    remote[path.name] = await put(path.name, await asyncio.to_thread(path.read_bytes))
+                if spec.skills:
+                    remote['skills.zip'] = await put('skills.zip', packed)
+                if not any(d.template for d in spec.deliverables):  # a filled template keeps its own look
+                    remote['house_style.py'] = await put('house_style.py', HOUSE_STYLE)
+                listing = [{'path': f['path'], 'bytes': f['bytes'], 'type': f['type']} for f in files]
+                inventory_path = await put('packet_files.json', json.dumps(listing, indent=1).encode())
+                store.event('files.uploaded', count=len(sent), size=sum(sent), reused=bool(earlier))
+                found = await reading
+                if found:
+                    bundled = await asyncio.to_thread(reader.bundle, found)
+                    await asyncio.to_thread((store.dir / 'input' / 'readings.zip').write_bytes, bundled)
+                    remote['readings.zip'] = await put('readings.zip', bundled)
+                    store.save_record(readings=reader.summary(found))
+                card = goal_card(spec, remote, proof)
+                store.write_json('goal_card.json', {'card': card})
+                card_path = await put('goal_card.md', card.encode())
+                store.event('sandbox.ready', container=main.id, inputs=remote)
             job = Job(
                 settings=settings,
                 store=store,
@@ -1455,6 +1701,8 @@ async def run_job(
                 skills_packed=packed,
                 control=control,
                 plan=list(plan or []),
+                readings=found,
+                reader_usage=list(found.usage) if found else [],
             )
             if job.plan:  # carried over from the run this one continues
                 store.write_json('plan.json', {'steps': job.plan, 'why': '', 'carried_over': True})
@@ -1467,6 +1715,8 @@ async def run_job(
                 ask_user,
                 look_at_file,
             ]
+            if found:
+                tools.append(ask_about_page)
             if max_scouts > 0:
                 tools.append(scout_folders)
             if spec.skills:
@@ -1489,6 +1739,7 @@ async def run_job(
                     input_lines=inputs_text,
                     out=OUTPUT_DIR,
                     scout_line=SCOUT_LINE if max_scouts > 0 else '',
+                    scan_line=SCAN_LINE_READ.format(readings=remote['readings.zip']) if found else SCAN_LINE_LOOK,
                     provenance_line=(
                         '- provenance.json: a list of {"file", "sheet", "rows", "sources"} objects naming the packet '
                         'files behind every row you wrote, e.g. {"file": "out.xlsx", "sheet": "Employees", "rows": '
@@ -1509,13 +1760,25 @@ async def run_job(
                     effort, cache_key(settings, spec.id, 'lead'), condense_at, plans.SUMMARY.get(thinking)
                 ),
             )
-            restoring = bool(resume) and any(store.outputs.iterdir())
+            # A sandbox kept from the last run already holds the saved outputs, unless they changed since (a version
+            # taken back, a file edited); then they are copied in again, as for a fresh sandbox.
+            in_place = bool(earlier) and earlier.outputs == await asyncio.to_thread(warm.outputs_fingerprint, store.outputs)
+            restoring = bool(resume) and not in_place and any(store.outputs.iterdir())
+            # Only a run that carries on from an earlier agent's work is told what changed under it: a first run, one
+            # after a start-up pause included, extracts everything anyway. Either way the agent now knows.
+            if earlier and earlier.worked and resume and FRESH_LINE in resume:
+                resume = resume.replace(FRESH_LINE, SAME_LINE)
+                if keep.changed:
+                    resume += ('\n\nThese inputs changed since the earlier run and were uploaded again: '
+                               + '; '.join(keep.changed) + '. Extract them again where they replace what you extracted.')  # fmt: skip
+            keep.changed, keep.worked = [], True
             keepalive = asyncio.create_task(_keepalive(main, store))
             watch_quiet = asyncio.create_task(_watch_quiet(job, store))
             passed = False  # the work passed its checks; what follows (house rules, review) only improves it
             try:
-                async with asyncio.timeout(timeout_seconds) as clock:
+                async with asyncio.timeout_at(deadline) as clock:  # the time setting up took counts too
                     job.clock, job.time_limit = clock, timeout_seconds
+                    store.save_record(agent_started=True)  # a run stopped before this is carried on as a first run
                     store.event('stage.changed', stage=job.stage)  # the screen folds this run's work by stage
                     progress(job)
                     opening = 'Start the job.'
@@ -1525,8 +1788,11 @@ async def run_job(
                         store.event('outputs.restored')
                         opening = (
                             f'{resume}\n\nYour earlier outputs were uploaded to {restored} with "/" in their names '
-                            'replaced by "__". Copy them back into /mnt/data/outputs/ before you continue.'
-                        )
+                            'replaced by "__". '
+                            + ('They changed since the earlier run, so empty /mnt/data/outputs/ and copy them in '
+                               'before you continue.' if earlier else
+                               'Copy them back into /mnt/data/outputs/ before you continue.')
+                        )  # fmt: skip
                     elif resume:
                         opening = resume
                     # With pictures the opening is a full user message; a bare list would be read as a list of
@@ -1620,15 +1886,27 @@ async def run_job(
             try:
                 # A resumed run that never saved still holds the earlier outputs only under their upload names;
                 # syncing would replace the user's saved work with an empty folder.
-                if (job.saved or not restoring) and not kept:
+                synced = (job.saved or not restoring) and not kept
+                if synced:
                     await sync_outputs(main, store, job.deleted)
                 await note_programs(job)
+                # Kept open for the job's next run. Its outputs folder matches the saved work only once synced; when not
+                # (half-made changes left unsaved), no fingerprint, so the next run puts the saved files back first.
+                keep.wanted = status != 'failed'
+                keep.outputs = await asyncio.to_thread(warm.outputs_fingerprint, store.outputs) if synced else ''
             except Exception as exc:  # noqa: BLE001 - recorded; a run without its final files cannot be complete
                 error = (error + ' ' if error else '') + f'Final download failed: {type(exc).__name__}: {exc}'
                 status = 'partial' if status == 'complete' else status
+    except RunStopped as stopped:  # paused or stopped while setting up (_stoppable)
+        status = stopped.status
+    except TimeoutError:  # the time limit ran out while setting up
+        status, error, cut_short = 'stopped', f'Reached the {timeout_seconds // 60}-minute time limit.', 'time'
     except Exception as exc:  # noqa: BLE001 - recorded in run.json; the run folder keeps what was saved
         status, error = 'failed', f'{type(exc).__name__}: {exc}'
     finally:
+        if reading is not None and not reading.done():
+            reading.cancel()
+            await asyncio.wait([reading])  # it says how many pages it read before the run's record closes
         if job is not None:
             final_check = await asyncio.to_thread(_check, job)
             if status == 'complete' and not final_check['passed']:
@@ -1650,6 +1928,7 @@ async def run_job(
                 'lead': job.usage if job else [],
                 'scouts': job.scout_usage if job else [],
                 'reviews': job.review_usage if job else [],
+                'readers': job.reader_usage if job else reader_spent,
             },
             scouts=job.scouts_started if job else 0,
             skills_read=job.skills_read if job else {},

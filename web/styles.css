@@ -735,6 +735,15 @@ body.loading #main {
 .plan li.now .mark {
   color: var(--text);
 }
+/* A start-up step that failed: marked as the problem, not left as a waiting number */
+.plan li.problem .mark {
+  background: var(--bad-bg);
+  box-shadow: none;
+  color: var(--bad-fg);
+}
+.plan li.problem .what {
+  color: var(--text);
+}
 .plan li.now .mark::after {
   content: '';
   position: absolute;

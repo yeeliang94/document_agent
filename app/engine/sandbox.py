@@ -25,8 +25,8 @@ class Sandbox:
     name: str
 
     @classmethod
-    @contextlib.asynccontextmanager
-    async def open(cls, settings: Settings, name: str, memory: str = '4g'):
+    async def create(cls, settings: Settings, name: str, memory: str = '4g') -> Sandbox:
+        """A new sandbox; whoever creates it deletes it (see open, and warm.py for one kept after its run)."""
         client = settings.client()
         container = await client.containers.create(
             name=name,
@@ -34,12 +34,17 @@ class Sandbox:
             expires_after={'anchor': 'last_active_at', 'minutes': 20},
             extra_body=settings.sandbox_create_extra,
         )
-        box = cls(client=client, id=container.id, name=name)
+        return cls(client=client, id=container.id, name=name)
+
+    @classmethod
+    @contextlib.asynccontextmanager
+    async def open(cls, settings: Settings, name: str, memory: str = '4g'):
+        box = await cls.create(settings, name, memory)
         try:
             yield box
         finally:
             with contextlib.suppress(Exception):
-                await client.containers.delete(container.id)
+                await box.client.containers.delete(box.id)
 
     async def upload_bytes(self, filename: str, data: bytes) -> str:
         created = await self.client.containers.files.create(self.id, file=(filename, data))

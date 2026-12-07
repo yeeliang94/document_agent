@@ -306,7 +306,7 @@ def test_a_word_document_is_turned_into_a_pdf_once_or_named_as_not_drawable(tmp_
     assert len(told) == 1 and 'neither Microsoft Word nor LibreOffice' in told[0].text
 
 
-def test_a_scanned_tiff_shows_each_frame_as_a_page_and_a_big_scan_is_labelled_as_the_jpeg_it_is(tmp_path):
+def test_a_scanned_tiff_shows_each_frame_as_a_page_and_pages_go_as_jpeg(tmp_path):
     frames = [Image.new('RGB', (1200, 1700), 'white') for _ in range(3)]
     frames[0].save(tmp_path / 'fax.tiff', save_all=True, append_images=frames[1:])
     shown = page_picture.image(tmp_path / 'fax.tiff')
@@ -316,7 +316,7 @@ def test_a_scanned_tiff_shows_each_frame_as_a_page_and_a_big_scan_is_labelled_as
     noise.save(tmp_path / 'photo.png')
     big = page_picture.image(tmp_path / 'photo.png').images[0]
     assert big.startswith(b'\xff\xd8') and looking._url(big).startswith('data:image/jpeg;base64,')
-    assert looking._url(page_picture.image(tmp_path / 'fax.tiff').images[0]).startswith('data:image/png;base64,')
+    assert looking._url(page_picture.image(tmp_path / 'fax.tiff').images[0]).startswith('data:image/jpeg;base64,')
 
 
 def test_the_agent_is_told_when_a_sheet_cannot_be_enlarged_or_has_no_overview(tmp_path):

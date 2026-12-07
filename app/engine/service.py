@@ -27,7 +27,7 @@ from ..modules import MODULE_LABELS
 from ..store import clean
 from . import plan as plans
 from . import report as finish
-from .agent import Control, brief, run_job
+from .agent import FRESH_LINE, Control, brief, run_job
 from .endpoint import Settings as Endpoint
 from .jobspec import DEFAULT_ANSWER, Answerer, Deliverable, JobSpec
 from .pastruns import PAST_LIMIT, past_files
@@ -47,7 +47,41 @@ MESSAGES = {
     'run.started': lambda d: f'Started on {count(d.get("files"), "file")}',
     # Setup, step by step: the live line says each while it lasts, and the Technical log keeps when each began.
     'sandbox.opening': lambda d: "Opening the agent's workspace",
-    'files.uploading': lambda d: f'Copying {count(d.get("files"), "file")} ({megabytes(d.get("size"))}) into the workspace',
+    'sandbox.reused': lambda d: 'Carrying on in the workspace from your last run',
+    'sandbox.opened': lambda d: f"Opened the agent's workspace in {d.get('seconds')} s",
+    'scans.none': lambda d: 'No scans or pictures to read',
+    'scans.reading': lambda d: (
+        f'Reading scans and pictures: {d.get("done")} of {count(d.get("pages"), "page")}'
+        if not d.get('before')
+        else f'Reading {count(d.get("pages"), "new page")}; {count(d.get("before"), "page")} read before'
+        if d.get('pages')
+        else f'Using the readings of {count(d.get("before"), "page")} made before'
+    ),
+    'scans.read': lambda d: (
+        (
+            f'Read {count(d.get("pages"), "page")} in {d.get("seconds")} s'
+            if d.get('read_now') == d.get('pages') and not d.get('not_read')
+            else f'Read {count(d.get("read_now"), "new page")} in {d.get("seconds")} s and used earlier readings of '
+            f'{d.get("pages", 0) - d.get("read_now", 0)}'
+            if d.get('read_now') or d.get('not_read')
+            else f'Used the earlier readings of {count(d.get("pages"), "page")}'
+        )
+        + f': {d.get("sure")} sure, {d.get("doubts") - (d.get("not_read") or 0)} with doubts the agent will check'
+        + (f', {d.get("not_read")} not read, which the agent will look at itself' if d.get('not_read') else '')
+        + (f'; {count(len(d.get("skipped") or []), "file")} could not be read' if d.get('skipped') else '')
+    ),
+    'scans.failed': lambda d: 'Could not read the scans ahead; the agent will look at them itself',
+    'page.asked': lambda d: f'Asking about {d.get("file")}, page {d.get("page")}',
+    'files.uploading': lambda d: (
+        f'Copied {megabytes(d.get("done"))} of {megabytes(d.get("size"))} into the workspace'
+        if d.get('done')
+        else f'Copying {count(d.get("files"), "file")} ({megabytes(d.get("size"))}) into the workspace'
+    ),
+    'files.uploaded': lambda d: (
+        f'Copied {count(d.get("count"), "file")} ({megabytes(d.get("size"))}) into the workspace'
+        if d.get('count')
+        else 'The workspace already held every file'
+    ),
     'outputs.restoring': lambda d: 'Copying the saved work back into the workspace',
     'outputs.restored': lambda d: 'Copied the saved work back into the workspace',
     'outputs.gone': lambda d: f'Skipped {", ".join(d.get("files") or [])}: listed in the workspace but no longer there',
@@ -117,11 +151,16 @@ MESSAGES = {
         f'(about {d.get("tokens") or 0:,} tokens)'
     ),
 }
-WARNINGS = {'limit.near', 'tool.failed', 'scout.failed', 'sandbox.keepalive_failed', 'model.unavailable',
+WARNINGS = {'limit.near', 'tool.failed', 'scans.failed', 'scout.failed', 'sandbox.keepalive_failed', 'model.unavailable',
             'thinking.refused', 'model.no_answer'}  # fmt: skip
 # Tools whose work the feed already says in its own words (a save, a look at a file, the plan), so "Using ..." is not.
-OWN_LINE = {'update_plan', 'save_outputs', 'look_at_file', 'look_at_output'}
+OWN_LINE = {'update_plan', 'save_outputs', 'look_at_file', 'look_at_output', 'ask_about_page'}
 STAGE_NAMES = {'reading': 'Reading files', 'filling': 'Filling in', 'checking': 'Checking'}
+# The steps before the agent starts, which the run screen lists with how far each has got (web/startup.js).
+SETTING_UP = {'run.started', 'sandbox.opening', 'sandbox.opened', 'sandbox.reused', 'scans.reading', 'scans.read',
+              'scans.failed', 'scans.none', 'files.uploading', 'files.uploaded', 'sandbox.ready'}  # fmt: skip
+SETUP_FIGURES = ('files', 'seconds', 'done', 'pages', 'before', 'read_now', 'not_read', 'sure', 'doubts', 'size', 'count',
+                 'reused')  # fmt: skip
 
 
 def megabytes(size) -> str:
@@ -430,7 +469,13 @@ def resume_card(store, job: dict, new: list[str] = ()) -> str | None:
     runs = sorted((root / 'engine').glob('run-*/run.json'))
     if not runs:
         return None
-    last = json.loads(runs[-1].read_text(encoding='utf-8'))
+    records = [json.loads(path.read_text(encoding='utf-8')) for path in runs]
+    # A run paused or stopped before its agent started did no work: the job carries on as from its first run.
+    started = [r for r in records if r.get('agent_started', True)]
+    if not started and not job.get('start_over'):
+        held = _still_holds(job, new, fresh=True)
+        return '\n\n'.join(['Start the job.', *held]) if held else None
+    last = started[-1] if started else records[-1]
     if job.get('start_over'):  # the user set the earlier work aside: what still holds is what they said and answered
         parts = [
             'You are starting this job over in a fresh sandbox. The user chose to set the earlier work aside: the '
@@ -438,7 +483,7 @@ def resume_card(store, job: dict, new: list[str] = ()) -> str | None:
         ]
         return '\n\n'.join(parts + _still_holds(job, new, fresh=True))
     parts = [
-        'You are resuming this job in a fresh sandbox; the earlier sandbox is gone. Continue from where the work '
+        f'{FRESH_LINE} Continue from where the work '
         f'stands rather than starting over. The previous run ended as "{last.get("status")}"{why_stopped(last)}.'
     ]
     start = job.get('resume_from')
@@ -652,6 +697,8 @@ class SandboxEngine:
                     extra['interrupted'] = True  # the thread says the step was stopped only once it was
                 if name in ('model.quiet', 'model.no_answer'):  # what kind of silence, and since when, for the live line
                     extra.update(phase=data.get('phase'), since=data.get('since'))
+                if name in SETTING_UP:  # the figures the start-up steps show ("19 of 43 pages", "9 of 14 MB")
+                    extra['setup'] = {k: data[k] for k in SETUP_FIGURES if k in data}
                 if data.get('item'):  # which script, so the screen can open its code and what it printed
                     extra['item'] = data['item']
                 if name == 'code.ran' and data.get('file'):
@@ -730,7 +777,7 @@ class SandboxEngine:
         except (OSError, ValueError):
             return
         usage = record.get('usage') or {}
-        parts = [*usage.get('lead', []), *usage.get('scouts', []), *usage.get('reviews', [])]
+        parts = [*usage.get('lead', []), *usage.get('scouts', []), *usage.get('reviews', []), *usage.get('readers', [])]
         spent = run_spent(parts, record.get('seconds') or 0)
         self.store.add_spend(spent['input_tokens'] + spent['output_tokens'])
         # It is one of the job's runs too, so the job's whole time, usage and cost count it.
@@ -770,6 +817,10 @@ class SandboxEngine:
                 thinking=options['thinking_summaries'],
                 plan=None if job.get('start_over') or job.get('resume_from') else (job.get('plan') or {}).get('steps'),
                 rules_held_before=job.get('rules_held') if resume and not job.get('start_over') else None,  # as read before run() cleared it
+                # A follow-up carries on in the sandbox the last run left open, unless the user set the work aside.
+                warm_key=spec.id,
+                reuse_warm=run_id != 'run-01' and not job.get('start_over') and not job.get('resume_from'),
+                readings_dir=self.store.root / 'readings',
                 echo=lambda _: None,
             )
         ).record
@@ -815,7 +866,7 @@ class SandboxEngine:
         added = added.strip()
         summary = '\n'.join(part for part in (summary, added) if part)
         tokens = record.get('usage') or {}
-        parts = [*tokens.get('lead', []), *tokens.get('scouts', []), *tokens.get('reviews', [])]
+        parts = [*tokens.get('lead', []), *tokens.get('scouts', []), *tokens.get('reviews', []), *tokens.get('readers', [])]
         reviews = record.get('reviews') or []
         spent = run_spent(parts, record.get('seconds') or 0)
         updates = {
@@ -852,7 +903,9 @@ class SandboxEngine:
             # A cancel the run did not see in time still wins; nothing the run reports overrides it.
             final['status'] = 'cancelled' if job['status'] == 'cancelled' else status
             job.update(updates, status=final['status'])
-            if record['status'] != 'failed':  # where a run started from is said once, by a run that got going
+            # Where a run started from is said once, by a run that got going: one paused before its agent started
+            # leaves it for the run that continues it.
+            if record['status'] != 'failed' and record.get('agent_started', True):
                 job.pop('resume_from', None)
                 job.pop('start_over', None)
             if final['status'] != 'waiting':
