@@ -146,6 +146,8 @@ MESSAGES = {
     'thinking.refused': lambda d: (
         "The AI service does not send summaries of the agent's thinking; carrying on without them"
     ),
+    # Kept in the Technical log: the run is the same, only the prompt cache is kept less often.
+    'cache_key.refused': lambda d: 'The AI service refused a request; asking again without the cache key',
     'outputs.pictured': lambda d: (
         f'Showed the agent {count(d.get("pictures"), "picture")} of its files before it finishes '
         f'(about {d.get("tokens") or 0:,} tokens)'

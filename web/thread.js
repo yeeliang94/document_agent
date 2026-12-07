@@ -19,6 +19,7 @@ const SETTING_UP = ['engine.run.preparing', 'engine.sandbox.opening', 'engine.sa
 const QUIET = new Set([
   'engine.question.answered', 'engine.run.finished', 'engine.instructions.delivered', 'engine.model.retry',
   'engine.thinking.refused', // the Settings page says some services send no thinking; the log keeps the warning
+  'engine.cache_key.refused', // the run is unchanged; the Technical log keeps it
   'engine.scans.read', // the Technical log keeps how the pages were read
   ...SETTING_UP, 'engine.model.no_answer', 'engine.model.quiet', 'engine.model.answering', // said on the live line; the Technical log keeps them
   'engine.run.started', 'engine.sandbox.opened', 'engine.scans.none', 'engine.files.uploaded', 'engine.sandbox.ready', // the start-up steps show them (startup.js)

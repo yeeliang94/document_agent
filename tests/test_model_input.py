@@ -128,3 +128,49 @@ def test_a_refusal_of_anything_but_a_sandbox_step_ends_the_run_as_before(monkeyp
             [FakeRun(not_found('fc_1')), FakeRun()],
             prompt=[{'role': 'user', 'content': 'go'}, call, output],
         )
+
+
+def picture(n):
+    return {'type': 'input_image', 'detail': 'high', 'image_url': f'data:image/png;base64,P{n}'}
+
+
+def test_tool_pictures_go_in_a_message_after_the_tool_results():
+    """Once sandbox code has run, a picture inside a tool result makes OpenAI's next call miss the prompt cache back to
+    the fixed instructions; the same picture in a message after the results keeps it (tried live, Dec 2026)."""
+    look = {'type': 'function_call', 'call_id': 'c1', 'name': 'look_at_file', 'arguments': '{}'}
+    plan = {'type': 'function_call', 'call_id': 'c2', 'name': 'update_plan', 'arguments': '{}'}
+    looked = {'type': 'function_call_output', 'call_id': 'c1',
+              'output': [{'type': 'input_text', 'text': 'out.xlsx, sheet "Employees".'}, picture(1), picture(2)]}  # fmt: skip
+    planned = {'type': 'function_call_output', 'call_id': 'c2', 'output': 'Plan kept.'}
+    after = {'type': 'reasoning', 'id': 'rs_2'}
+    items = [{'role': 'user', 'content': 'go'}, STEP, look, plan, looked, planned, after]
+
+    sent = model_input.pictures_after_results(items)
+
+    assert sent[:4] == items[:4] and sent[5] is planned and sent[7] is after  # the rest is untouched
+    assert sent[4]['call_id'] == 'c1' and 'input_image' not in str(sent[4]['output'])
+    assert sent[4]['output'][-1]['text'] == model_input.SHOWN_BELOW and 'Employees' in sent[4]['output'][0]['text']
+    message = sent[6]  # after the whole run of tool results, so no result is cut off from its call
+    shown = [p for p in message['content'] if p['type'] == 'input_image']
+    assert message['role'] == 'user' and shown == [picture(1), picture(2)]
+    assert 'look_at_file' in message['content'][1]['text']
+    assert model_input.pictures_after_results(items) == sent  # the same every call, so the prefix stays the same
+    assert looked['output'][1] == picture(1)  # the run's own record keeps the result as it was
+
+
+def test_a_conversation_with_no_tool_pictures_is_sent_as_it_is():
+    items = [{'role': 'user', 'content': 'go'}, STEP, {'type': 'function_call_output', 'call_id': 'c', 'output': 'ok'}]
+    assert model_input.pictures_after_results(items) is items
+
+
+def test_the_filter_moves_tool_pictures_and_still_shrinks_a_large_one():
+    big = 'data:image/png;base64,' + 'A' * (pictures.MAX_URL + 10)
+    result = {'type': 'function_call_output', 'call_id': 'c', 'output': [{'type': 'input_image', 'image_url': big}]}
+    data = ModelInputData(input=[result], instructions='Work.')
+
+    job = SimpleNamespace(refused=set())
+    sent = asyncio.run(model_input.model_input(CallModelData(model_data=data, agent=None, context=job)))
+
+    assert sent.input[0]['output'] == [{'type': 'input_text', 'text': model_input.SHOWN_BELOW}]
+    assert sent.input[1]['role'] == 'user' and 'base64,AAAA' not in str(sent.input[1])[:200]
+    assert all(len(str(p)) < pictures.MAX_URL for p in sent.input[1]['content'])

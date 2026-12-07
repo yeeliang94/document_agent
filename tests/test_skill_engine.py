@@ -426,6 +426,8 @@ def test_once_the_checks_pass_the_agent_holds_its_work_against_the_house_rules_o
     assert len(prompts) == 2 and prompts[1][-1]['content'] == engine.RULES_CHECK
     assert store.record['status'] == 'complete' and [e['event'] for e in events(store)].count('rules.held') == 1
     assert 'match the example' in engine.RULES_CHECK
+    # Bounded: one pass over the saved files, no fresh audit of the sources, no save when nothing changed.
+    assert 'do not read the sources again' in engine.RULES_CHECK and 'do not save again' in engine.RULES_CHECK
     # A later run of the same job, after comments, holds only what it changed: the rest was held before.
     (tmp_path / 'again').mkdir(exist_ok=True)
     held = [e for e in events(store) if e['event'] == 'rules.done']
