@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- PROTOTYPE ONLY. Made-up data. Every place the app joins facts with " · " (a middle dot), before and after.
+     The rule after: a comma between facts, a colon where a label introduces text, a new line where the facts are
+     different things. A test will fail if a middle dot comes back into the app's screens. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No middle dots (prototype)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#fff; --panel:#f5f5f6; --text:#18181b; --muted:#6e6e76; --faint:#a3a3ab; --line:#e7e7ea; --accent:#2f6fdb; --mono: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/1.55 Geist, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 24px; max-width: 680px; }
+  h2 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 28px 0 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { width: 22%; color: var(--muted); font-size: 13px; }
+  td:nth-child(2), td:nth-child(3) { width: 39%; }
+  .row { background: var(--panel); border-radius: 10px; padding: 8px 12px; }
+  .row b { font-weight: 500; display: block; }
+  .row small { color: var(--muted); font-size: 12.5px; display: block; }
+  .before .row { opacity: .75; }
+  .tab { font-size: 12.5px; background: var(--panel); border-radius: 8px 8px 0 0; padding: 6px 12px; display: inline-block; border: 1px solid var(--line); border-bottom: 0; }
+  pre { margin: 0; font: 12px/1.5 var(--mono); background: var(--panel); border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>No middle dots</h1>
+  <p class="lead">Every place the app joins facts with a middle dot, and what it says instead. The rule: a comma between facts, a colon where a label introduces text, a new line where the facts are different things.</p>
+  <table>
+    <thead><tr><th>Where</th><th>Today</th><th>After</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+<script>
+  const row = (title, sub) => `<div class="row"><b>${title}</b><small>${sub}</small></div>`;
+  const plain = (t) => `<div class="row"><small style="color:var(--text)">${t}</small></div>`;
+  const groups = [
+    ['Browser tab', [
+      ['Run open', '<span class="tab">Payroll October · Document Intelligence</span>', '<span class="tab">Payroll October - Document Intelligence</span>'],
+      ['Run needs you', '<span class="tab">Question · Payroll October · Document…</span>', '<span class="tab">Question: Payroll October - Document…</span>'],
+    ]],
+    ['Lists', [
+      ['Playbooks', row('Payroll', '3 skills · version 4'), row('Payroll', '3 skills, version 4')],
+      ['Skills', row('read-payslips', 'Reads monthly payslips · 2 programs'), row('read-payslips', 'Reads monthly payslips, 2 programs')],
+      ['Clients', row('Acme Ltd', 'Payroll, Expenses · 5 runs'), row('Acme Ltd', 'Payroll, Expenses, 5 runs')],
+      ['A client\'s runs', row('October run', 'Payroll · 3 Nov'), row('October run', 'Payroll, 3 Nov')],
+      ['Playbook history', row('Version 4 · Lesson from a comment', '2 Nov'), row('Version 4: Lesson from a comment', '2 Nov')],
+      ['One playbook version', plain('Edited by you · 2 Nov'), plain('Edited by you, 2 Nov')],
+    ]],
+    ['A run', [
+      ['Files chosen', plain('12 files · 4.2 MB'), plain('12 files, 4.2 MB')],
+      ['Run summary', plain('Took 4m 10s · cost $0.42'), plain('Took 4m 10s, cost $0.42')],
+      ['Run limits', plain('Step 14 of 60 · 6 of 30 min'), plain('Step 14 of 60, 6 of 30 min')],
+      ['Plan, folded', plain('Plan  2 of 6 done  · Fill the template'), plain('Plan  2 of 6 done<br>Fill the template<br><span style="color:var(--muted)">(the folded plan, if you approve it, shows the step on its own line)</span>')],
+      ['Output versions', plain('Version 3 · saved pay.xlsx; checks passed'), plain('Version 3: saved pay.xlsx; checks passed')],
+      ['Step names', plain('Step 9 · saved pay.xlsx'), plain('Step 9: saved pay.xlsx')],
+      ['Technical detail', '<pre>Timeout after 600s\nagent.py · run 2 · step 14</pre>', '<pre>Timeout after 600s\nagent.py\nrun 2\nstep 14</pre>'],
+    ]],
+    ['Comments', [
+      ['Comment list', plain('pay.xlsx · Sheet1 B12'), plain('pay.xlsx, Sheet1 B12')],
+      ['Comment row', plain('<b style="font-weight:500">pay.xlsx · Sheet1 B12</b> Salary should be 4,200'), plain('<b style="font-weight:500">pay.xlsx, Sheet1 B12</b> Salary should be 4,200')],
+      ['Saved to a playbook', plain('Added to Payroll · version 5'), plain('Added to Payroll, version 5')],
+      ['Resolved comment', plain('Sheet1 B12 · Salary should be 4,200'), plain('Sheet1 B12: Salary should be 4,200')],
+    ]],
+    ['Playbook tests', [
+      ['Test failed', plain('pay.xlsx, B12 · got 4,000, expected 4,200'), plain('pay.xlsx, B12: got 4,000, expected 4,200')],
+      ['Test source', plain('pay.xlsx, B12 · from October run'), plain('pay.xlsx, B12, from October run')],
+    ]],
+  ];
+  document.getElementById('rows').innerHTML = groups.map(([name, rows]) =>
+    `<tr><td colspan="3" style="padding:0"><h2>${name}</h2></td></tr>` +
+    rows.map(([where, before, after]) => `<tr><td>${where}</td><td class="before">${before}</td><td>${after}</td></tr>`).join('')).join('');
+</script>
+</body>
+</html>

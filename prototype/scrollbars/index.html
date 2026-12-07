@@ -1,0 +1,102 @@
+<!doctype html>
+<!-- PROTOTYPE ONLY. Made-up data. Subtler scroll bars on every page. The dark bar at the bottom switches between:
+     - Today: the browser's own scroll bars, as Windows draws them in Edge and Chrome (wide grey bar with a track).
+     - Faint: a thin rounded bar with no track, light grey, darker while the pointer is on it. Always visible.
+     The same rule applies to every scrolling area in the app: page lists, the conversation, file views, Settings.
+     The file tab strip keeps its hidden bar, as today. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subtler scroll bars (prototype)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#fff; --panel:#f5f5f6; --sheet:#fff; --text:#18181b; --muted:#6e6e76; --faint:#a3a3ab; --line:#e7e7ea; --accent:#2f6fdb; --accent-bg:#e8f0fd; --grey-bg:#ececee; --grey-fg:#55555c; --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+          --thumb:#d4d4d8; --thumb-hover:#a3a3ab; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/1.55 Geist, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  h1, h2, p, ul { margin: 0; } ul { padding: 0; list-style: none; }
+  h2 { font-size: 15px; font-weight: 500; }
+
+  .app { display: grid; grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1.3fr); grid-template-rows: minmax(0, 1fr); height: calc(100% - 56px); }
+  .side { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px 12px; }
+  .side li { padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+  .side li.on { background: var(--sheet); }
+  .side small { display: block; color: var(--muted); font-size: 12px; }
+  .thread { overflow-y: auto; padding: 20px 24px; border-right: 1px solid var(--line); }
+  .thread .msg { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .thread .who { font-size: 12px; color: var(--muted); }
+  .files { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .files header { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+  .grid { overflow: auto; flex: 1; min-height: 0; }
+  table { border-collapse: collapse; font-size: 13px; }
+  td, th { border: 1px solid var(--line); padding: 4px 10px; white-space: nowrap; min-width: 110px; text-align: left; }
+  th { background: var(--panel); font-weight: 500; color: var(--grey-fg); position: sticky; top: 0; }
+
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; height: 56px; background: var(--text); color: #fff; display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 13px; }
+  .bar span { color: #b4b4bb; margin-right: 8px; }
+  .bar button { padding: 6px 14px; border-radius: 999px; color: #d4d4d8; }
+  .bar button[aria-pressed="true"] { background: #fff; color: var(--text); }
+  .bar p { margin-left: auto; color: #b4b4bb; max-width: 520px; }
+
+  /* Today: roughly how Edge and Chrome on Windows draw scroll bars. */
+  body.today .app ::-webkit-scrollbar, body.today .app::-webkit-scrollbar { width: 17px; height: 17px; }
+  body.today .app *::-webkit-scrollbar-track { background: #f0f0f0; }
+  body.today .app *::-webkit-scrollbar-thumb { background: #c1c1c1; border: 3px solid #f0f0f0; }
+  body.today .app *::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+  body.today .app *::-webkit-scrollbar-corner { background: #f0f0f0; }
+
+  /* Faint: the proposed rule for the app. Edge and Chrome use the ::-webkit- parts; Firefox the standard ones. */
+  body:not(.today) .app *::-webkit-scrollbar { width: 10px; height: 10px; }
+  body:not(.today) .app *::-webkit-scrollbar-track, body:not(.today) .app *::-webkit-scrollbar-corner { background: transparent; }
+  body:not(.today) .app *::-webkit-scrollbar-thumb { background: var(--thumb); border: 2px solid transparent; background-clip: padding-box; border-radius: 999px; }
+  body:not(.today) .app *::-webkit-scrollbar-thumb:hover { background: var(--thumb-hover); background-clip: padding-box; }
+  @supports not selector(::-webkit-scrollbar) {
+    body:not(.today) .app * { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+  }
+</style>
+</head>
+<body class="faint">
+<div class="app">
+  <aside class="side"><ul id="runs"></ul></aside>
+  <main class="thread" id="thread"></main>
+  <section class="files">
+    <header><h2>output_template_output.xlsx</h2></header>
+    <div class="grid"><table id="sheet"></table></div>
+  </section>
+</div>
+<div class="bar">
+  <span>Scroll bars</span>
+  <button data-s="today">Today</button>
+  <button data-s="faint">Faint</button>
+  <p id="note"></p>
+</div>
+<script>
+  const notes = {
+    today: 'The browser\'s own bars, as Windows draws them: wide, grey, with a track.',
+    faint: 'Thin rounded bar, no track, light grey. Darker under the pointer. Always visible, so you can tell a panel scrolls.',
+  };
+  const runs = document.getElementById('runs');
+  for (let i = 0; i < 90; i++) runs.insertAdjacentHTML('beforeend', `<li class="${i === 2 ? 'on' : ''}">Payroll October ${i + 1}<small>${i % 3 ? 'Finished' : 'Partly done'}, ${i + 2} Nov</small></li>`);
+  const thread = document.getElementById('thread');
+  const lines = ['Read the employee list and the salary confirmation.', 'Matched 8 employees across both files.', 'Filled the template, keeping the formulas.', 'Reopened the workbook and checked every row.', 'Saved the output and the file map.'];
+  for (let i = 0; i < 70; i++) thread.insertAdjacentHTML('beforeend', `<div class="msg"><div class="who">${i % 2 ? 'Agent' : 'You'}</div>${lines[i % lines.length]}</div>`);
+  const sheet = document.getElementById('sheet');
+  let head = '<tr>' + Array.from({ length: 24 }, (_, c) => `<th>${String.fromCharCode(65 + c)}</th>`).join('') + '</tr>';
+  let body = '';
+  for (let r = 0; r < 150; r++) body += '<tr>' + Array.from({ length: 24 }, (_, c) => `<td>${c === 0 ? 'EMP-' + (1000 + r) : (r * 37 + c * 11) % 9000}</td>`).join('') + '</tr>';
+  sheet.innerHTML = head + body;
+  function show(s) {
+    document.body.className = s;
+    document.querySelectorAll('.bar button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === s)));
+    document.getElementById('note').textContent = notes[s];
+  }
+  document.querySelectorAll('.bar button').forEach((b) => b.addEventListener('click', () => show(b.dataset.s)));
+  show('faint');
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- PROTOTYPE ONLY. Made-up data. Text and buttons that repeat something already on the screen, before and after.
+     Each row says what already does the job, so nothing is lost by taking the repeat away.
+     Not in this list on purpose (they look like repeats but carry something of their own): "Finishing the current step"
+     while pausing, the "Changed / Not changed" words beside a comment's coloured pin, the hint beside a greyed-out
+     Start, "Back to latest" on an older version, "Back to run" on the technical log. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Less clutter (prototype)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#fff; --panel:#f5f5f6; --text:#18181b; --muted:#6e6e76; --faint:#a3a3ab; --line:#e7e7ea; --accent:#2f6fdb; --accent-bg:#e8f0fd; --ok-bg:#e6f3e6; --ok-fg:#24592a; --warn-bg:#fbf0dc; --warn-fg:#6b4206; --grey-bg:#ececee; --grey-fg:#55555c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/1.55 Geist, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 24px; max-width: 700px; }
+  h2 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 28px 0 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { width: 22%; font-size: 13px; }
+  td:first-child small { display: block; color: var(--muted); margin-top: 4px; }
+  td:nth-child(2), td:nth-child(3) { width: 39%; }
+  .box { background: var(--panel); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  .box + .box { margin-top: 6px; }
+  .cut { background: #fbe9e9; color: #7a2020; text-decoration: line-through; text-decoration-color: rgba(122,32,32,.5); border-radius: 4px; padding: 0 3px; }
+  .muted { color: var(--muted); }
+  .pill { display: inline-block; font-size: 12px; line-height: 20px; padding: 0 10px; border-radius: 999px; background: var(--grey-bg); color: var(--grey-fg); white-space: nowrap; }
+  .pill.work { background: var(--accent-bg); color: var(--accent); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn-fg); }
+  .btn { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12.5px; background: #fff; border: 1px solid var(--line); }
+  .btn.primary { background: var(--text); color: #fff; border-color: var(--text); }
+  .btn.text { border-color: transparent; background: none; color: var(--muted); }
+  .ico { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--muted); font-size: 14px; }
+  .head { display: flex; align-items: center; gap: 8px; }
+  .head b { font-weight: 500; flex: 1; }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 2px 10px; margin-top: 6px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .chip { display: inline-block; font-size: 12px; padding: 0 8px; border-radius: 6px; background: #fff; border: 1px solid var(--line); margin-right: 4px; }
+  kbd { font: 11px/16px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; background: #fff; margin-right: 6px; }
+  .opt { display: block; margin-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Less clutter</h1>
+  <p class="lead">Text and buttons that repeat something already on the screen. Red, struck-through parts go. The first column says what already does the job.</p>
+  <table>
+    <thead><tr><th>Where, and what already does it</th><th>Today</th><th>After</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+<script>
+  const X = (t) => `<span class="cut">${t}</span>`;
+  const stepOpen = (cut) => `<div class="box"><div><b style="font-weight:500">Read the salary confirmation</b> <span class="muted">12s</span></div>
+    ${cut ? X('<span class="muted">salary_confirmation.pdf</span>') : ''}
+    <div class="kv">${cut ? X('What it was for') + X('Read the salary confirmation') : ''}<span>Files</span><span><span class="chip">salary_confirmation.pdf</span></span><span>What came back</span><span>8 salaries, one differs</span>${cut ? X('Took') + X('12s') : ''}</div></div>`;
+  const stepAfter = `<div class="box"><div><b style="font-weight:500">Read the salary confirmation</b> <span class="muted">12s</span></div>
+    <div class="kv"><span>Files</span><span><span class="chip">salary_confirmation.pdf</span></span><span>What came back</span><span>8 salaries, one differs</span></div></div>`;
+  const dlg = (cut) => `<div class="box"><div class="head"><b>New playbook</b>${cut ? X('<span class="ico">✕</span>') : ''}</div><div class="muted" style="margin:6px 0 10px">Name ____________</div><div style="text-align:right"><span class="btn text">Cancel</span> <span class="btn primary">Create</span></div></div>`;
+  const groups = [
+    ['A run', [
+      ['An opened step', 'The step line above already says what it was for, its time and its files.', stepOpen(true), stepAfter],
+      ['Stage line, folded plan', 'The folded plan shows the step going on now.', `<div class="box"><b style="font-weight:500">Filling in</b> <span class="muted">Reconciled records, ${X('Fill the template')}</span></div><div class="box"><b style="font-weight:500">Plan</b> <span class="muted">2 of 6 done</span><br>◉ Fill the template</div>`, `<div class="box"><b style="font-weight:500">Filling in</b> <span class="muted">Reconciled records</span></div><div class="box"><b style="font-weight:500">Plan</b> <span class="muted">2 of 6 done</span><br>◉ Fill the template</div>`],
+      ['Run not started', 'The Ready pill, the Start run button and the message box already say so.', `<div class="box"><span class="pill">Ready</span> <span class="btn primary">Start run</span><p class="muted">${X('Not started yet.')}</p></div>`, `<div class="box"><span class="pill">Ready</span> <span class="btn primary">Start run</span></div>`],
+      ['Run waiting in line', 'The Queued pill. The "waiting for a free slot" line stays, as it says why.', `<div class="box"><span class="pill">Queued</span> <span class="muted">${X('Waiting to start')}</span></div>`, `<div class="box"><span class="pill">Queued</span></div>`],
+      ['Question card', 'Each choice already shows its number key.', `<div class="box"><b style="font-weight:500">Which salary should I use?</b><br><kbd>1</kbd>Signed confirmation<br><kbd>2</kbd>Employee list<p class="muted">${X('Press 1–3 to choose')}</p></div>`, `<div class="box"><b style="font-weight:500">Which salary should I use?</b><br><kbd>1</kbd>Signed confirmation<br><kbd>2</kbd>Employee list</div>`],
+      ['Keep for the client next run?', 'The ✕ on the same card dismisses it.', `<div class="box"><div class="head"><b>Keep 2 things for Acme next run?</b><span class="ico">✕</span></div><div style="margin-top:8px"><span class="btn primary">Save to notes</span> ${X('<span class="btn text">Not now</span>')}</div></div>`, `<div class="box"><div class="head"><b>Keep 2 things for Acme next run?</b><span class="ico">✕</span></div><div style="margin-top:8px"><span class="btn primary">Save to notes</span></div></div>`],
+      ['Run status wording', 'Not a repeat, but the sidebar and the run header use two names for one state.', `<div class="box"><span class="pill warn">Needs you</span> in the sidebar<br><span class="pill warn">Needs your answer</span> in the run</div>`, `<div class="box"><span class="pill warn">Needs you</span> in both</div>`],
+    ]],
+    ['Files', [
+      ['File opened from the list', 'Back and ✕ both just close it. Back stays when there is somewhere to go back to, such as the row a source was opened from.', `<div class="box"><div class="head">${X('<span class="ico">←</span>')}<b>pay.xlsx</b><span class="ico">⤓</span><span class="ico">✕</span></div></div>`, `<div class="box"><div class="head"><b>pay.xlsx</b><span class="ico">⤓</span><span class="ico">✕</span></div></div>`],
+      ['File with no preview', 'The Download button sits in the same header.', `<div class="box"><p class="muted">There is no preview for this kind of file. ${X('Download it to look inside.')}</p></div><div class="box"><p class="muted">The rest of the file is not shown. ${X('Download it to read everything.')}</p></div>`, `<div class="box"><p class="muted">There is no preview for this kind of file.</p></div><div class="box"><p class="muted">The rest of the file is not shown.</p></div>`],
+    ]],
+    ['Playbooks', [
+      ['Viewing an old version', 'The ← in the header goes back to the history, and so does Esc.', `<div class="box"><div class="head"><span class="ico">←</span><b>Version 3</b></div><div style="text-align:right;margin-top:8px">${X('<span class="btn text">Back</span>')} <span class="btn primary">Restore</span></div></div>`, `<div class="box"><div class="head"><span class="ico">←</span><b>Version 3</b></div><div style="text-align:right;margin-top:8px"><span class="btn primary">Restore</span></div></div>`],
+      ['Old version, same as now', 'The box already says "Same as now", and Restore is greyed out.', `<div class="box"><p class="muted">Same as now.</p><div style="text-align:right">${X('<span class="muted">This is the same as the current text.</span>')} <span class="btn primary" style="opacity:.4">Restore</span></div></div>`, `<div class="box"><p class="muted">Same as now.</p><div style="text-align:right"><span class="btn primary" style="opacity:.4">Restore</span></div></div>`],
+      ['Checking past corrections', '"Checking now" already shows beside the greyed-out Check now.', `<div class="box"><span class="muted">Checking now</span> <span class="btn" style="opacity:.4">Check now</span></div><div class="box">${X('Toast: Checking past corrections')}</div>`, `<div class="box"><span class="muted">Checking now</span> <span class="btn" style="opacity:.4">Check now</span></div>`],
+    ]],
+    ['Forms and Settings', [
+      ['Every form box (new playbook, rename, new client, delete and others)', 'Cancel closes it, and so does Esc. Boxes that only show information keep their ✕.', dlg(true), dlg(false)],
+      ['Settings, prices', 'The panel title already says "per million tokens".', `<div class="box"><b style="font-weight:500">Price per million tokens (0 hides costs)</b><div class="kv"><span>Input tokens</span><span>0.40 ${X('$ per million tokens')}</span><span>Output tokens</span><span>1.60 ${X('$ per million tokens')}</span></div></div>`, `<div class="box"><b style="font-weight:500">Price per million tokens (0 hides costs)</b><div class="kv"><span>Input tokens</span><span>$ 0.40</span><span>Output tokens</span><span>$ 1.60</span></div></div>`],
+    ]],
+  ];
+  document.getElementById('rows').innerHTML = groups.map(([name, rows]) =>
+    `<tr><td colspan="3" style="padding:0"><h2>${name}</h2></td></tr>` +
+    rows.map(([where, why, before, after]) => `<tr><td>${where}<small>${why}</small></td><td>${before}</td><td>${after}</td></tr>`).join('')).join('');
+</script>
+</body>
+</html>

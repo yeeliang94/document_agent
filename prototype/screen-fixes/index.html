@@ -1,0 +1,284 @@
+<!doctype html>
+<!-- PROTOTYPE ONLY. Made-up data. The four gaps DESIGN.md lists under "Where the app does not match this file yet"
+     (6 Dec 2026), each shown as Today (what web/thread.js, files.js, versions.js, review.js and styles.css draw now)
+     beside Proposed. Values are the app's own (DESIGN.md, Quiet system).
+     1. "Draft" said once: in the conversation's result card only.
+     2. Find matches: two named colours, the same in a sheet, a document and a page picture.
+     3. Dropdowns: NOT TAKEN. The owner kept both looks as they are (7 Dec 2026): a field box in forms, the quiet
+        words and arrow in toolbars (Version, Compare with). DESIGN.md records this. The Proposed column below is the
+        option that was turned down.
+     4. Dates in the agent's summary: "1 Mar 2026", not "2026-03-01". -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Screen fixes (prototype)</title>
+<style>
+  :root {
+    --bg:#ffffff; --panel:#f7f7f8; --sheet:#ffffff; --grey-bg:#ececee; --hover-grey:#e4e4e7; --control-edge:#8a8a92;
+    --text:#1c1c1e; --muted:#646469; --accent:#2f6fdb; --accent-fg:#2557b0; --accent-bg:#e8f0fd; --line:#e7e7ea;
+    --warn-bg:#fbf0dc; --warn-fg:#6b4206; --shadow:0 8px 24px rgba(24,24,27,.12);
+    --fs-1:.9375rem; --fs-2:.875rem; --fs-3:.8125rem; --fs-4:.75rem;
+    /* Proposed new variables (fix 2) */
+    --find:#fff3b0; --find-now:#ffd24d;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:400 var(--fs-3)/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
+  button { font:inherit; color:inherit; border:0; background:none; padding:0; cursor:pointer; }
+  button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  h1,h2,h3,p { margin:0; }
+  h1 { font-size:var(--fs-1); font-weight:600; line-height:1.4; }
+  h2 { font-size:var(--fs-2); font-weight:600; line-height:1.4; }
+  svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+
+  .page { max-width:1104px; margin:0 auto; padding:48px 32px; display:flex; flex-direction:column; gap:48px; }
+  .fix { display:flex; flex-direction:column; gap:16px; }
+  .fix > p { color:var(--muted); max-width:80ch; text-wrap:pretty; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:32px; align-items:start; }
+  .col { display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .col > h3 { font-size:var(--fs-3); font-weight:600; }
+  .col > h3 span { font-weight:400; color:var(--muted); }
+
+  /* App parts */
+  .status { width:24px; height:24px; display:inline-grid; place-items:center; flex:none; border-radius:8px; color:var(--muted); }
+  .status.warn { color:var(--warn-fg); }
+  .btn { display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:0 16px; border-radius:8px; white-space:nowrap; }
+  .btn.small { min-height:28px; padding:0 12px; }
+  .btn.primary { background:var(--text); color:#fff; }
+  .btn.quiet { background:var(--grey-bg); }
+  .btn.quiet:hover { background:var(--hover-grey); }
+  .icon-btn { width:32px; height:32px; display:grid; place-items:center; border-radius:8px; color:var(--muted); flex:none; }
+  .icon-btn:hover { background:var(--hover-grey); color:var(--text); }
+  .pill { display:inline-flex; align-items:center; min-height:24px; padding:0 8px; border-radius:8px; font-size:var(--fs-4); }
+  .pill.warn { background:var(--warn-bg); color:var(--warn-fg); }
+
+  /* A mini run: conversation beside the Files panel */
+  .run { display:grid; grid-template-columns:1fr 1fr; border-radius:12px; overflow:hidden; box-shadow:0 0 0 1px var(--line); min-height:300px; }
+  .convo { padding:20px; display:flex; flex-direction:column; gap:16px; }
+  .run-head { display:flex; align-items:center; gap:8px; }
+  .report .why { color:var(--muted); margin-top:4px; }
+  .card { background:var(--panel); border-radius:12px; padding:0 16px; }
+  .filerow { display:flex; align-items:center; gap:8px; min-height:48px; }
+  .filerow > svg { color:var(--muted); }
+  .filerow .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+  .filerow .name:hover { color:var(--accent-fg); }
+  .file-acts { display:flex; align-items:center; gap:16px; }
+  .files { background:var(--panel); padding:20px 12px 20px 20px; display:flex; flex-direction:column; gap:16px; min-width:0; }
+  .files-head { display:flex; align-items:center; gap:8px; }
+  .files-head h2 { font-size:var(--fs-3); line-height:32px; flex:1; min-width:48px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .file-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-height:28px; }
+  .file-bar > .status { margin-left:auto; }
+  .frow { display:flex; align-items:center; gap:8px; min-height:30px; }
+  .frow svg.page { width:14px; height:14px; color:var(--muted); }
+  .frow .type { color:var(--muted); }
+  .frow .marks { margin-left:auto; display:flex; }
+  .sec-h { font-size:var(--fs-3); font-weight:600; color:var(--muted); min-height:28px; display:flex; align-items:center; }
+  .sheet-lines { display:grid; gap:6px; }
+  .sheet-lines i { display:block; height:8px; border-radius:4px; background:var(--grey-bg); }
+  /* Where Today says Draft: a ring so the eye finds all three */
+  .spot { position:relative; border-radius:8px; box-shadow:0 0 0 2px var(--accent); }
+  .spot::after { content:attr(data-n); position:absolute; top:-8px; right:-8px; width:16px; height:16px; border-radius:50%; background:var(--accent); color:#fff; font-size:10px; line-height:16px; text-align:center; font-weight:600; }
+
+  /* Fix 2: find */
+  .finder { display:flex; align-items:center; gap:8px; background:var(--panel); border-radius:12px; padding:8px 8px 8px 16px; }
+  .finder .q { flex:1; background:var(--sheet); border-radius:8px; min-height:32px; display:flex; align-items:center; padding:0 8px; }
+  .finder .n { color:var(--muted); font-variant-numeric:tabular-nums; min-width:44px; text-align:right; }
+  .views { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .grid { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  .grid td { border:1px solid var(--line); padding:4px 8px; white-space:nowrap; }
+  .grid td.num { text-align:right; }
+  .scan { position:relative; background:#fbfaf7; border-radius:8px; box-shadow:0 0 0 1px var(--line); padding:16px; font-family:Georgia,serif; font-size:12px; line-height:1.9; color:#333; }
+  .scan .area { position:absolute; border-radius:2px; }
+  mark { color:inherit; border-radius:2px; }
+  /* Today: one set of yellows for the sheet, another (see-through, with a brown edge) for a page picture */
+  .today mark { background:#fff3b0; }
+  .today mark.now { background:#ffd24d; }
+  .today .scan .area { background:rgba(255,210,77,.35); }
+  .today .scan .area.now { background:rgba(255,190,0,.55); outline:2px solid #c98a00; }
+  /* Proposed: the same two named colours everywhere; on a picture they multiply, so the words under them stay dark */
+  .proposed mark { background:var(--find); }
+  .proposed mark.now { background:var(--find-now); }
+  .proposed .scan .area { background:var(--find); mix-blend-mode:multiply; }
+  .proposed .scan .area.now { background:var(--find-now); }
+  .swatches { display:flex; gap:16px; color:var(--muted); font-size:var(--fs-4); }
+  .swatches span { display:inline-flex; align-items:center; gap:8px; }
+  .swatches b { width:16px; height:16px; border-radius:4px; display:inline-block; }
+
+  /* Fix 3: pickers */
+  .menu-wrap { position:relative; display:inline-flex; }
+  .picker { display:inline-flex; align-items:center; gap:4px; min-height:28px; padding:0 8px; border-radius:8px; white-space:nowrap; }
+  .picker:hover, .picker[aria-expanded=true] { background:var(--hover-grey); }
+  .drop { position:absolute; z-index:6; top:calc(100% + 4px); left:0; min-width:280px; background:var(--bg); border-radius:12px; padding:8px; box-shadow:var(--shadow); display:none; flex-direction:column; }
+  .drop.open { display:flex; }
+  .drop button { display:flex; gap:16px; align-items:center; text-align:left; min-height:36px; padding:0 8px; border-radius:8px; }
+  .drop button:hover, .drop button[aria-checked=true] { background:var(--panel); }
+  .drop .v { flex:1; }
+  .drop .when { color:var(--muted); font-size:var(--fs-4); }
+  .tabs { display:flex; gap:4px; }
+  .tabs button { min-height:28px; padding:0 8px; border-radius:8px; color:var(--muted); }
+  .tabs button.on { background:var(--sheet); color:var(--text); }
+  .switch-label { display:inline-flex; align-items:center; gap:8px; min-height:28px; }
+  .switch { width:36px; height:20px; border-radius:10px; background:var(--text); position:relative; }
+  .switch::after { content:''; position:absolute; top:2px; left:18px; width:16px; height:16px; border-radius:50%; background:#fff; }
+
+  /* Fix 3: New run part and dialog */
+  .step { background:var(--panel); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:8px; }
+  .step h2 { margin-bottom:8px; }
+  .frow2 { display:flex; align-items:center; gap:16px; min-height:36px; }
+  .frow2 .lab { width:88px; color:var(--muted); flex:none; }
+  .box { display:inline-flex; align-items:center; gap:8px; width:220px; min-height:36px; padding:0 12px 0 16px; background:var(--sheet); border-radius:8px; text-align:left; }
+  .box.wide { width:100%; }
+  .box .t, .picker .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+  .box svg { color:var(--muted); }
+  .quiet-col .picker { max-width:220px; min-height:36px; margin-left:-8px; }
+  .quiet-col .dlg .picker { max-width:100%; }
+  .dlg { margin-top:16px; background:var(--bg); border-radius:12px; box-shadow:var(--shadow), 0 0 0 1px var(--line); padding:24px; display:flex; flex-direction:column; gap:16px; max-width:480px; }
+  .fl { display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+  .input { align-self:stretch; background:var(--panel); border-radius:8px; min-height:36px; display:flex; align-items:center; padding:0 16px; }
+  .dlg .box { background:var(--panel); }
+  .acts { display:flex; justify-content:flex-end; gap:8px; }
+  /* Fix 4: dates */
+  .say { background:var(--panel); border-radius:12px; padding:16px; }
+  .say p + p { margin-top:8px; }
+  .say h2 { margin-bottom:8px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Screen fixes</h1>
+
+  <!-- 1 -->
+  <section class="fix">
+    <h2>1. Say "Draft" once</h2>
+    <p>When a run stops part-way, its output is marked Draft in three places. Proposed: only in the result card, where you decide whether to download it. The run's heading already says Partly done, so the Files list and the open file need no second mark.</p>
+    <div class="pair">
+      <div class="col"><h3>Today <span>(3 marks)</span></h3>
+        <div class="run">
+          <div class="convo">
+            <div class="run-head"><h1 style="flex:1">March payroll, Acme</h1><span class="pill warn">Partly done</span></div>
+            <div class="report"><h2>Filled in 46 of 49 staff.</h2><p class="why">Stopped at the step limit before the checks ran.</p></div>
+            <div class="card"><div class="filerow"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg><button class="name">Payroll March.xlsx</button>
+              <span class="file-acts"><span class="status warn spot" data-n="1" title="Draft: not yet passed its checks"><svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 8v5M12 16v.01"/></svg></span><button class="btn quiet small">Download</button></span></div></div>
+          </div>
+          <div class="files">
+            <div class="files-head"><h2>Payroll March.xlsx</h2><button class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="file-bar"><div class="tabs"><button class="on">Pay</button><button>Summary</button></div><span class="status warn spot" data-n="2" title="Draft: not yet passed its checks"><svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 8v5M12 16v.01"/></svg></span></div>
+            <div class="sheet-lines"><i></i><i style="width:80%"></i><i style="width:90%"></i></div>
+            <div><div class="sec-h">Result</div>
+              <div class="frow"><svg class="page" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg><span>Payroll March <span class="type">xlsx</span></span><span class="marks"><span class="status warn spot" data-n="3" title="Draft: not yet passed its checks"><svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 8v5M12 16v.01"/></svg></span></span></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="col"><h3>Proposed <span>(1 mark)</span></h3>
+        <div class="run">
+          <div class="convo">
+            <div class="run-head"><h1 style="flex:1">March payroll, Acme</h1><span class="pill warn">Partly done</span></div>
+            <div class="report"><h2>Filled in 46 of 49 staff.</h2><p class="why">Stopped at the step limit before the checks ran.</p></div>
+            <div class="card"><div class="filerow"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg><button class="name">Payroll March.xlsx</button>
+              <span class="file-acts"><span class="status warn" title="Draft: not yet passed its checks"><svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 8v5M12 16v.01"/></svg></span><button class="btn quiet small">Download</button></span></div></div>
+          </div>
+          <div class="files">
+            <div class="files-head"><h2>Payroll March.xlsx</h2><button class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="file-bar"><div class="tabs"><button class="on">Pay</button><button>Summary</button></div></div>
+            <div class="sheet-lines"><i></i><i style="width:80%"></i><i style="width:90%"></i></div>
+            <div><div class="sec-h">Result</div>
+              <div class="frow"><svg class="page" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg><span>Payroll March <span class="type">xlsx</span></span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="fix">
+    <h2>2. One pair of colours for Find</h2>
+    <p>Searching inside a file uses yellows typed straight into the code, and a page picture uses a different, see-through set with a brown edge. Proposed: two named colours, the same in a sheet, a document and a page picture. On a picture the colour sits under the words, so they stay dark. Press Next to move through the matches.</p>
+    <div class="pair">
+      <div class="col today find-demo"><h3>Today</h3>
+        <div class="finder"><div class="q">Tan</div><span class="n">1 of 4</span><button class="icon-btn" data-step="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button class="icon-btn" data-step="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></div>
+        <div class="views">
+          <table class="grid"><tr><td><mark>Tan</mark> Wei Ling</td><td class="num">4,210.00</td></tr><tr><td>Lim Boon Keat</td><td class="num">3,980.50</td></tr><tr><td><mark>Tan</mark> Ah Kow</td><td class="num">5,120.00</td></tr></table>
+          <div class="scan">Payslip, March 2026<br>Employee: &nbsp;&nbsp;&nbsp;&nbsp;Tan Mei Hua<br>Manager: &nbsp;&nbsp;&nbsp;&nbsp;Tan Boon Hock<br>Net pay: &nbsp;&nbsp;&nbsp;&nbsp;3,412.80
+            <span class="area" style="left:86px;top:41px;width:24px;height:18px"></span><span class="area" style="left:86px;top:64px;width:24px;height:18px"></span></div>
+        </div>
+      </div>
+      <div class="col proposed find-demo"><h3>Proposed</h3>
+        <div class="finder"><div class="q">Tan</div><span class="n">1 of 4</span><button class="icon-btn" data-step="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button class="icon-btn" data-step="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></div>
+        <div class="views">
+          <table class="grid"><tr><td><mark>Tan</mark> Wei Ling</td><td class="num">4,210.00</td></tr><tr><td>Lim Boon Keat</td><td class="num">3,980.50</td></tr><tr><td><mark>Tan</mark> Ah Kow</td><td class="num">5,120.00</td></tr></table>
+          <div class="scan">Payslip, March 2026<br>Employee: &nbsp;&nbsp;&nbsp;&nbsp;Tan Mei Hua<br>Manager: &nbsp;&nbsp;&nbsp;&nbsp;Tan Boon Hock<br>Net pay: &nbsp;&nbsp;&nbsp;&nbsp;3,412.80
+            <span class="area" style="left:86px;top:41px;width:24px;height:18px"></span><span class="area" style="left:86px;top:64px;width:24px;height:18px"></span></div>
+        </div>
+        <div class="swatches"><span><b style="background:var(--find)"></b>--find #fff3b0, every match</span><span><b style="background:var(--find-now)"></b>--find-now #ffd24d, the one you are on</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="fix">
+    <h2>3. Every dropdown in the quiet look</h2>
+    <p>The file's Version and Compare with menus stay as they are. The three white boxes elsewhere take the same quiet look: the chosen name and an arrow, no fill, a grey fill under the pointer. Long names are cut short with "…" and show in full on hover. Click any of them to open it.</p>
+    <div class="pair">
+      <div class="col"><h3>Today</h3>
+        <div class="step"><h2>2. Playbook</h2>
+          <div class="frow2"><span class="lab">Playbook</span><span class="menu-wrap"><button class="box" data-menu aria-expanded="false"><span class="t">Monthly payroll, Acme Holdings</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><div class="drop"><button aria-checked="true"><span class="v">Monthly payroll, Acme Holdings</span></button><button><span class="v">Expense claims</span></button><button><span class="v">Bank reconciliation</span></button></div></span></div>
+          <div class="frow2"><span class="lab">Client</span><span class="menu-wrap"><button class="box" data-menu aria-expanded="false"><span class="t">No client</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><div class="drop"><button aria-checked="true"><span class="v">No client</span></button><button><span class="v">Acme Holdings</span></button><button><span class="v">Brightline Logistics</span></button></div></span></div>
+        </div>
+        <div class="dlg"><h2>New playbook</h2>
+          <label class="fl">Name<span class="input">Quarterly GST</span></label>
+          <div class="fl">Start from<span class="menu-wrap"><button class="box wide" data-menu aria-expanded="false"><span class="t">Blank</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><div class="drop"><button aria-checked="true"><span class="v">Blank</span></button><button><span class="v">Copy of Monthly payroll, Acme Holdings</span></button><button><span class="v">Copy of Expense claims</span></button></div></span></div>
+          <div class="acts"><button class="btn quiet">Cancel</button><button class="btn primary">Create</button></div>
+        </div>
+      </div>
+      <div class="col quiet-col"><h3>Proposed</h3>
+        <div class="step"><h2>2. Playbook</h2>
+          <div class="frow2"><span class="lab">Playbook</span><span class="menu-wrap"><button class="picker" data-menu aria-expanded="false" title="Monthly payroll, Acme Holdings"><span class="t">Monthly payroll, Acme Holdings</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><div class="drop"><button aria-checked="true"><span class="v">Monthly payroll, Acme Holdings</span></button><button><span class="v">Expense claims</span></button><button><span class="v">Bank reconciliation</span></button></div></span></div>
+          <div class="frow2"><span class="lab">Client</span><span class="menu-wrap"><button class="picker" data-menu aria-expanded="false"><span class="t">No client</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><div class="drop"><button aria-checked="true"><span class="v">No client</span></button><button><span class="v">Acme Holdings</span></button><button><span class="v">Brightline Logistics</span></button></div></span></div>
+        </div>
+        <div class="dlg"><h2>New playbook</h2>
+          <label class="fl">Name<span class="input">Quarterly GST</span></label>
+          <div class="fl">Start from<span class="menu-wrap"><button class="picker" data-menu aria-expanded="false"><span class="t">Blank</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><div class="drop"><button aria-checked="true"><span class="v">Blank</span></button><button><span class="v">Copy of Monthly payroll, Acme Holdings</span></button><button><span class="v">Copy of Expense claims</span></button></div></span></div>
+          <div class="acts"><button class="btn quiet">Cancel</button><button class="btn primary">Create</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="fix">
+    <h2>4. Dates in the agent's summary</h2>
+    <p>The agent writes dates the way computers store them. Proposed: one added line in the agent's instructions, so dates it writes to you read day first with a short month. Dates inside the spreadsheet stay as the template formats them.</p>
+    <div class="pair">
+      <div class="col"><h3>Today</h3>
+        <div class="say"><h2>Filled in all 49 staff.</h2><p>Pay date set to 2026-03-31 as the playbook says. Two claims dated 2026-02-27 were left for April, after the 2026-02-25 cut-off.</p></div>
+      </div>
+      <div class="col"><h3>Proposed</h3>
+        <div class="say"><h2>Filled in all 49 staff.</h2><p>Pay date set to 31 Mar 2026 as the playbook says. Two claims dated 27 Feb 2026 were left for April, after the 25 Feb 2026 cut-off.</p></div>
+      </div>
+    </div>
+  </section>
+</div>
+<script>
+  // Find: Next and Previous move the current match through the sheet and then the page picture.
+  document.querySelectorAll('.find-demo').forEach((demo) => {
+    const hits = [...demo.querySelectorAll('mark, .scan .area')];
+    let at = 0;
+    const show = () => { hits.forEach((h, i) => h.classList.toggle('now', i === at)); demo.querySelector('.n').textContent = `${at + 1} of ${hits.length}`; };
+    demo.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => { at = (at + Number(b.dataset.step) + hits.length) % hits.length; show(); }));
+    show();
+  });
+  // Menus open and close; a choice updates the box.
+  document.addEventListener('click', (e) => {
+    const opener = e.target.closest('[data-menu]');
+    const pick = e.target.closest('.drop button');
+    document.querySelectorAll('[data-menu]').forEach((b) => { if (b !== opener) { b.setAttribute('aria-expanded', 'false'); b.nextElementSibling.classList.remove('open'); } });
+    if (opener) { const open = opener.getAttribute('aria-expanded') !== 'true'; opener.setAttribute('aria-expanded', open); opener.nextElementSibling.classList.toggle('open', open); }
+    if (pick) {
+      const drop = pick.parentElement, box = drop.previousElementSibling;
+      drop.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', b === pick));
+      const t = box.querySelector('.t') || box.firstChild;
+      t.textContent = pick.querySelector('.v').textContent.split(':')[0];
+    }
+  });
+</script>
+</body>
+</html>

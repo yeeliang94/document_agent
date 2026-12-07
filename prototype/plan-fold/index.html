@@ -1,0 +1,133 @@
+<!doctype html>
+<!-- PROTOTYPE ONLY. Made-up data. The agent's plan at the top of a run, folded to the step going on now.
+     The dark bar at the bottom switches between:
+     - Today: while a run goes, the whole plan is open on a computer (folded only on a phone).
+     - Folded: the plan starts folded everywhere. It shows the count and the one step the agent is on now, as a
+       full row with its pulsing mark. The arrow on the Plan header opens the whole list and folds it again.
+     - Opened: what you see after clicking the header.
+     - Finished: a finished run folds to the count alone.
+     Your choice is remembered in this browser: open it once and later runs open too, until you fold it again.
+     Clicking anywhere on the plan header also opens and folds it, as today. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folded plan (prototype)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#fff; --panel:#f5f5f6; --sheet:#fff; --text:#18181b; --muted:#6e6e76; --faint:#a3a3ab; --line:#e7e7ea; --accent:#2f6fdb; --accent-bg:#e8f0fd; --ok-bg:#e6f3e6; --ok-fg:#24592a; --grey-bg:#ececee; --grey-fg:#55555c; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/1.55 Geist, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; padding-bottom: 72px; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; text-align: left; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  h1, h2, p, ol { margin: 0; }
+  svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .pill { display: inline-block; font-size: 12px; line-height: 20px; padding: 0 10px; border-radius: 999px; background: var(--grey-bg); color: var(--grey-fg); white-space: nowrap; }
+  .pill.work { background: var(--accent-bg); color: var(--accent); }
+  .pill.ok { background: var(--ok-bg); color: var(--ok-fg); }
+
+  .top { max-width: 720px; margin: 0 auto; padding: 24px 32px 12px; display: flex; gap: 12px; align-items: center; }
+  .top h1 { font-size: 20px; font-weight: 500; }
+  .stages { max-width: 720px; margin: 0 auto 12px; padding: 0 32px; color: var(--muted); font-size: 13px; }
+  .plan-wrap { padding: 0 32px 12px; }
+
+  /* The plan card: today's look, plus the folded row. */
+  .plan { max-width: 720px; margin: 0 auto; background: var(--panel); border-radius: 12px; }
+  .plan-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 16px; min-width: 0; }
+  .plan-head h2 { font-size: 14px; font-weight: 500; }
+  .plan-head .count, .plan-head .now-line { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .plan-head .now-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .plan-head svg { margin-left: auto; color: var(--faint); transition: transform .2s; }
+  .plan.open .plan-head svg { transform: rotate(90deg); }
+  .plan ol { list-style: none; padding: 0 16px 4px; display: flex; flex-direction: column; gap: 4px; }
+  .plan li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; align-items: start; font-size: 13px; }
+  .plan li .mark { width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; border: 1.5px solid #cfcfd4; display: grid; place-items: center; }
+  .plan li.done .mark { background: var(--ok-fg); border-color: var(--ok-fg); color: #fff; }
+  .plan li .mark svg { width: 10px; height: 10px; stroke-width: 3; }
+  .plan li.done > span:nth-child(2), .plan li.later > span:nth-child(2) { color: var(--muted); }
+  .plan li.now .mark { border-color: var(--accent); }
+  .plan li.now .mark::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .plan.bare ol { padding-bottom: 12px; }
+
+  .thread { max-width: 720px; margin: 8px auto 0; padding: 0 32px; }
+  .thread .msg { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .thread .who { font-size: 12px; color: var(--muted); }
+
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; min-height: 56px; background: var(--text); color: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; font-size: 13px; }
+  .bar span { color: #b4b4bb; margin-right: 8px; }
+  .bar button { padding: 6px 14px; border-radius: 999px; color: #d4d4d8; }
+  .bar button[aria-pressed="true"] { background: #fff; color: var(--text); }
+  .bar p { margin-left: auto; color: #b4b4bb; max-width: 480px; }
+</style>
+</head>
+<body>
+<div class="top"><h1>Payroll October</h1><span class="pill work" id="status">Working</span></div>
+<p class="stages" id="stages">Reading files ✓ &nbsp; <b style="color:var(--text);font-weight:500">Filling in</b> &nbsp; Checking</p>
+<div class="plan-wrap" id="plan"></div>
+<div class="thread">
+  <div class="msg"><div class="who">You</div>Fill in the October payroll template from the packet.</div>
+  <div class="msg"><div class="who">Agent</div>Read the employee list, the salary confirmation and the template.</div>
+  <div class="msg"><div class="who">Agent</div>Matched 8 employees across both files. One salary differs; I used the signed confirmation.</div>
+  <div class="msg"><div class="who">Agent</div>Filling the template now, keeping its formulas and the hidden Lookup sheet.</div>
+</div>
+<div class="bar">
+  <span>Plan</span>
+  <button data-s="today">Today</button>
+  <button data-s="folded">Folded</button>
+  <button data-s="opened">Opened</button>
+  <button data-s="finished">Finished</button>
+  <p id="note"></p>
+</div>
+<script>
+  const tick = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+  const chev = '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+  const going = ['Review packet files, source tabs and template', 'Reconcile employee records and salary confirmation', 'Fill the template, keeping formulas and the hidden sheet', 'Reopen and check the workbook against the sources', 'Write the file map', 'Save outputs and review the final workbook'];
+  const notes = {
+    today: 'Today on a computer: the whole plan is open while the run goes.',
+    folded: 'Proposed: folded to the step going on now. The arrow opens the list.',
+    opened: 'After clicking the header. Click it again to fold. Your choice is kept for later runs.',
+    finished: 'A finished run folds to the count alone. Open it to see every step ticked.',
+  };
+  let view = 'folded';
+  let open = false;
+  function row(s, i, doneUpTo) {
+    const cls = i < doneUpTo ? 'done' : i === doneUpTo ? 'now' : 'later';
+    return `<li class="${cls}"><span class="mark">${cls === 'done' ? tick : ''}</span><span>${s}</span><span></span></li>`;
+  }
+  function draw() {
+    const finished = view === 'finished';
+    const doneUpTo = finished ? going.length : 2;
+    const count = finished ? `All ${going.length} done` : `${doneUpTo} of ${going.length} done`;
+    let list = '';
+    let more = '';
+    if (view === 'today') { open = true; list = going.map((s, i) => row(s, i, doneUpTo)).join(''); }
+    else if (open) { list = going.map((s, i) => row(s, i, doneUpTo)).join(''); }
+    else if (!finished) { list = row(going[doneUpTo], doneUpTo, doneUpTo); }
+    const bare = list && !more ? 'bare' : '';
+    document.getElementById('plan').innerHTML = `<section class="plan ${open ? 'open' : ''} ${bare}" aria-label="The agent's plan">
+      <button class="plan-head" data-toggle aria-expanded="${open}"><h2>Plan</h2><span class="count">${count}</span><span class="now-line"></span>${chev}</button>
+      ${list ? `<ol>${list}</ol>` : ''}${more}</section>`;
+    document.getElementById('status').className = 'pill ' + (finished ? 'ok' : 'work');
+    document.getElementById('status').textContent = finished ? 'Finished' : 'Working';
+    document.getElementById('stages').innerHTML = finished ? 'Reading files ✓ &nbsp; Filling in ✓ &nbsp; Checking ✓' : 'Reading files ✓ &nbsp; <b style="color:var(--text);font-weight:500">Filling in</b> &nbsp; Checking';
+    document.querySelectorAll('.bar button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === view)));
+    document.getElementById('note').textContent = notes[view];
+  }
+  function show(s) { view = s; open = s === 'opened' || s === 'today'; draw(); }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.s) return show(b.dataset.s);
+    if (b.hasAttribute('data-toggle') && view !== 'today') {
+      open = !open;
+      view = view === 'finished' ? 'finished' : open ? 'opened' : 'folded';
+      draw();
+    }
+  });
+  show('folded');
+</script>
+</body>
+</html>
