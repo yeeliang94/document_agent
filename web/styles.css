@@ -22,6 +22,8 @@
   --hover-grey: #e4e4e7;
   --scroll-hover: #a3a3ab;
   --shadow: 0 8px 24px rgba(24, 24, 27, 0.12);
+  --find: #fff3b0; /* every match of a Find */
+  --find-now: #ffd24d; /* the match Find is on */
   --fs-1: 0.9375rem; /* 15: page titles */
   --fs-2: 0.875rem; /* 14: section headings, the result's headline */
   --fs-3: 0.8125rem; /* 13: everything else */
@@ -2405,10 +2407,6 @@ div.frow button.name {
   flex-wrap: wrap;
   min-width: 0;
 }
-/* An output's status sits at the bar's right edge, with or without sheet tabs */
-.file-bar > .status {
-  margin-left: auto;
-}
 .file-bar .tabs {
   display: flex;
   gap: 8px;
@@ -3329,20 +3327,22 @@ input[type='search']::-webkit-search-cancel-button {
   text-overflow: ellipsis;
   min-width: 0;
 }
+/* Find matches: the same two colours in a sheet, a document and a page picture. On a picture the colour multiplies
+   with the page, so the words under it stay dark. */
 mark.hit {
-  background: #fff3b0;
+  background: var(--find);
   color: inherit;
 }
 mark.hit.now {
-  background: #ffd24d;
+  background: var(--find-now);
 }
 .stage .area.hit {
   border: 0;
-  background: rgba(255, 210, 77, 0.35);
+  background: var(--find);
+  mix-blend-mode: multiply;
 }
 .stage .area.hit.now {
-  background: rgba(255, 190, 0, 0.55);
-  outline: 2px solid #c98a00;
+  background: var(--find-now);
 }
 /* A value of the row this source was opened from: a ring a little outside the text, so the text stays readable */
 .stage .area.found {

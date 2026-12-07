@@ -2,7 +2,7 @@
 
 import {
   api, attr, baseName, HIDDEN_OUTPUTS, isDeliverable, isNote, nameHtml, blobUrl, esc, extension, fileUrl, icon, inGroup, isActive, jobUrl, sources,
-  outputStatus, state, status, storedPath,
+  state, status, storedPath,
 } from './core.js'; // prettier-ignore
 import {
   barHtml, blockCells, canComment, changedSpots, columnName, commenting, isBox, pendingHtml, pin, pinsOn, sentHtml, sentPin, sentPinsOn,
@@ -313,15 +313,13 @@ function groupsHtml(job, { rail = false } = {}) {
   const outputs = (job.artifacts || []).filter((a) => !HIDDEN_OUTPUTS.includes(a.name));
   const made = outputs.filter((a) => isDeliverable(a.name));
   const notes = outputs.filter((a) => isNote(a.name));
-  // A checked output is marked once, in the conversation; only a draft is marked here.
-  const mark = (a) => (rail || a.status !== 'draft' ? '' : outputStatus(a));
   const template = (job.files || []).find((f) => f.role === 'template');
   const open = state.openFolders.has(NOTES);
   const kept = notes.length
     ? `<div class="list agent-notes">${foldRow(NOTES, "Agent's notes", open, count(notes.length))}${open ? inside(notes.map((a) => row(a.path, a.name)).join('')) : ''}</div>`
     : '';
   return `
-    <div class="list"><h3>Result</h3>${made.length ? made.map((a) => row(a.path, a.name, { right: mark(a) })).join('') : '<div class="empty">No result yet.</div>'}</div>
+    <div class="list"><h3>Result</h3>${made.length ? made.map((a) => row(a.path, a.name)).join('') : '<div class="empty">No result yet.</div>'}</div>
     ${sourcesHtml({ rail, template })}
     ${kept}`;
 }
@@ -596,10 +594,8 @@ function tabsHtml(view) {
 
 function viewerHtml(view) {
   const decision = decisionOf(view.path);
-  const artifact = (state.job.artifacts || []).find((a) => a.path === view.path);
-  // What the agent made of this file. An output: its status beside the sheet tabs. A source: its reason led by its
-  // status, a way to tell the agent about a file it could not place, and below the file the rows it fed.
-  const mark = !decision && artifact ? outputStatus(artifact) : '';
+  // What the agent made of a source: its reason led by its status, a way to tell the agent about a file it could not
+  // place, and below the file the rows it fed. An output's status is said once, in the conversation's result card.
   let reason = '';
   if (decision) {
     const words = `<span>${esc(decision.reason || decision.label)}</span>`;
@@ -627,10 +623,10 @@ function viewerHtml(view) {
         <button class="btn quiet small" data-pick-version="latest">Back to latest</button></div>`
     : '';
   const loaded = view.data && !view.error;
-  // Under the file's name: the sheet tabs, what the agent made of the file, and the Changes switch.
+  // Under the file's name: the sheet tabs and the Changes switch.
   const tabs = loaded ? tabsHtml(view) : '';
   const changes = loaded ? changesBarHtml(view) : '';
-  const bar = tabs || mark || changes ? `<div class="file-bar">${tabs}${mark}${changes}</div>` : '';
+  const bar = tabs || changes ? `<div class="file-bar">${tabs}${changes}</div>` : '';
   // The comments sent on this file, with their answers, on the latest and with Changes off.
   const sent = !view.version && !changesOn(view) && loaded ? sentHtml(view.path) : '';
   const close = full ? '' : `<button class="icon-btn" data-action="close-file" aria-label="Close" title="Close">${icon('x')}</button>`;

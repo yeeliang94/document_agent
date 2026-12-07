@@ -20,7 +20,7 @@ The answers to the five questions in `~/.agents/taste/purpose.md`. Every choice 
 
 - **The content leads.** File names, figures, the result and the next action are the loudest things on screen. Labels and frames step back.
 - **Every mark carries meaning.** A colour, status label, icon or weight is there because it tells the person something. A label that every row would carry tells nobody anything, so show a status only where it differs from the ordinary: a finished run in a list needs none; a paused, stopped, failed or review-required one does.
-- **Say each thing once.** A fact has one home on a screen. A result that is marked as checked in the conversation is not marked again beside the same file elsewhere.
+- **Say each thing once.** A fact has one home on a screen. An output's Draft mark is shown once, in the conversation's result card, not again in the Files list or above the open file. Its checks are listed once, in the same card.
 - **Never sound better than the truth.** Say what was checked, not only that something was. "4 checks passed", with the checks named, beats "Checked". What the agent could not find or do is listed, never filled in.
 - **Same job, same look.** One component per job (see Components). This ranks above making any one screen leaner.
 - **Decide, do not hand back.** A default is filled in wherever most people would choose the same thing. An option appears only where people really differ.
@@ -62,6 +62,8 @@ Use the variables, never raw hex, in new code.
 | `--accent-fg` | `#2557b0` | Links and blue text (passes 4.5:1 on the tint too) |
 | `--accent-bg` | `#e8f0fd` | Live tag, selected cells, a chosen row's sources |
 | `--line` | `#e7e7ea` | Only the cell lines of a spreadsheet in the file viewer |
+| `--find` | `#fff3b0` | Every match of Find in an open file: a sheet, a document or a page picture (on a picture it multiplies with the page, so the words stay dark) |
+| `--find-now` | `#ffd24d` | The match Find is on |
 
 The colours are few on purpose: grey and black carry the tool, blue marks where the person is, and a tint appears only when something needs them.
 
@@ -228,9 +230,6 @@ Every screen change is checked in the browser in each state it has: each page, d
 
 Found on 4 Dec 2026 and in the full screen check on 6 Dec 2026. Each needs a prototype and the owner's approval before the app changes. Remove a line when it is fixed.
 
-- The agent's summary writes dates as "2026-03-01".
-- A partial run's output is marked "Draft" in the conversation, in the Files list and again above the open file.
-- Find matches in a file use their own yellows, which have no colour variable.
 - The Version and Compare-with menus are a 28px picker, not the 36px dropdown.
 
 ## How screen work runs
