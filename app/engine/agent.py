@@ -281,17 +281,16 @@ SAME_LINE = (
 # How far the rules pass goes. Unbounded, it re-audited the whole job: on a 63-page packet it took about 250 s after
 # the checks had passed, re-reading sources and redrawing pictures to fix two cosmetic borders (Dec 2026).
 RULES_SCOPE = (
-    'Compare every rule with the saved rows, even one you checked before. Work from the saved files and what you have '
-    'already read: do not read the sources again or redo the extraction unless a rule needs something you have not '
-    'seen, and look again only at what you change. Fix only real differences and save as usual; if nothing differs, '
-    'do not save again.'
+    'Work from the saved files and what you have already read: do not read the sources again or redo the extraction '
+    'unless a rule needs something you have not seen, and look again only at what you change. Fix only real '
+    'differences and save as usual; if nothing differs, do not save again.'
 )
 
 RULES_CHECK = (
     'The automatic checks passed. They do not know the house rules, client notes or skills on the goal card, so '
-    'hold your saved files against those now, once. Take each rule in turn and compare the real rows or lines it '
-    "governs with the rule exactly as it is written: where it gives an example, your output must match the example's "
-    'form, capitals, order and punctuation included. ' + RULES_SCOPE + ' Then finish with your report on the whole '
+    'hold your saved files against those now, once. Take each rule in turn, even one you believe you followed, and '
+    'compare the real rows or lines it governs with the rule exactly as it is written: where it gives an example, '
+    "your output must match the example's form, capitals, order and punctuation included. " + RULES_SCOPE + ' Then finish with your report on the whole '
     'job, saying only what a finance user needs.'
 )
 
