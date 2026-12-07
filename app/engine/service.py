@@ -831,7 +831,9 @@ class SandboxEngine:
         for path in sorted(outputs.rglob('*')):  # a file the agent saved in a folder of its own is an output too
             if path.is_file() and not path.name.endswith('.pending'):
                 name = path.relative_to(outputs).as_posix()
-                item = {'path': 'outputs/' + name, 'name': name, 'size': path.stat().st_size}
+                info = path.stat()
+                # `modified` tells the screen a file changed even when its size did not (a page 2 corrected to 3).
+                item = {'path': 'outputs/' + name, 'name': name, 'size': info.st_size, 'modified': info.st_mtime_ns}
                 if path.suffix.lower() == '.xlsx':
                     item['status'] = 'validated' if validated else 'draft'
                 items.append(item)

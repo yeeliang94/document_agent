@@ -2,7 +2,7 @@
 // A playbook is what the agent follows on every run of one kind of work. Every change to its instructions is a
 // version; the agent can propose a rewrite, and nothing is saved until the person accepts it.
 
-import { $, api, attr, btn, esc, facts, hideToast, icon, jobTitle, money, pill, plural, playbooks, SELECT_BUTTON, state, toast } from './core.js';
+import { $, api, attr, btn, dateText, esc, facts, hideToast, icon, jobTitle, money, pill, plural, playbooks, SELECT_BUTTON, state, status, toast } from './core.js';
 import { pageAddress } from './routes.js';
 import { micButton, voiceNote } from './voice.js';
 
@@ -15,7 +15,6 @@ const TABS = [
 ];
 const url = (rest = '') => `/api/playbooks/${encodeURIComponent(state.book.id)}${rest}`;
 const page = (body) => `<div class="page"><div class="narrow">${body}</div></div>`;
-export const day = (t) => new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short' });
 const json = (body) => ({ method: 'POST', body: JSON.stringify(body) });
 
 // --- The list ---------------------------------------------------------------
@@ -114,7 +113,7 @@ function instructionsTab(book) {
     : '';
   return `<div class="box tall book"><textarea id="playbook-text" aria-label="Instructions the agent follows on every ${esc(book.data.name)} run" placeholder="What should the agent do on every ${esc(book.data.name)} run?" ${attr('disabled', waiting)}></textarea>${micButton('playbook-text', waiting, 'the instructions')}</div>${voiceNote('playbook-text')}
     ${saved}
-    ${waiting ? `<div class="me">${esc(tune.ask)}</div><div class="live"><span class="sm now"></span><b>Rewriting the instructions</b></div>` : ''}
+    ${waiting ? `<div class="me">${esc(tune.ask)}</div><div class="live-line"><span class="sm now"></span><b>Rewriting the instructions</b></div>` : ''}
     <form class="ask" id="tune-form"><input id="tune" aria-label="Ask the agent to change the instructions" placeholder="Ask the agent to change the instructions" autocomplete="off" ${attr('disabled', waiting || !state.config?.configured)}>
       ${micButton('tune', waiting || !state.config?.configured, 'the request')}<button class="send" ${attr('disabled', waiting || !state.config?.configured)}>Send</button></form>${voiceNote('tune')}
     <div class="end">${btn('playbook-save', 'Save', 'primary', state.busy || waiting)}</div>`;
@@ -124,12 +123,12 @@ function skillsTab(book) {
   const upload = book.upload;
   const note = upload
     ? `<div class="row"><span class="name"><span>${esc(upload.name)}</span>${upload.reason ? `<span class="desc problem">${esc(upload.reason)}</span>` : ''}</span>
-        ${upload.reason ? pill('bad', 'Not added') : pill('live', 'Checking')}</div>`
+        ${upload.reason ? status('bad', `Not added: ${upload.reason}`) : status('live', 'Checking')}</div>`
     : '';
   const rows = book.skills
     .map(
       (s) => `<div class="row"><button class="name link" data-skill-open="${esc(s.name)}"><span>${esc(s.name)}</span><span class="desc">${esc(facts(s.description, s.programs ? plural(s.programs, 'program') : ''))}</span></button>
-        <div class="val">${book.added === s.name ? pill('ok', 'Added') : ''}
+        <div class="val">${book.added === s.name ? status('ok', 'Added') : ''}
           <button class="switch ${s.enabled ? 'on' : ''}" role="switch" aria-checked="${s.enabled}" aria-label="Use ${esc(s.name)}" data-skill-toggle="${esc(s.name)}"></button>
           <button class="icon-btn" aria-label="Remove ${esc(s.name)}" data-skill-remove="${esc(s.name)}">${icon('x')}</button></div></div>`,
     )
@@ -174,7 +173,7 @@ function historyHtml(rec) {
     .map(
       (v) => `<button class="row link" data-version-open="${v.version}" aria-label="Open version ${v.version}"><span class="name"><span>Version ${v.version}: ${esc(versionLabel(v))}</span>
           ${shownChange(v) ? `<span class="desc">${esc(shownChange(v))}</span>` : ''}</span>
-        <span class="val"><span class="when">${day(v.created_at)}</span>${v.version === latest ? pill('ok', 'Current') : ''}${icon('chev')}</span></button>`,
+        <span class="val"><span class="when">${dateText(v.created_at)}</span>${v.version === latest ? pill('ok', 'Current') : ''}${icon('chev')}</span></button>`,
     )
     .join('');
   return `<div class="rows">${rows}</div>`;
@@ -215,7 +214,7 @@ function versionHtml(rec) {
   const change = shownChange(v);
   return `<div class="version"><div class="version-head">
       <button class="icon-btn" data-version-back aria-label="Back to history" title="Back to history">${icon('back')}</button>
-      <div class="title"><h2>Version ${v.version}</h2><p>${howHtml(v)}, ${day(v.created_at)}</p></div>
+      <div class="title"><h2>Version ${v.version}</h2><p>${howHtml(v)}, ${dateText(v.created_at)}</p></div>
       <div class="steps">${step(older, 'Older')}${step(newer, 'Newer')}</div></div>
     ${change ? `<p class="why">${esc(change)}</p>` : ''}
     ${v.source === 'tuned' && v.change ? `<p class="why">You asked: “${esc(v.change)}”</p>` : ''}
@@ -294,7 +293,7 @@ function testsTab(book) {
   const t = book.tests;
   if (!t) return '<p class="empty">Loading</p>';
   if (!t.cases.length && !t.retired.length) return '<p class="empty">No past corrections yet.</p>';
-  const verdict = (last) => (!last || last.passed == null ? pill('', 'Not checked yet') : last.passed ? pill('ok', 'Right') : pill('warn', 'Wrong'));
+  const verdict = (last) => (!last || last.passed == null ? status('idle', 'Not checked yet') : last.passed ? status('ok', 'Right') : status('warn', 'Wrong'));
   const detail = (c) => {
     const from = state.jobs.find((j) => j.id === c.job_id);
     const where = `${c.file}, ${c.where}`;
@@ -307,12 +306,12 @@ function testsTab(book) {
     .join('');
   const retired = t.retired
     .map(
-      (c) => `<div class="row"><span class="name"><span>${esc(c.lesson)}</span><span class="desc wrap">Retired ${day(c.retired_at)}: ${esc(c.reason)}</span></span>
+      (c) => `<div class="row"><span class="name"><span>${esc(c.lesson)}</span><span class="desc wrap">Retired ${dateText(c.retired_at)}: ${esc(c.reason)}</span></span>
         <button class="btn text" data-test-restore="${esc(c.id)}">Bring back</button></div>`,
     )
     .join('');
   const score = t.checked ? `${t.right} of ${t.checked} still right` : `${plural(t.cases.length, 'past correction')}`;
-  const when = t.running ? 'Checking now' : t.last_check ? `Checked ${day(t.last_check.finished_at)}${t.last_check.version ? `, version ${t.last_check.version}` : ''}` : '';
+  const when = t.running ? 'Checking now' : t.last_check ? `Checked ${dateText(t.last_check.finished_at)}${t.last_check.version ? `, version ${t.last_check.version}` : ''}` : '';
   const blocked = state.busy || t.running || !t.cases.length || !state.config?.configured;
   return `<div class="page-head wraps"><h2>${esc(score)}</h2><span class="row-end"><span class="desc">${esc(when)}</span>${btn('tests-check', 'Check now', 'quiet', blocked)}</span></div>
     ${rows ? `<div class="rows">${rows}</div>` : ''}${retired ? `<div class="rows">${retired}</div>` : ''}`;
@@ -327,12 +326,12 @@ function activityTab(book) {
     ? `<div class="facts"><div><span>${plural(cost.runs.count, 'run')}</span><span>${money(cost.runs.usd)}</span></div>
         <div><span>Re-checking past corrections</span><span>${money(cost.replays.usd)}</span></div></div>`
     : '';
-  if (!book.activity.length) return `${spent}<p class="empty">Nothing yet.</p>`;
-  const stamp = (t) => new Date(t).toLocaleString('en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  if (!book.activity.length) return `${spent}<p class="empty">No activity yet.</p>`;
+  const stamp = (t) => dateText(t, { time: true }); // 20 Nov, 01:06
   const rows = book.activity
     .map(
       (e) => `<div class="row"><span class="name"><span class="wrap">${esc(e.message)}</span></span>
-        <span class="row-end">${e.level === 'WARN' ? pill('warn', 'Check') : ''}<span class="desc">${esc(stamp(e.timestamp))}</span></span></div>`,
+        <span class="row-end">${e.level === 'WARN' ? status('warn', `Check: ${e.message}`) : ''}<span class="desc">${esc(stamp(e.timestamp))}</span></span></div>`,
     )
     .join('');
   return `${spent}<div class="rows">${rows}</div>`;

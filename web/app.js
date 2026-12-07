@@ -2,7 +2,7 @@
 // files.js and pages.js.
 
 import {
-  $, api, attr, baseName, btn, currentPlaybook, download, duration, esc, fileUrl, icon, inGroup, isActive, jobStatus, jobTitle, telling,
+  $, api, attr, baseName, btn, currentPlaybook, dateText, download, duration, esc, fileUrl, icon, inGroup, isActive, jobStatus, jobTitle, telling,
   jobUrl, keepPlanOpen, playbooks, SELECT_BUTTON, state, toast,
 } from './core.js'; // prettier-ignore
 import {
@@ -14,11 +14,11 @@ import {
   openClient, refreshClients,
   submitClientDialog, suggestClient, syncClient, typeNotes,
 } from './clients.js'; // prettier-ignore
-import { backFile, closeFile, filesHtml, freshenOpenFile, loadMap, openFile, openSpot, proofHtml, turnPage } from './files.js';
+import { backFile, closeFile, filesHtml, freshenOpenFile, loadMap, openFile, openSpot, proofHtml, railHtml, turnPage } from './files.js';
 import { loadLinks } from './links.js';
 import './tips.js';
 import { applyWidths, foldComments } from './panels.js';
-import { logPage, settingProblem, settingsChanged, settingsPage, settingsValues, setupPage, syncSetup } from './pages.js';
+import { logPage, settingProblem, settingsChanged, settingsPage, settingsValues, setupPage, syncSettings, syncSetup } from './pages.js';
 import {
   applyPlace, canFind, closeFind, foundFor, loadChanges, locateRow, openFind, revealMarks, stepChange, stepFind, typed,
 } from './review.js'; // prettier-ignore
@@ -66,7 +66,7 @@ function sideHtml() {
   return `
     <div class="brand">Document Intelligence</div>
     ${btn('new', 'New run', 'quiet add', false, 'plus')}
-    <nav class="runs" aria-label="Recent runs"><h3>Recent</h3>${runItems().join('') || '<p class="empty item">No runs yet</p>'}</nav>
+    <nav class="runs" aria-label="Runs">${runItems().join('') || '<p class="empty item">No runs yet.</p>'}</nav>
     <div class="foot">${link('clients', 'Clients')}${link('playbooks', 'Playbooks')}${link('settings', 'Settings')}</div>`;
 }
 
@@ -80,7 +80,7 @@ function topnavHtml() {
   const option = (value, label) => `<option value="${esc(value)}" ${attr('selected', value === here)}>${esc(label)}</option>`;
   const when = telling(state.jobs);
   const runs = state.jobs.map((j) =>
-    option('job:' + j.id, `${jobTitle(j)}, ${when[j.id] || new Date(j.created_at).toLocaleDateString('en', { day: 'numeric', month: 'short' })}`),
+    option('job:' + j.id, `${jobTitle(j)}, ${when[j.id] || dateText(j.created_at)}`),
   );
   return `<div class="brand">Document Intelligence</div>
     <select aria-label="Go to" data-nav>${SELECT_BUTTON}${option('new', 'New run')}${runs.join('')}${state.job ? option('log', 'Technical log') : ''}${option('clients', 'Clients')}${option('playbooks', 'Playbooks')}${option('settings', 'Settings')}</select>`;
@@ -152,7 +152,7 @@ function render() {
   paint('#side', sideHtml());
   paint('#topnav', topnavHtml());
   document.body.classList.toggle('loading', !!state.loading);
-  document.title = tabTitle(`${state.job && state.view === 'run' ? jobTitle(state.job) + ' - ' : ''}Document Intelligence`);
+  document.title = tabTitle(`${state.job && state.view === 'run' ? jobTitle(state.job) + ', ' : ''}Document Intelligence`);
 
   if (state.view === 'run' && state.job) {
     paint('#main', RUN);
@@ -283,8 +283,8 @@ async function refreshConfig() {
 
 function leaveRun() {
   closeFile();
-  Object.assign(state, { events: [], seen: 0, map: null, mapKey: '', mapFilter: 'all', showFiles: false, search: '', filter: 'all' });
-  Object.assign(state, { fileQuery: '', openFolders: new Set(), checksOpen: false });
+  Object.assign(state, { events: [], seen: 0, map: null, mapKey: '', itemKind: '', provenance: null, previewRows: Infinity, showFiles: false, search: '', filter: 'all' });
+  Object.assign(state, { fileQuery: '', openFolders: new Set(), sourceGroup: null, checksOpen: false });
   Object.assign(state, { commentDraft: null, rounds: [], roundsKey: '', versions: [], versionsKey: '', showVersions: false });
   Object.assign(state, { reply: null, activeComment: '', showResolved: false, menu: null });
   Object.assign(state.changes, { since: null, step: 0, jump: false }); // version numbers belong to one run
@@ -609,8 +609,36 @@ function markRow(tr) {
   state.row = Number(tr.dataset.row);
   $('.grid tr.sel')?.classList.remove('sel');
   tr.classList.add('sel');
-  showProof(true);
+  showProof(false);
+  showRail();
   locateRow(showProof, placeFound); // fills in the page of each PDF source as the server finds it
+}
+
+// The list beside the file at full screen lights up the chosen row's sources. It is redrawn on its own, keeping its
+// scroll, for the same reason as the proof; then the panel's record of its drawing is brought up to date, once.
+function showRail() {
+  const rail = $('.rail');
+  if (rail) rail.innerHTML = railHtml();
+  if ($('#files')) $('#files').__html = filesHtml();
+}
+
+// Open an output at a row, at full screen so the list beside it shows the row's sources.
+async function openRow({ gotoPath: path, gotoSheet: sheet, gotoRow: row }) {
+  if (!narrow.matches) state.full = true;
+  await openFile(path, render, { sheet: sheet || null, row: Number(row) });
+  if (state.preview?.path === path && state.row === Number(row)) locateRow(showProof, placeFound);
+}
+
+// Start a message to the agent about a file it could not place, leaving full screen so the message box shows.
+function tellAbout(path) {
+  const id = state.job.id;
+  const draft = state.drafts[id] || '';
+  state.drafts[id] = `${draft ? `${draft.trimEnd()}\n` : ''}${baseName(path)}: `;
+  state.full = false;
+  render();
+  const box = $('#msg');
+  box?.focus();
+  box?.setSelectionRange(box.value.length, box.value.length);
 }
 
 // Redraw the row's sources in place. `done` also brings the panel's record of its drawing up to date, once, so the
@@ -625,7 +653,8 @@ function showProof(done) {
 function placeFound(path, place) {
   const view = state.preview;
   if (!applyPlace(view, path, place)) return;
-  if (place.page && place.page !== view.page) turnPage(place.page, render);
+  const page = view.found.page; // where the search found the row, else the page the agent recorded
+  if (page && page !== view.page) turnPage(page, render);
   else render();
 }
 
@@ -829,6 +858,8 @@ document.addEventListener('click', async (e) => {
       const version = el.dataset.fileVersion ? `&version=${el.dataset.fileVersion}` : ''; // an older version on show
       await download(fileUrl('file', el.dataset.download, version), baseName(el.dataset.download));
     }
+    else if ((el = target('[data-goto-path]'))) await openRow(el.dataset);
+    else if ((el = target('[data-tell]'))) tellAbout(el.dataset.tell);
     else if ((el = target('[data-open]'))) {
       const from = target('.proof') && state.preview;
       const back = from ? { path: from.path, sheet: from.data?.sheet, row: state.row } : null;
@@ -837,6 +868,11 @@ document.addEventListener('click', async (e) => {
       const path = el.dataset.open;
       const found = from ? foundFor(path) : null;
       const spot = el.dataset.spot ? JSON.parse(el.dataset.spot) : {};
+      // A link that names its page (the figure was read there) wins over where the row as a whole was found.
+      if (found && spot.page) {
+        if (found.page !== spot.page) found.boxes = []; // the boxes the search drew are on its own page
+        found.page = found.pinned = spot.page;
+      }
       const ring = spot.cell || spot.line ? { path, ...spot } : null;
       await openFile(path, render, { back, found, ring, sheet: spot.sheet || null, page: spot.page || found?.page || 1 });
     } else if ((el = target('[data-sheet]'))) await openFile(state.open, render, { sheet: el.dataset.sheet, back: state.preview?.back, version: state.preview?.version });
@@ -886,8 +922,8 @@ document.addEventListener('click', async (e) => {
       const name = el.dataset.fold;
       state.openFolders.has(name) ? state.openFolders.delete(name) : state.openFolders.add(name);
       render();
-    } else if ((el = target('[data-map-filter]'))) {
-      state.mapFilter = el.dataset.mapFilter;
+    } else if ((el = target('[data-source-group]'))) {
+      state.sourceGroup = el.dataset.sourceGroup;
       render();
     } else if ((el = target('[data-filter]'))) {
       state.filter = el.dataset.filter;
@@ -1158,6 +1194,7 @@ document.addEventListener('input', (e) => {
   if (id === 'run-name') state.runName = value;
   if (e.target.dataset.setting) {
     state.settingsDraft[e.target.dataset.setting] = value;
+    syncSettings(e.target.dataset.setting, value);
     const save = $('[data-action="save-settings"]'); // Save is lit once something differs from what is saved
     if (save) save.disabled = state.busy || !settingsChanged();
   }

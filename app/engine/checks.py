@@ -9,7 +9,8 @@ They know only the job (zip, templates, formats, rules), never an answer key, an
 - the job's rules hold (for example, a journal balances)
 - document_map.json gives every file in the zip a decision (used, reference, not_relevant, unclear) and a reason
 - with row-level proof on, provenance.json names the source files of every row the agent wrote, and those files are
-  marked used or reference in the map
+  marked used or reference in the map. A source may also say the page and the figures read there; a figure cited on a
+  PDF page whose text does not show it is listed for the agent to look at again, never refused
 
 They are the feedback the agent gets when it saves, and the gate for a complete run.
 """
@@ -665,21 +666,26 @@ def check_map(entries: dict[str, dict], files: list[dict]) -> tuple[list[str], i
     return issues, decided
 
 
-def parse_rows(rows, top: int) -> set[int]:
-    """Rows as 7, [7, 8], "7-12" or "7-12, 15", keeping rows 1 to top. Ranges are clipped before they are expanded,
-    so a record that names billions of rows costs nothing."""
+def row_ranges(rows) -> list[tuple[int, int]]:
+    """Rows as 7, [7, 8], "7-12" or "7-12, 15", as (first, last) ranges from row 1 up, never expanded."""
     if isinstance(rows, int):
-        return {rows} if 1 <= rows <= top else set()
+        return [(rows, rows)] if rows >= 1 else []
     if isinstance(rows, list):
-        return {n for item in rows for n in parse_rows(item, top)}
-    found = set()
+        return [r for item in rows for r in row_ranges(item)]
+    found = []
     for part in str(rows).split(','):
         low, dash, high = part.strip().partition('-')
         if dash and not (low and high):
             raise ValueError(f'Not a row range: {part!r}')
-        if low:
-            found |= set(range(max(int(low), 1), min(int(high or low), top) + 1))
+        if low and int(high or low) >= 1:
+            found.append((max(int(low), 1), int(high or low)))
     return found
+
+
+def parse_rows(rows, top: int) -> set[int]:
+    """Rows as 7, [7, 8], "7-12" or "7-12, 15", keeping rows 1 to top. Ranges are clipped before they are expanded,
+    so a record that names billions of rows costs nothing."""
+    return {n for low, high in row_ranges(rows) for n in range(low, min(high, top) + 1)}
 
 
 def _ranges(numbers: set[int]) -> str:
@@ -695,11 +701,93 @@ def _ranges(numbers: set[int]) -> str:
     return ', '.join(parts[:8]) + (' ...' if len(parts) > 8 else '')
 
 
+def source_file(source) -> str:
+    """The file a provenance source names: a plain path, or {"file", "page", "values"}."""
+    if isinstance(source, dict):
+        return str(source.get('file') or source.get('path') or '')
+    return str(source)
+
+
+def source_values(source) -> list[str]:
+    """The figures a source says were read from it, as text, the blank ones left out."""
+    values = source.get('values') if isinstance(source, dict) else None
+    if not isinstance(values, list):
+        return []
+    return [str(v).strip() for v in values if v is not None and str(v).strip()]
+
+
+def source_page(source) -> int | None:
+    """The page a source says its figures are on, when it gives a whole number."""
+    page = source.get('page') if isinstance(source, dict) else None
+    try:
+        page = int(page)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return page if page >= 1 else None
+
+
+def check_figures(packet: Path, files: list[dict], claims: list[tuple[str, int, list[str]]]) -> dict:
+    """Whether each figure cited on a page of a PDF is on that page's text, written in any of the usual ways (2,500.85
+    or 2500.85). A scanned page has no text, so its figures cannot be checked here and are not counted; a page past
+    the end of the file is reported. Returns how many were checked and found, and the ones not found as
+    "860.00 on page 2 of a/b.pdf". Each PDF is opened once, however many of its pages are cited."""
+    from ..preview import PDF_LOCK, value_forms  # preview reads this module, so it is imported where it is used
+
+    result = {'checked': 0, 'found': 0, 'not_found': []}
+    members = {f['path']: f['member'] for f in files}
+    by_file: dict[str, list[tuple[int, list[str]]]] = {}
+    for path, page, values in claims:
+        if path.lower().endswith('.pdf') and path in members:
+            by_file.setdefault(path, []).append((page, values))
+    if not by_file or not packet.exists():
+        return result
+    import pypdfium2 as pdfium
+
+    with zipfile.ZipFile(packet) as archive:
+        for path, cited in by_file.items():
+            texts: dict[int, str] = {}
+            try:
+                data = archive.read(members[path])
+                with PDF_LOCK:
+                    document = pdfium.PdfDocument(data)
+                    try:
+                        pages = len(document)
+                        for page in sorted({p for p, _ in cited if p <= pages}):
+                            texts[page] = ' '.join(document[page - 1].get_textpage().get_text_range().lower().split())
+                    finally:
+                        document.close()
+            except Exception:  # noqa: BLE001 - a damaged or locked PDF is not checked here; the agent read it
+                continue
+            for page, values in cited:
+                forms = [(v, value_forms(v)) for v in values]
+                forms = [(v, f) for v, f in forms if f]  # too short to tell apart (7, 40.00): found anywhere
+                if page > pages:
+                    result['checked'] += len(forms)
+                    result['not_found'] += [f'{v} on page {page} of {path}, which has {pages} pages' for v, _ in forms]
+                    continue
+                text = texts.get(page)
+                if not text:
+                    continue  # a scan: no text to check against
+                for value, ways in forms:
+                    result['checked'] += 1
+                    # A whole figure, as the screen's search finds it: 500.85 is not found inside 2,500.85.
+                    whole = re.compile(r'(?<![\w.,])(?:' + '|'.join(re.escape(' '.join(w.lower().split())) for w in ways) + r')(?![\w]|[.,]\d)')
+                    if whole.search(text):
+                        result['found'] += 1
+                    else:
+                        result['not_found'].append(f'{value} on page {page} of {path}')
+    return result
+
+
 def check_provenance(
-    outputs: Path, written: dict[tuple[str, str], set[int]], files: list[dict], entries: dict[str, dict] | None
+    outputs: Path,
+    written: dict[tuple[str, str], set[int]],
+    files: list[dict],
+    entries: dict[str, dict] | None,
+    packet: Path | None = None,
 ) -> tuple[list[str], dict]:
     """Problems with the row sources, and how many written rows have valid sources: every cited file is in the
-    packet and marked used or reference."""
+    packet and marked used or reference. With the packet, also how many figures cited on a PDF page are there."""
     counts = {'written': sum(len(rows) for rows in written.values()), 'sourced': 0}
     path = outputs / PROVENANCE
     if not path.exists():
@@ -709,13 +797,14 @@ def check_provenance(
         assert isinstance(records, list)
     except Exception:  # noqa: BLE001
         return [f'{PROVENANCE} must be a JSON list of {{"file", "sheet", "rows", "sources"}} objects.'], counts
-    issues, covered_rows, cited = [], {}, set()
+    issues, covered_rows, cited, claims = [], {}, set(), []
     paths = {f['path'] for f in files}
     last = max((max(rows) for rows in written.values()), default=0)  # rows past the last written one prove nothing
     for number, record in enumerate(records):
         try:
             rows = parse_rows(record['rows'], last)
-            sources = [_clean(s) for s in record['sources']]
+            raw = list(record['sources'])
+            sources = [_clean(source_file(s)) for s in raw]
             key = (record['file'], record['sheet'])
         except Exception:  # noqa: BLE001
             issues.append(f'{PROVENANCE} item {number} needs "file", "sheet", "rows" (e.g. "2-40") and "sources".')
@@ -723,13 +812,15 @@ def check_provenance(
         valid, matched = bool(sources), []
         if not sources:
             issues.append(f'{PROVENANCE} item {number} ({key[0]} {key[1]} rows {record["rows"]}) names no sources.')
-        for source in sources:
+        for source, given in zip(sources, raw, strict=True):
             match = packet_path(source, paths)
             if match is None:
                 valid = False
                 issues.append(f'{PROVENANCE} item {number} cites {source!r}, which is not a file in the packet.')
                 continue
             matched.append(match)
+            if (page := source_page(given)) and (values := source_values(given)):
+                claims.append((match, page, values))
             entry = entry_for(entries or {}, match)
             if entry is not None and normal_decision(entry.get('decision')) not in ('used', 'reference'):
                 valid = False
@@ -755,6 +846,8 @@ def check_provenance(
     )  # fmt: skip
     counts['used_not_cited'] = uncited[:10]
     counts['used_not_cited_more'] = max(0, len(uncited) - 10)  # how many more, kept apart so the list is only paths
+    if packet is not None and claims:
+        counts['figures'] = check_figures(packet, files, list(dict.fromkeys((p, n, tuple(v)) for p, n, v in claims)))
     return issues, counts
 
 
@@ -848,10 +941,13 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
         'totals_problems': len(totals_issues),
         'looks_right': not looks,
     }
-    provenance_issues, used_not_cited, uncited_more = [], [], 0
+    provenance_issues, used_not_cited, uncited_more, figures = [], [], 0, {}
     if proof == 'row':
-        provenance_issues, counts = check_provenance(outputs, written, files, entries)
+        provenance_issues, counts = check_provenance(outputs, written, files, entries, job.zip)
         summary |= {'rows_sourced': counts['sourced'], 'rows_written': counts['written']}
+        figures = counts.get('figures') or {}
+        if figures.get('checked'):
+            summary |= {'figures_checked': figures['checked'], 'figures_found': figures['found']}
         used_not_cited = counts.get('used_not_cited', [])
         uncited_more = counts.get('used_not_cited_more', 0)
     issues = deliverable_issues + totals_issues + map_issues + provenance_issues
@@ -872,6 +968,10 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
         result['used_not_cited'] = used_not_cited
     if uncited_more:
         result['used_not_cited_more'] = uncited_more
+    missed = figures.get('not_found') or []
+    if missed:
+        # Every one: the agent leaves the right ones in place, so a short list would hide the rest on every save.
+        result['figures_not_found'] = missed
     if unsupported:
         result['totals_not_worked_out'] = (
             f'{len(unsupported)} formula(s) use something this machine cannot work out: {some(unsupported)}. Check '

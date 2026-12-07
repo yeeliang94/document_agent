@@ -3,6 +3,7 @@
 
 import {
   api,
+  dateText,
   esc,
   fileUrl,
   icon,
@@ -300,8 +301,7 @@ export const changedOnly = (view) => {
 const toggle = (name, on, label) =>
   `<button type="button" class="switch-label" data-changes="${name}" role="switch" aria-checked="${on}"><span class="switch ${on ? "on" : ""}"></span>${esc(label)}</button>`;
 
-const at = (iso) =>
-  iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+const at = (iso) => dateText(iso, { time: true });
 
 // The Since dropdown: what the Changes switch compares with.
 function sinceHtml(view) {
@@ -373,6 +373,11 @@ export function rowValues(data, row) {
 const placeKey = (data, row) =>
   `${state.preview?.path}|${data?.sheet || ""}|${row}`;
 
+// What the agent recorded for the chosen row in one source: each page it named, with the figures it read there.
+const recordedAll = (path) => (state.preview?.data?.row_sources?.[state.row] || []).filter((s) => storedPath(s.path) === path);
+// The first page the agent named in a source, to open it at when a search finds nothing.
+export const recorded = (path) => ({ page: recordedAll(path).find((s) => s.page)?.page || null });
+
 const placeOf = (path) =>
   state.places?.key === placeKey(state.preview?.data, state.row)
     ? state.places.by[path]
@@ -385,7 +390,7 @@ export async function locateRow(update, arrived) {
   const files = [
     ...new Set(
       (view?.data?.row_sources?.[state.row] || [])
-        .map(storedPath)
+        .map((s) => storedPath(s.path))
         .filter(Boolean),
     ),
   ];
@@ -420,8 +425,9 @@ export function placeHtml(path) {
   if (place.loading) return '<span class="where">Looking</span>';
   if (place.error)
     return `<span class="where problem" title="${esc(place.error)}">Could not search</span>`;
-  if (!/\.pdf$/i.test(path)) return "";
-  return `<span class="where">${place.page ? `page ${place.page}` : "Not found in the text"}</span>`;
+  if (!/\.pdf$/i.test(path)) return ""; // a picture or a sheet has no pages to name
+  const page = place.page || recorded(path).page;
+  return `<span class="where">${page ? `page ${page}` : "Not found in the text"}</span>`;
 }
 
 // What to outline in a source opened from a row. While the source is still being searched, `waiting` holds it
@@ -429,9 +435,9 @@ export function placeHtml(path) {
 export function foundFor(path) {
   const place = placeOf(path);
   if (!place || place.loading)
-    return { waiting: path, page: null, boxes: [], wanted: [], jump: true };
+    return { waiting: path, recordedPage: recorded(path).page, page: null, boxes: [], wanted: [], jump: true };
   return {
-    page: place.page || null,
+    page: place.page || recorded(path).page,
     boxes: place.boxes || [],
     wanted: place.wanted || [],
     jump: true,
@@ -442,8 +448,10 @@ export function foundFor(path) {
 export function applyPlace(view, path, place) {
   if (view?.found?.waiting !== path) return false;
   view.found = {
-    page: place.page || null,
-    boxes: place.boxes || [],
+    page: view.found.pinned || place.page || view.found.recordedPage || null,
+    pinned: view.found.pinned,
+    // The boxes are on the page the search found; a link to another page shows that page without them.
+    boxes: view.found.pinned && view.found.pinned !== place.page ? [] : place.boxes || [],
     wanted: place.wanted || [],
     jump: true,
   };
@@ -530,6 +538,33 @@ function workedOut(formula, data, row) {
     .trim();
 }
 
+// A figure as a number, so 2,500.85, RM 2500.85 and 2500.850 read the same; null for anything else.
+const AMOUNT = /^\(?-?\s*(?:RM|MYR|USD|SGD|EUR|GBP|AUD|[A-Z]{0,2}\$|€|£)?\s*-?\d[\d,]*(?:\.\d+)?\s*\)?%?$/;
+const asNumber = (text) => {
+  const trimmed = String(text).trim();
+  if (!AMOUNT.test(trimmed)) return null; // a code like PV072607 or a date is matched as written
+  const number = Number(trimmed.replace(/[^\d.-]/g, ""));
+  return Number.isNaN(number) ? null : number;
+};
+
+// The source the agent says a cell's figure was read from, in the agent's order: its page, or the picture.
+function recordedFrom(field, files) {
+  for (const path of files) {
+    for (const { page, values } of recordedAll(path)) {
+      const same = values.some((v) =>
+        field.keys.some((k) => {
+          const a = asNumber(v);
+          return a !== null ? a === asNumber(k) : v.trim().toLowerCase() === k.trim().toLowerCase();
+        }),
+      );
+      if (!same) continue;
+      const picture = /\.(png|jpe?g|gif|webp|bmp|tiff?|heic)$/i.test(path);
+      return { path, where: page && !picture ? `page ${page}` : picture ? "the picture" : "as recorded", spot: page ? { page } : null };
+    }
+  }
+  return null;
+}
+
 // The rows of the "came from" table: each group of cells with the source it was found in, or why there is none.
 // `files` are the row's stored source paths, in the order the agent gave them. `left` are the sources no value was
 // found in, so they can still be opened (a picture, a scan).
@@ -551,6 +586,8 @@ export function rowProof(data, row, files) {
           break;
         }
       }
+      // Not found by searching (a scan, a photo): where the agent says it read the figure, once every search is in.
+      if (!from && !looking) from = recordedFrom(field, files); // no search needed, so every source
     }
     if (from) used.add(from.path);
     const status = field.formula

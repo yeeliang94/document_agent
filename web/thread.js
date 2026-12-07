@@ -3,7 +3,7 @@
 
 import {
   attr, baseName, btn, isDeliverable, nameHtml, duration, esc, fmtTime, icon, inGroup, isActive, isWarning, jobStatus, jobTitle, money, pill, playbooks,
-  plural, state, STATUS, storedPath,
+  outputStatus, plural, state, STATUS, storedPath,
 } from './core.js'; // prettier-ignore
 import { micButton, voiceNote } from './voice.js';
 import { followingHtml } from './clients.js';
@@ -193,12 +193,14 @@ export function threadItems() {
       }
     } else if (e.name === 'engine.code.finished' || e.name === 'engine.code.ran') {
       const secs = script && e.name === 'engine.code.finished' ? Math.round((base.at - script.at) / 1000) : undefined;
+      // A script that never said what it was for reads only "Ran code in the sandbox": the Technical log keeps it.
+      const quiet = e.name === 'engine.code.finished' && !script?.text;
       // Where its code is kept: named by newer runs; an older run's scripts are found by their place in the run.
       counts[run] = (counts[run] || 0) + 1;
       const code = { run, name: kept.get(e.item) || e.code || '', index: counts[run] };
       scripts.push(code);
       worked.acted(base.stage);
-      step({ ...base, verb: sentence(e.message), files: e.files || [], plain: true, secs, code });
+      step({ ...base, verb: sentence(e.message), files: e.files || [], plain: true, secs, code, quiet });
       const started = running.shift();
       if (started) started.code -= 1;
       if (e.name === 'engine.code.finished') script = null;
@@ -207,7 +209,10 @@ export function threadItems() {
       const problem = isWarning(e) && e.name !== 'engine.limit.near';
       const back = e.name === 'engine.outputs.saved' && e.issues ? { passed: e.passed, issues: e.issues } : null;
       if (e.name === 'engine.outputs.saved') worked.acted(base.stage);
-      if (!QUIET.has(e.name)) step({ ...base, verb: sentence(e.message), plain: true, flag: isWarning(e), problem, back });
+      // Status lines ("Sandbox ready", "Using save_outputs") are housekeeping: the Technical log keeps them. A save
+      // with its checks' answer, and anything that went wrong, stay in view.
+      const quiet = !back && !isWarning(e);
+      if (!QUIET.has(e.name)) step({ ...base, verb: sentence(e.message), plain: true, flag: isWarning(e), problem, back, quiet });
     } else if (ENDINGS.includes(e.name)) {
       if (e.seq !== settled) push({ kind: e.name === 'job.failed' ? 'note' : 'say', ...base, text: e.message });
     } else if (e.seq === stoppedAt) continue;
@@ -228,12 +233,20 @@ const isOpen = (id, byDefault) => (state.toggled.has(id) ? state.toggled.get(id)
 export const moving = (key) => (state.motion?.key === key ? (state.motion.open ? 'opening' : 'closing') : '');
 // The body of a part that folds: its one inner box grows from nothing to its own height (styles.css .slide).
 const fold = (cls, html) => `<div class="slide"><div><div class="${cls}">${html}</div></div></div>`;
-// A mark before each action: a tick when it is done, a dot when it hit a problem. A step that says whether it is a
-// problem is taken at its word (a limit coming close is a warning, not a problem); older runs' steps only flag.
+// A dot before an action only when it hit a problem. A step that says whether it is a problem is taken at its word (a
+// limit coming close is a warning, not a problem); older runs' steps only flag.
 const actMark = (s) => {
   const hit = 'problem' in s ? s.problem : s.flag;
-  return `<span class="sm ${hit ? 'problem' : ''}">${hit ? '' : icon('tick')}</span>`;
+  return hit ? '<span class="sm problem"></span>' : '';
 };
+// The agent describes each script as "This script reads…": the line reads "Reads…".
+const said = (verb) => sentence(String(verb || '').replace(/^this script\s+/i, ''));
+
+export function typedName(name) {
+  const dot = String(name).lastIndexOf('.');
+  if (dot <= 0) return nameHtml(name);
+  return `<span class="typed">${nameHtml(name.slice(0, dot))}<span class="ext">${esc(name.slice(dot))}</span></span>`;
+}
 
 function fileButton(path) {
   const stored = storedPath(path);
@@ -243,21 +256,16 @@ function fileButton(path) {
     : `<span class="file" title="${esc(path)}">${name}</span>`;
 }
 
-const fileName = (path) => `<span class="file" title="${esc(path)}">${nameHtml(baseName(path))}</span>`;
 
-// One action: a line that opens to show it in full. What it did wraps and reads in full; the files it named sit on
-// a line under it, each cut in the middle. The opened action lists them as buttons that open each file instead.
+// One action: one line that opens to show it in full, with the files it named and what came back.
 function stepHtml(s) {
-  const names = stepFiles(s);
   const on = state.act === s.seq;
-  const files = on ? '' : names.slice(0, 2).map(fileName).join('');
-  const extra = !on && names.length > 2 ? `and ${names.length - 2} more` : '';
-  const more = [s.more, extra, s.times > 1 ? `${s.times} times` : ''].filter(Boolean).join(', ');
+  const more = [s.more, s.times > 1 ? `${s.times} times` : ''].filter(Boolean).join(', ');
   const took = s.secs !== undefined && !(s.times > 1) ? `<time>${duration(s.secs * 1000)}</time>` : '';
   const code = s.code ? Object.entries({ run: s.code.run, name: s.code.name, index: s.code.index, of: s.code.of }).map(([k, v]) => `data-script-${k}="${esc(v)}"`).join(' ') : '';
-  const under = files || more ? `<span class="step-files">${files}${more ? `<span class="more">${esc(more)}</span>` : ''}</span>` : '';
-  const line = `<button class="step act ${s.flag ? 'flag' : ''} ${s.plain ? 'plain' : ''} ${on ? 'on' : ''} ${fresh(s.seq)}" data-act="${s.seq}" aria-expanded="${on}" ${code}>
-    ${actMark(s)}<span class="words">${esc(s.verb)}</span>${took}${under}</button>`;
+  const words = said(s.verb) + (more ? `, ${more}` : '');
+  const line = `<button class="step act ${s.flag ? 'flag' : ''} ${on ? 'on' : ''} ${fresh(s.seq)}" data-act="${s.seq}" aria-expanded="${on}" title="${esc(words)}" ${code}>
+    ${actMark(s)}<span class="words">${esc(words)}</span>${took}</button>`;
   return on ? line + detailHtml(s) : line;
 }
 
@@ -310,21 +318,31 @@ function folded(list) {
   return steps;
 }
 
+// The work between two messages, folded to one quiet line: "Worked for 1m 43s" once done, "Working" while it goes.
+// Opened, it lists the stages (or, in older runs, the actions); housekeeping lines are left to the Technical log.
 // live: the live line, when this is the block of work going on now; it sits under the last step, as one list.
+const WORK = 1e9; // the work line is toggled by its block's number plus this, apart from its stages and notes
+const shown = (steps) => steps.filter((s) => !s.quiet);
+
+function workHtml(g, live, body) {
+  const id = WORK + g.id;
+  const open = isOpen(id, Boolean(live));
+  const flags = g.steps.filter((s) => s.problem).length;
+  const label = live ? '<span class="shine">Working</span>' : `<span>Worked for ${duration(g.to - g.from)}</span>`;
+  const log = live ? '' : '<button class="log-link" data-action="log">Every step is in the Technical log</button>';
+  return `<div class="worked ${open ? 'open' : ''} ${moving(id)} ${fresh(g.id)}">
+    <button class="work-head" data-group="${id}" aria-expanded="${open}">${label}${flags ? `<span class="flagged">${plural(flags, 'problem')}</span>` : ''}${icon('chev')}</button>
+    ${fold('work-body', body + log)}</div>${open ? '' : live}`;
+}
+
 function groupHtml(g, live = '') {
   if (g.entries.some((en) => en.stage)) return stagedHtml(g, live);
-  const steps = folded(g.steps);
+  const steps = folded(shown(g.steps));
   // Scripts whose purpose was not reported (older runs, or a reply still in progress).
   if (g.code > 0 && !live) steps.push({ seq: g.seq, verb: 'Worked on the files', times: g.code, plain: true });
-  if (!steps.length) return live; // just begun: the live line alone, with no block around it yet
-  const names = new Set(g.steps.flatMap(stepFiles));
-  const flags = g.steps.filter((s) => s.problem).length;
-  const title = names.size ? `Worked through ${plural(names.size, 'file')}` : plural(Math.max(steps.length, 1), 'step');
-  const open = isOpen(g.id, Boolean(live));
-  return `<div class="grp ${open ? 'open' : ''} ${moving(g.id)} ${fresh(g.id)}">
-    <button class="grp-head" data-group="${g.id}" aria-expanded="${open}">${icon('chev')}<span>${title}</span>
-      ${flags ? `<span class="flagged">${plural(flags, 'problem')}</span>` : ''}<time>${duration(g.to - g.from)}</time></button>
-    ${fold('grp-body', steps.map(stepHtml).join('') + (open ? live : ''))}</div>${open ? '' : live}`;
+  if (!g.steps.length && !steps.length) return live; // just begun: the live line alone, with no block around it yet
+  const open = isOpen(WORK + g.id, Boolean(live));
+  return workHtml(g, live, `<div class="acts">${steps.map(stepHtml).join('')}${open ? live : ''}</div>`);
 }
 
 // --- Work folded by stage ------------------------------------------------------
@@ -342,7 +360,7 @@ function thoughtHtml(t) {
     const shown = (state.settings?.values?.thinking_summaries ?? t.detail) === 'short' ? text.slice(0, 1) : text;
     return [...(i > 0 ? [`<p class="th-sub">${esc(clean(p.title))}</p>`] : []), ...shown.map((x) => `<p>${esc(x)}</p>`)];
   });
-  return `<div class="thought ${open ? 'open' : ''} ${moving(id)} ${fresh(t.seq)}"><button class="th-head" data-group="${id}" aria-expanded="${open}">${icon('chev')}<span>${esc(clean(t.parts[0].title))}</span></button>
+  return `<div class="thought ${open ? 'open' : ''} ${moving(id)} ${fresh(t.seq)}"><button class="th-head" data-group="${id}" aria-expanded="${open}"><span>${esc(clean(t.parts[0].title))}</span>${icon('chev')}</button>
     ${fold('th-text', paras.join(''))}</div>`;
 }
 
@@ -380,7 +398,7 @@ function sectionHtml(g, sec, live, last) {
         if (it.kind === 'change') {
           flush();
           html.push(changeHtml(it.event));
-        } else run.push(it.step);
+        } else if (!it.step.quiet) run.push(it.step);
       }
       flush();
       if (here && i === parts.length - 1) html.push(live);
@@ -391,8 +409,8 @@ function sectionHtml(g, sec, live, last) {
   const flags = sec.entries.filter((en) => en.kind === 'step' && en.step.problem).length;
   const since = here ? new Date(sec.from).toISOString() : '';
   const took = since ? `<time data-since="${esc(since)}"></time>` : `<time>${duration(sec.to - sec.from)}</time>`;
-  return `<div class="stage ${open ? 'open' : ''} ${moving(sec.id)} ${fresh(sec.id)}"><button class="stage-head" data-group="${sec.id}" aria-expanded="${open}">${icon('chev')}
-    <span class="name">${STAGE_NAMES[sec.stage] || sentence(sec.stage)}</span><span class="sum">${esc(stageSummary(sec))}${flags ? ` <span class="flagged">${plural(flags, 'problem')}</span>` : ''}</span>${took}</button>
+  return `<div class="stage ${open ? 'open' : ''} ${moving(sec.id)} ${fresh(sec.id)}"><button class="stage-head" data-group="${sec.id}" aria-expanded="${open}"><span class="dot ${here ? 'now' : flags ? 'problem' : ''}"></span>
+    <span class="name">${STAGE_NAMES[sec.stage] || sentence(sec.stage)}${icon('chev')}</span><span class="sum">${esc(stageSummary({ ...sec, entries: sec.entries.filter((en) => !en.step?.quiet) }))}${flags ? ` <span class="flagged">${plural(flags, 'problem')}</span>` : ''}</span>${took}</button>
     ${fold('stage-body', body)}</div>`;
 }
 
@@ -402,8 +420,8 @@ function stagedHtml(g, live) {
   const html = sections.map((sec, i) => sectionHtml(g, sec, live, i === sections.length - 1)).join('');
   // The live line shows even when the person folded the stage going on now.
   const last = sections[sections.length - 1];
-  const hidden = live && !isOpen(last.id, true);
-  return `<div class="work-stages ${fresh(g.id)}">${html}</div>${hidden ? live : ''}`;
+  const hidden = live && !isOpen(last.id, true) && isOpen(WORK + g.id, true);
+  return workHtml(g, live, `<div class="work-stages">${html}</div>${hidden ? live : ''}`);
 }
 
 // --- The agent's plan, pinned at the top of the run ------------------------------
@@ -452,7 +470,7 @@ function liveLine(script) {
   }
   else if (status === 'pausing') text = 'Finishing the current step';
   else if (script) {
-    text = script.text || 'Working on the files';
+    text = script.text ? said(script.text) : 'Working on the files';
     since = script.since;
     file = (script.files || []).slice(0, 1).map(fileButton).join('');
   } else if (['engine.scout.started', 'engine.review.started', ...SETTING_UP].includes(last?.name)) text = sentence(last.message);
@@ -464,7 +482,7 @@ function liveLine(script) {
     since = last.since || since; // the clock counts the whole silence, not only since the minute last logged
   }
   else if (last?.name === 'engine.thinking' && last.message && thinkingShown()) text = String(last.message).replace(/\*\*/g, '');
-  return `<div class="live"><span class="sm now"></span><b>${esc(text)}</b>${file}<time data-since="${esc(since)}"></time></div>`;
+  return `<div class="live-line"><span class="sm now"></span><b>${esc(text)}</b>${file}<time data-since="${esc(since)}"></time></div>`;
 }
 
 // What the person sends when they leave the choice to the agent; its instructions say what deciding involves.
@@ -538,7 +556,7 @@ function stoppedCard(job) {
        ${kept.length ? btn('show-versions', 'Earlier versions', 'text') : ''}${btn('start-over', 'Start over', 'text', state.busy)}`
     : `${btn('resume', failed ? 'Try again' : 'Resume', 'primary', state.busy)}${failed ? btn('connection', 'Check the connection', 'text', state.busy) : ''}`;
   return `<div class="card ${failed ? 'bad' : ''}">${said ? `<h2>${esc(said)}</h2>` : ''}
-    <p>${esc([next, where].filter(Boolean).join('\n'))}</p><div class="choices">${choices}</div>${rawDetail(job)}</div>`;
+    <p>${esc([next, where].filter(Boolean).join('\n'))}</p><div class="choices">${choices}</div>${checksHtml(job)}${rawDetail(job)}</div>`;
 }
 
 // --- The report a finished run ends with -------------------------------------
@@ -564,13 +582,41 @@ const oldSummary = (summary) =>
     .join('\n')
     .trim();
 
-// "Took 4m 10s, cost $0.42": the time all the run's rounds took, and what they cost (when prices are set in
-// Settings). It sits under the report's headline.
-function spent(job) {
-  const seconds = (job.runs || []).reduce((sum, r) => sum + (r.seconds || 0), 0);
-  const cost = job.cost ? money(job.cost.usd) : '';
-  const took = seconds ? `Took ${duration(seconds * 1000)}` : '';
-  return [took, cost ? `${took ? 'cost' : 'Cost'} ${cost}` : ''].filter(Boolean).join(', ');
+// "Cost $0.42": what the run cost, when prices are set in Settings. The time it took is said once, on its work line.
+const spent = (job) => (job.cost ? `Cost ${money(job.cost.usd)}` : '');
+
+// The checks the result went through, named: folded to "4 checks passed", or to how many need a look. Opened, one
+// line each with what it found. Only a check that did not pass is marked.
+function checksHtml(job) {
+  const check = job.engine_check;
+  if (!check) return '';
+  const s = check.summary || {};
+  const rows = [];
+  const add = (label, value, good) => rows.push({ label, value, good });
+  if (s.deliverable_problems !== undefined) add('Template rules followed', s.deliverable_problems ? plural(s.deliverable_problems, 'problem') : 'Passed', !s.deliverable_problems);
+  // A workbook with no totals has nothing to add up: shown, but neither passed nor flagged.
+  if (s.totals !== undefined) {
+    const none = !s.totals && !s.totals_problems;
+    add('Totals add up', none ? 'No totals' : s.totals_problems ? plural(s.totals_problems, 'problem') : 'Passed', none ? null : !s.totals_problems);
+  }
+  if (s.files !== undefined) add('Every file decided', `${s.files_decided} of ${s.files}`, s.files_decided === s.files);
+  if (s.rows_written != null) add('Rows with a source', `${s.rows_sourced} of ${s.rows_written}`, s.rows_sourced === s.rows_written && s.rows_written > 0);
+  if (s.figures_checked) add('Figures found where cited', `${s.figures_found} of ${s.figures_checked}`, s.figures_found === s.figures_checked);
+  if (check.reviews) add('Reviewer', check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts', true);
+  if (!rows.length && check.passed) return '';
+  const bad = rows.filter((r) => r.good === false).length;
+  const passed = rows.filter((r) => r.good).length;
+  // The saved verdict wins: a check can fail on an issue no summary row counts.
+  const failed = bad || !check.passed;
+  const label = bad ? `${plural(bad, 'check')} to look at` : failed ? 'Checks not passed' : `${plural(passed, 'check')} passed`;
+  const open = state.checksOpen;
+  const list = rows.map((r) => `<span>${esc(r.label)}</span><span class="${r.good === false ? 'flagged' : ''}">${esc(r.value)}</span>`).join('');
+  // A finished run lists what is still to fix in its report, so the list shows once, there. Otherwise it stays in
+  // view, folded or not: it is what the person most needs from the checks.
+  const issues = !check.passed && check.issues?.length && !inGroup('finished', job.status)
+    ? `<ul class="fix">${check.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '';
+  return `<div class="checks ${open ? 'open' : ''}"><button class="work-head" data-action="toggle-checks" aria-expanded="${open}"><span class="${failed ? 'flagged' : ''}">${label}</span>${icon('chev')}</button>
+    ${open ? `<div class="check-rows">${list}</div>` : ''}${issues}</div>`;
 }
 
 // The report first, then the deliverable with its Download, then what the person can do next. A partly done run reads
@@ -596,19 +642,22 @@ function reportCard(job) {
   ].join('');
   const files = deliverables(job)
     .map(
-      (a, i) => `<div class="filerow"><span class="tag">${esc(a.name.split('.').pop())}</span>
-        <button class="name" data-open="${esc(a.path)}" title="${esc(a.name)}">${nameHtml(a.name)}</button>
-        <span class="file-acts">${a.status === 'validated' ? pill('ok', 'Checked') : a.status === 'draft' ? pill('warn', 'Draft') : ''}
-        <button class="btn ${!partial && i === 0 ? 'primary' : 'quiet'} small" data-download="${esc(a.path)}">${icon('down')}Download</button></span></div>`,
+      (a, i) => `<div class="filerow">${icon('file')}
+        <button class="name" data-open="${esc(a.path)}" title="${esc(a.name)}">${typedName(a.name)}</button>
+        <span class="file-acts">${a.status === 'draft' ? outputStatus(a) : ''}
+        <button class="btn ${!partial && i === 0 ? 'primary' : 'quiet'} small" data-download="${esc(a.path)}">Download</button></span></div>`,
     )
     .join('');
-  const notes = (job.artifacts || []).find((a) => a.name === 'notes.md');
+  // The agent's notes are listed once, in the Files panel.
   const choices = showingVersions()
     ? versionsCard()
-    : `<div class="choices">${partial ? btn('resume', 'Continue', 'primary', state.busy) : ''}
-      ${partial && (state.versions || []).length > 1 ? btn('show-versions', 'Earlier versions', 'text') : ''}
-      ${notes ? `<button class="btn text" data-open="${esc(notes.path)}">Notes</button>` : ''}</div>`;
-  return `<div class="report">${top}${parts}</div>${files ? `<div class="card deliver">${files}</div>` : ''}${sourcesHtml(report?.sources)}${choices}`;
+    : partial
+      ? `<div class="choices">${btn('resume', 'Continue', 'primary', state.busy)}
+      ${(state.versions || []).length > 1 ? btn('show-versions', 'Earlier versions', 'text') : ''}</div>`
+      : '';
+  const checks = checksHtml(job);
+  const card = files || checks ? `<div class="card deliver">${files}${checks}</div>` : '';
+  return `<div class="report">${top}${parts}</div>${card}${sourcesHtml(report?.sources)}${choices}`;
 }
 
 // The facts the result rests on, folded: each with its file, where in it, what it was used for and its words as
@@ -627,7 +676,7 @@ function endCard(job) {
   const status = job.status;
   if (status === 'waiting' && job.question) return questionCard(job.question);
   if (STOPPED.includes(status) && !job.legacy) return stoppedCard(job);
-  if (status === 'failed') return `<div class="card bad"><p>${esc(job.error || 'The run stopped.')}</p></div>`;
+  if (status === 'failed') return `<div class="card bad"><p>${esc(job.error || 'The run stopped.')}</p>${checksHtml(job)}</div>`;
   return inGroup('finished', status) ? reportCard(job) : '';
 }
 
@@ -673,7 +722,8 @@ export function threadHtml() {
 
 export function headHtml() {
   const status = jobStatus();
-  const [tone, label] = status === 'running' && nearLimits().length ? ['warn', 'Wrapping up'] : STATUS[status] || ['', status];
+  const wrapping = status === 'running' && nearLimits().length > 0;
+  const [tone, label] = wrapping ? ['warn', 'Wrapping up'] : STATUS[status] || ['', status];
   const playbook = playbooks().find((p) => p.id === (state.job.playbook?.id || state.job.module)); // one that still exists
   const controls = [
     status === 'ready' ? btn('start', 'Start run', 'primary', state.busy || !state.config?.configured) : '',
@@ -683,7 +733,10 @@ export function headHtml() {
     `<span class="hide-narrow">${btn('log', 'Technical log', 'text')}</span>`,
     `<span class="only-narrow">${btn('toggle-files', 'Files')}</span>`,
   ].join('');
-  return `<h1>${esc(jobTitle(state.job))}</h1><div class="controls">${pill(tone, label)}${controls}</div>`;
+  // A finished run needs no label: the result says it. Nor does a plain working run: the work's own line says
+  // "Working" and what it is doing. Every other state is named, Wrapping up included.
+  const quiet = status === 'completed' || (status === 'running' && !wrapping);
+  return `<h1>${esc(jobTitle(state.job))}</h1><div class="controls">${quiet ? '' : pill(tone, label)}${controls}</div>`;
 }
 
 // Three stages and how far the run has got against its limits: "Step 14 of 60, 6 of 30 min". The engine sends
@@ -709,7 +762,8 @@ function budget(p) {
 
 export function stagesHtml() {
   const progress = state.job.progress;
-  if (!progress && !state.events.some((e) => e.type === 'engine')) return '';
+  // A finished run's report says where it got to; the stages are for a run still on its way.
+  if (inGroup('finished') || (!progress && !state.events.some((e) => e.type === 'engine'))) return '';
   // Starting comes first: the steps before the agent starts (startup.js).
   const starting = startingNow();
   const at = starting ? 0 : stageAt(progress) + 1;
@@ -737,7 +791,7 @@ export function composerHtml() {
   const stop = isActive() ? btn('cancel', 'Stop', 'quiet', state.busy, 'stop').replace('<button', '<button type="button"') : '';
   // The typed text is put back by app.js after drawing, so typing never redraws the box.
   return `<form id="composer">${chips}<div class="line">
-    <button type="button" class="icon-btn" data-action="attach" aria-label="Add files" title="Add files" ${attr('disabled', !usable)}>${icon('clip')}</button>
     <textarea id="msg" rows="1" aria-label="${hint}" placeholder="${hint}" ${attr('disabled', !usable)}></textarea>
-    ${micButton('msg', !usable)}${stop}<button class="send" disabled>Send</button></div>${voiceNote('msg')}</form>`;
+    <button type="button" class="icon-btn" data-action="attach" aria-label="Add files" title="Add files" ${attr('disabled', !usable)}>${icon('clip')}</button>
+    ${micButton('msg', !usable)}${stop}<button class="send" disabled aria-label="Send" title="Send">${icon('send')}</button></div>${voiceNote('msg')}</form>`;
 }

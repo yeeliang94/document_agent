@@ -1,7 +1,7 @@
 // The pages around a run: starting a new one, the reusable instructions, Settings and the technical log.
 
 import {
-  attr, btn, bytes, currentPlaybook, esc, fmtTime, icon, isWarning, jobTitle, pill, playbooks, SELECT_BUTTON, state, telling,
+  attr, btn, bytes, currentPlaybook, esc, fmtTime, icon, isWarning, jobTitle, pill, playbooks, SELECT_BUTTON, state, status, telling,
 } from './core.js'; // prettier-ignore
 import { notifyNote } from './alerts.js';
 import { micButton, voiceNote } from './voice.js';
@@ -179,17 +179,34 @@ const UNITS = {
   time_limit_minutes: ['minutes'],
   token_limit_thousands: ['million tokens', 1000],
   question_wait_minutes: ['minutes'],
-  condense_at_thousands: ['thousand tokens'],
+  condense_at_thousands: ['thousand tokens', 1, 'never'],
   versions_kept: ['versions'],
-  daily_token_limit_thousands: ['million tokens', 1000],
+  daily_token_limit_thousands: ['million tokens', 1000, 'no limit'],
   voice_max_minutes: ['minutes'],
   voice_settle_seconds: ['seconds'],
   voice_file_wait_seconds: ['seconds'],
   // Prices are kept in ten-thousandths of a dollar, so a price can have four decimal places.
-  price_input_per_million: ['$', 10000],
-  price_cached_per_million: ['$', 10000],
-  price_output_per_million: ['$', 10000],
+  price_input_per_million: ['USD', 10000],
+  price_cached_per_million: ['USD', 10000, 'same as input'],
+  price_output_per_million: ['USD', 10000],
 };
+// The word beside a number: its unit, or what 0 means where 0 turns the limit off ("never", "no limit").
+function unitWord(name, value) {
+  const [unit, , zero] = UNITS[name] || [''];
+  return zero && storedValue(name, String(value)) === 0 ? zero : unit;
+}
+// Costs show only once an input or output price is set (app/costs.py).
+const costsText = () => {
+  const v = settingsValues();
+  return v.price_input_per_million || v.price_output_per_million ? 'Shown' : 'Not shown: no price set';
+};
+// While a number is typed: the word beside it, and whether costs will show.
+export function syncSettings(name, value) {
+  const unit = document.querySelector(`[data-unit="${name}"]`);
+  if (unit) unit.textContent = unitWord(name, value);
+  const costs = document.getElementById('costs-shown');
+  if (costs) costs.textContent = costsText();
+}
 const scaleOf = (name) => UNITS[name]?.[1] || 1;
 const shownNumber = (n) => n.toLocaleString('en', { maximumFractionDigits: 4 });
 
@@ -235,9 +252,8 @@ export function settingsPage() {
   };
   const invalid = (name) => (errors[name] ? `aria-invalid="true" aria-describedby="setting-${name}-error"` : '');
   const number = (name, label, note = '') => {
-    const [unit] = UNITS[name]; // a dollar sign goes before the price, other units after the number
     const value = typeof v[name] === 'string' ? v[name] : shownNumber(v[name] / scaleOf(name)).replace(/,/g, '');
-    return field(name, label, `<label class="unit ${errors[name] ? 'bad' : ''}">${unit === '$' ? '<span>$</span>' : ''}<input id="setting-${name}" data-setting="${name}" inputmode="decimal" autocomplete="off" value="${esc(value)}" aria-label="${esc(label)}" ${invalid(name)}>${unit === '$' ? '' : `<span>${esc(unit)}</span>`}</label>`, note);
+    return field(name, label, `<label class="unit ${errors[name] ? 'bad' : ''}"><input id="setting-${name}" data-setting="${name}" inputmode="decimal" autocomplete="off" value="${esc(value)}" aria-label="${esc(label)}" ${invalid(name)}><span data-unit="${name}">${esc(unitWord(name, value))}</span></label>`, note);
   };
   const choice = (name, label, labels) =>
     field(name, label, `<div class="seg" role="group" aria-label="${esc(label)}">${options[name].choices.map((c) => segment(name, c, labels[c] ?? c, v[name] === c)).join('')}</div>`);
@@ -277,20 +293,21 @@ export function settingsPage() {
           number('time_limit_minutes', 'Time') +
           number('token_limit_thousands', 'AI usage') +
           number('question_wait_minutes', 'Wait for your answer') +
-          number('condense_at_thousands', "Summarise the agent's earlier work at (0 for never)") +
+          number('condense_at_thousands', "Summarise the agent's earlier work at") +
           number('versions_kept', 'Output versions kept') +
           choice('sandbox_memory', "Agent's computer memory", { '1g': '1 GB', '4g': '4 GB', '16g': '16 GB' }),
       ) +
       panel(
         'Limits per day',
-        number('daily_token_limit_thousands', 'AI usage (0 for no limit)') +
+        number('daily_token_limit_thousands', 'AI usage') +
           field('', 'Used today', `<span class="value">${daily ? `${today} of ${millions(daily)} million` : `${today} million`}</span>`),
       ) +
       panel(
-        'Price per million tokens (0 hides costs)',
+        'Price per million tokens',
         number('price_input_per_million', 'Input tokens') +
-          number('price_cached_per_million', 'Cached input tokens (0: same as input)') +
-          number('price_output_per_million', 'Output tokens'),
+          number('price_cached_per_million', 'Cached input tokens') +
+          number('price_output_per_million', 'Output tokens') +
+          field('', 'Costs on runs', `<span class="value" id="costs-shown">${costsText()}</span>`),
       ) +
       panel(
         'Notifications',
@@ -369,8 +386,7 @@ export function logPage() {
         <tr tabindex="0" data-event="${e.seq}">
           <td class="when">${fmtTime(e.timestamp)}</td>
           <td class="what">${esc(e.name)}<div>${esc(String(e.message ?? '').slice(0, 300))}</div></td>
-          <td class="small">${isWarning(e) ? '<span class="pill warn">Warning</span>' : ''}</td>
-          <td class="small num">${e.duration_ms == null ? '' : esc(Math.round(e.duration_ms).toLocaleString()) + ' ms'}</td>
+          <td class="small">${isWarning(e) ? status('warn', 'Warning') : ''}</td>
         </tr>`,
     )
     .join('');
@@ -385,7 +401,7 @@ export function logPage() {
     </div>
     ${
       list.length
-        ? `<table class="table"><thead><tr><th>Time</th><th>Event</th><th></th><th class="num">Took</th></tr></thead><tbody>${rows}</tbody></table>`
+        ? `<table class="table"><thead><tr><th>Time</th><th>Event</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
         : `<p class="empty">${state.job ? 'Nothing matches.' : 'Open a run to see its log.'}</p>`
     }`,
   );

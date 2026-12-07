@@ -34,6 +34,14 @@ const icons = {
   mic: 'M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4',
   stop: 'M8 8h8v8H8z',
   spin: 'M12 4a8 8 0 108 8',
+  send: 'M12 19V5M6 11l6-6 6 6',
+  file: 'M7 3h7l4 4v14H7zM14 3v4h4',
+  open: 'M7 17L17 7M9 7h8v8',
+  warn: 'M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 8v5M12 16v.01',
+  bad: 'M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM9.5 9.5l5 5M14.5 9.5l-5 5',
+  paused: 'M9.5 7v10M14.5 7v10',
+  idle: 'M12 4.5a7.5 7.5 0 110 15 7.5 7.5 0 010-15z',
+  read: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM12 14.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
 };
 export const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
 export const btn = (action, label, kind = 'quiet', disabled = false, glyph = '') =>
@@ -71,6 +79,11 @@ export const facts = (...parts) =>
     .join(', ');
 
 export const pill = (tone, label) => `<span class="pill ${tone}">${esc(label)}</span>`;
+// A status as a small icon (DESIGN.md, Colour). Its words, with any detail, are its hover hint and its name for screen
+// readers. A problem can take keyboard focus, so its detail can be read without a mouse.
+const STATUS_ICONS = { ok: 'tick', warn: 'warn', bad: 'bad', live: 'spin', paused: 'paused', idle: 'idle', read: 'read' };
+export const status = (tone, words) =>
+  `<span class="status ${tone}" role="img" aria-label="${esc(words)}" title="${esc(words)}"${tone === 'warn' || tone === 'bad' ? ' tabindex="0"' : ''}>${icon(STATUS_ICONS[tone] || 'idle')}</span>`;
 
 const monthParts = new Intl.DateTimeFormat('en', { year: 'numeric', month: '2-digit' }).formatToParts(new Date());
 const currentPeriod =
@@ -153,9 +166,12 @@ export const state = {
   places: null, // where the selected row was found in its PDF sources
   map: null, // the agent's decision for each file, by stored path
   mapKey: '',
-  mapFilter: 'all',
+  itemKind: '', // what the agent calls one record it grouped the sources by ("voucher")
+  provenance: null, // where the agent says each output row came from (files.js loadMap)
+  previewRows: Infinity, // rows of an output sheet the preview shows; a row past it cannot be opened at
+  sourceGroup: null, // 'items' or 'folders' when chosen; by item when the agent named items
   fileQuery: '', // the find box over the source files
-  openFolders: new Set(), // folders unfolded in a long list of sources
+  openFolders: new Set(), // folders and items folded or unfolded by a click, against how they start
   checksOpen: false, // the checks, folded into one line, unfolded
   rail: true, // at full screen with a file open, the list of files beside it
   showFiles: false,
@@ -196,15 +212,24 @@ export const STATUS = {
   cancelled: ['', 'Cancelled'],
 };
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// An output's status: checked when it passed its checks, a draft before.
+export const outputStatus = (a) =>
+  a.status === 'validated' ? status('ok', 'Checked: passed its checks') : a.status === 'draft' ? status('warn', 'Draft: not yet passed its checks') : '';
+
 export function jobTitle(job) {
   if (job.name) return job.name; // the name the person gave the run
   // The run list carries the playbook's name; a run made before playbooks carries only its module.
   const named = typeof job.playbook === 'string' ? job.playbook : job.playbook?.name;
   const label = named || playbooks().find((p) => p.id === job.module)?.name || job.module || '';
   const [year, month] = String(job.period || '').split('-');
-  const when = month ? new Date(year, month - 1).toLocaleString('en', { month: 'long', year: 'numeric' }) : '';
-  // A run without a month is told apart by how its goal begins.
   const goal = String(job.title || job.instructions || '').split('\n')[0].trim();
+  // Without a month picked, the first month and year the goal names ("October 2026"), as people name their runs.
+  const namedMonth = goal.match(new RegExp(`\\b(${MONTH_NAMES.join('|')}) (\\d{4})\\b`, 'i'));
+  const when = month
+    ? new Date(year, month - 1).toLocaleString('en', { month: 'long', year: 'numeric' })
+    : namedMonth ? `${namedMonth[1][0].toUpperCase()}${namedMonth[1].slice(1).toLowerCase()} ${namedMonth[2]}` : '';
+  // A run with no month at all is told apart by how its goal begins.
   if (!when && goal) return brief(goal, 48);
   return `${when} ${label.toLowerCase()}`.trim() || 'Run';
 }
@@ -217,20 +242,29 @@ export function brief(text, width) {
   return cut.length < width - 1 ? `${cut} …` : `${cut}…`;
 }
 
+// Every date a person reads (a bare time of day uses fmtTime): "20 Nov", "20 Nov, 01:06" with time, and the year added when it is not this year
+// ("20 Nov 2025"). Months are spelled here, not by the browser, whose British "Sept" has four letters.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const two = (n) => String(n).padStart(2, '0');
+export function dateText(t, { time = false, seconds = false } = {}) {
+  const d = new Date(t);
+  if (!t || Number.isNaN(d.getTime())) return '';
+  const year = d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`;
+  const clock = time ? `, ${two(d.getHours())}:${two(d.getMinutes())}${seconds ? `:${two(d.getSeconds())}` : ''}` : '';
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}${clock}`;
+}
+
 // Runs that would read the same in a list get the time they were started beside the name, so each can be told
 // apart without opening it. Maps a run's id to that time, or '' when its name is already unique.
-const STARTED = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
-const STARTED_EXACTLY = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); // prettier-ignore
-
 export function telling(jobs) {
   const titles = jobs.map((j) => jobTitle(j));
-  const times = jobs.map((j) => STARTED.format(new Date(j.created_at)));
+  const times = jobs.map((j) => dateText(j.created_at, { time: true }));
   const count = (list, i) => list.filter((x, k) => x === list[i] && titles[k] === titles[i]).length;
   return Object.fromEntries(
     jobs.map((j, i) => {
       if (titles.filter((t) => t === titles[i]).length < 2) return [j.id, ''];
       // Two started in the same minute are told apart by the second.
-      return [j.id, count(times, i) > 1 ? STARTED_EXACTLY.format(new Date(j.created_at)) : times[i]];
+      return [j.id, count(times, i) > 1 ? dateText(j.created_at, { time: true, seconds: true }) : times[i]];
     }),
   );
 }
@@ -251,7 +285,7 @@ export function storedPath(path) {
 }
 
 export const fmtTime = (t) =>
-  t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+  t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }) : '';
 export const bytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil((n || 0) / 1024)} KB`);
 // A money figure from the cost API: cents, or less than a cent.
 export const money = (usd) => (usd >= 0.01 || !usd ? `$${usd.toFixed(2)}` : '<$0.01');
