@@ -1,6 +1,6 @@
 # Implementation Plan: A general agent that learns and checks itself
 
-**Overall Progress:** `95%` (Phases 1 to 6 are built, reviewed and run live; scanned pages, failure handling and a daily limit are done; several runs at once and a money figure are not built)
+**Overall Progress:** `100%` (Phases 1 to 6 are built, reviewed and run live; scanned pages, failure handling and a daily limit are done. The money figure and several runs at once were built later, as Steps 51 and 52 of `docs/PLAN-IMPROVEMENTS.md`)
 **Builds on:** `docs/PLAN.md` (Playbooks, all 8 phases done, branch `playbooks`)
 **Last Updated:** 2026-11-26
 
@@ -92,8 +92,8 @@ Four things change. A run needs only a goal and files. The agent can look at ear
 ### Phase 7: Day-to-day gaps
 
 - [x] 🟩 **Step 16: Activity tab on a playbook** — shows the record that exists today but has no screen. Prototype first.
-- [ ] 🟨 **Step 17: Cost and time per run** (time and model usage per job are shown in the Technical log; a money figure and per-playbook totals are not built) — shown on the run and summed per playbook.
-- [ ] 🟥 **Step 18: Several runs at once** — a Settings number, default 2; replays share the same limit.
+- [x] 🟩 **Step 17: Cost and time per run** (built as Step 51 of `docs/PLAN-IMPROVEMENTS.md`) — shown on the run and summed per playbook.
+- [x] 🟩 **Step 18: Several runs at once** (built as Step 52 of `docs/PLAN-IMPROVEMENTS.md`) — a Settings number, default 2; replays share the same limit.
   - **Verify:** tests for two runs side by side, pause and resume of one, restart with both running.
 - [x] 🟩 **Step 19: Scanned pages** — scorecard packet `scanned_statements`: two scanned statements (30 to 40 pages each, no text) and three phone-like photos. The scans are real documents: they and their figures stay outside the repository (folder named by `SCANNED_SAMPLES`).
   - **Verify:** live, every figure right in one run with the old prompt and one run with the new rule on harder photos. One run each, so a first reading only.

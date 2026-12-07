@@ -1,6 +1,6 @@
 # Implementation Plan: Scans read before the agent starts, and a workspace kept ready
 
-**Overall Progress:** Steps 1 to 4 and 6 done on branch `reader` (live-tested 6 Dec 2026). Step 5 dropped (no settings). Step 7 (a real packet through the work gateway) is the owner's.
+**Overall Progress:** Steps 1 to 4 and 6 done, merged to main in PR #10 on 7 Dec 2026 (live-tested 6 Dec 2026). Step 5 dropped (no settings). Step 7 (a real packet through the work gateway) is the owner's.
 **Builds on:** `reports/Performance audit - large packets.md` (ideas A1 and H1 on the review board)
 **Last Updated:** 2026-12-06
 

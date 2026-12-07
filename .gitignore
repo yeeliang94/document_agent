@@ -16,3 +16,6 @@ output/
 
 # Private working notes and prototypes: kept on this machine, never published
 docs/local/
+reports/
+research_notes/
+.claude/
