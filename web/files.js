@@ -166,7 +166,14 @@ function linkedPaths() {
 const named = (name, query = '') => {
   const ext = extension(name);
   const base = ext ? name.slice(0, -(ext.length + 1)) : name;
-  return `<span class="typed">${nameHtml(base, query)}${ext ? `<span class="ext">.${esc(ext)}</span>` : ''}</span>`;
+  // A find that reaches into the type ("pdf", "inv.pdf") is marked there too.
+  const tail = ext ? `.${ext}` : '';
+  const hit = query ? name.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  const at = hit - base.length;
+  const a = Math.max(0, at);
+  const b = at + query.length;
+  const end = hit >= 0 && b > 0 ? `${esc(tail.slice(0, a))}<mark>${esc(tail.slice(a, b))}</mark>${esc(tail.slice(b))}` : esc(tail);
+  return `<span class="typed">${nameHtml(base, query)}${tail ? `<span class="ext">${end}</span>` : ''}</span>`;
 };
 const marks = (inner) => (inner ? `<span class="marks">${inner}</span>` : '');
 
@@ -184,6 +191,8 @@ const labelRow = (label, right = '') => `<div class="fold-line label"><span clas
 const inside = (html) => (html ? `<div class="inside">${html}</div>` : '');
 const count = (n) => `<span class="count">${n}</span>`;
 
+// "a voucher", "an employee": the agent names the kind of record, so its article follows the word.
+const article = (word) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
 const MANY = 40; // past this many sources, folders start folded
 const byName = (a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
 // Opened by a click, or by default; a find or the chosen output row opens what holds its files.
@@ -262,7 +271,7 @@ function itemsHtml(all, shown, fileRow, forced, kind) {
     return foldRow(key, name, open, warn + toOutput(usedFirst(files)) + count(files.length)) + inside(body);
   };
   const names = [...items.keys()].sort(byName);
-  return names.map((name) => group(`item:${name}`, name, items.get(name))).join('') + (loose.length ? group('item:', `Not in a ${kind}`, loose) : '');
+  return names.map((name) => group(`item:${name}`, name, items.get(name))).join('') + (loose.length ? group('item:', `Not in ${article(kind)} ${kind}`, loose) : '');
 }
 
 // Your files: the template first (it is what the result is built on, and says so on the right), then the sources with
@@ -285,9 +294,9 @@ function sourcesHtml({ rail, template }) {
   };
   const choice = (id, label) => `<button data-source-group="${id}" aria-pressed="${group === id}">${esc(label)}</button>`;
   const find = all.length > 8
-    ? `<label class="source-find">${icon('find')}<input id="files-q" type="search" value="${esc(state.fileQuery)}" placeholder="Find a file${grouped ? ` or a ${esc(kind)}` : ''}" aria-label="Find a file" autocomplete="off"></label>`
+    ? `<label class="source-find">${icon('find')}<input id="files-q" type="search" value="${esc(state.fileQuery)}" placeholder="Find a file${grouped ? ` or ${article(kind)} ${esc(kind)}` : ''}" aria-label="Find a file" autocomplete="off"></label>`
     : '';
-  const choose = grouped ? `<div class="chips" role="group" aria-label="Group your files">${choice('items', `By ${kind}`)}${choice('folders', 'By folder')}</div>` : '';
+  const choose = grouped ? `<div class="group-by" role="group" aria-label="Group your files">${choice('items', `By ${kind}`)}${choice('folders', 'By folder')}</div>` : '';
   const body = group === 'items' ? itemsHtml(all, shown, fileRow, forced, kind) : foldersHtml(all, shown, fileRow, forced);
   const lead = template ? row(template.path, baseName(template.path), { right: `<span class="meta">${/\.json$/i.test(template.path) ? 'Format' : 'Template'}</span>` }) : '';
   const total = all.length + (template ? 1 : 0);

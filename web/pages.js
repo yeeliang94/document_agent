@@ -387,7 +387,6 @@ export function logPage() {
           <td class="when">${fmtTime(e.timestamp)}</td>
           <td class="what">${esc(e.name)}<div>${esc(String(e.message ?? '').slice(0, 300))}</div></td>
           <td class="small">${isWarning(e) ? status('warn', 'Warning') : ''}</td>
-          <td class="small num">${e.duration_ms == null ? '' : esc(Math.round(e.duration_ms).toLocaleString()) + ' ms'}</td>
         </tr>`,
     )
     .join('');

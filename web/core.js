@@ -217,13 +217,6 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 export const outputStatus = (a) =>
   a.status === 'validated' ? status('ok', 'Checked: passed its checks') : a.status === 'draft' ? status('warn', 'Draft: not yet passed its checks') : '';
 
-// The icon for each run status; the words stay in STATUS.
-const RUN_ICONS = {
-  ready: 'idle', queued: 'live', running: 'live', pausing: 'live', paused: 'paused', waiting: 'paused',
-  completed: 'ok', partial: 'warn', failed: 'bad', cancelled: 'idle',
-};
-export const runStatus = (value) => status(RUN_ICONS[value] || 'idle', (STATUS[value] || ['', value])[1]);
-
 export function jobTitle(job) {
   if (job.name) return job.name; // the name the person gave the run
   // The run list carries the playbook's name; a run made before playbooks carries only its module.

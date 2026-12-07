@@ -5,7 +5,7 @@
   --panel: #f7f7f8;
   --sheet: #ffffff;
   --text: #1c1c1e;
-  --muted: #6c6c73; /* 4.4:1 or better on every grey fill */
+  --muted: #646469; /* 4.4:1 or better on every grey fill */
   --line: #e7e7ea; /* only the lines of a spreadsheet shown in the file viewer */
   --accent: #2f6fdb;
   --accent-fg: #2557b0;
@@ -2072,12 +2072,6 @@ button.file:hover {
   justify-content: space-between;
   gap: 8px;
 }
-.list.sources h3,
-.files .list > h3 {
-  min-height: 36px;
-  padding: 0;
-  align-items: center;
-}
 .frow {
   display: flex;
   align-items: center;
@@ -2256,14 +2250,6 @@ div.frow button.name {
   gap: 4px;
   padding-bottom: 4px;
 }
-.sift .chips {
-  gap: 2px;
-  margin: 0 -6px; /* each filter's fill sticks out; its word starts on the panel's text edge */
-}
-.sift .chips button {
-  min-height: 24px;
-  padding: 0 6px;
-}
 .source-find {
   display: flex;
   align-items: center;
@@ -2307,6 +2293,28 @@ div.frow button.name {
   color: var(--muted);
 }
 .chips button[aria-pressed='true'] {
+  background: var(--sheet);
+  color: var(--text);
+}
+/* By voucher / By folder: filters whose fill sticks out, so each word starts on the panel's text edge */
+.group-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0 -8px;
+}
+.group-by button {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: var(--fs-3);
+  color: var(--muted);
+  transition: color 0.15s;
+}
+.group-by button:hover {
+  color: var(--text);
+}
+.group-by button[aria-pressed='true'] {
   background: var(--sheet);
   color: var(--text);
 }
@@ -4435,6 +4443,7 @@ button.chip:hover {
   }
   .item.on,
   .chips button[aria-pressed='true'],
+  .group-by button[aria-pressed='true'],
   .file-bar .tabs button.on,
   .zoom .fit[aria-pressed='true'],
   .comment-btn[aria-pressed='true'],

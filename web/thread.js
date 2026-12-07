@@ -332,7 +332,7 @@ function groupHtml(g, live = '') {
   const steps = folded(shown(g.steps));
   // Scripts whose purpose was not reported (older runs, or a reply still in progress).
   if (g.code > 0 && !live) steps.push({ seq: g.seq, verb: 'Worked on the files', times: g.code, plain: true });
-  if (!steps.length) return live; // just begun: the live line alone, with no block around it yet
+  if (!g.steps.length && !steps.length) return live; // just begun: the live line alone, with no block around it yet
   const open = isOpen(WORK + g.id, Boolean(live));
   return workHtml(g, live, `<div class="acts">${steps.map(stepHtml).join('')}${open ? live : ''}</div>`);
 }
@@ -578,7 +578,7 @@ function checksHtml(job) {
   if (s.files !== undefined) add('Every file decided', `${s.files_decided} of ${s.files}`, s.files_decided === s.files);
   if (s.rows_written != null) add('Rows with a source', `${s.rows_sourced} of ${s.rows_written}`, s.rows_sourced === s.rows_written && s.rows_written > 0);
   if (s.figures_checked) add('Figures found where cited', `${s.figures_found} of ${s.figures_checked}`, s.figures_found === s.figures_checked);
-  if (check.reviews) add('Second reviewer', check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts', true);
+  if (check.reviews) add('Reviewer', check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts', true);
   if (!rows.length && check.passed) return '';
   const bad = rows.filter((r) => !r.good).length;
   // The saved verdict wins: a check can fail on an issue no summary row counts.

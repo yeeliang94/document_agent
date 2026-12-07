@@ -57,7 +57,7 @@ Use the variables, never raw hex, in new code.
 | `--control-edge` | `#8a8a92` | Switch when off, plan step marks, a finished stage's dot and a paused run's dot (3:1 on white and on a panel) |
 | `--scroll-hover` | `#a3a3ab` | Scroll bar under the pointer (never text) |
 | `--text` | `#1c1c1e` | Body text, main button, switch on, chosen option, toast |
-| `--muted` | `#6c6c73` | Labels, secondary text, table headers, times, file types, and the ok, paused, idle and read status icons (4.9:1 on white, 4.4:1 on the hover grey) |
+| `--muted` | `#646469` | Labels, secondary text, table headers, times, file types, and the ok, paused, idle and read status icons (5.9:1 on white, 4.6:1 on the hover grey, so it passes on every grey fill) |
 | `--accent` | `#2f6fdb` | Keyboard focus ring, selection edges in the file viewer, and the outline round a spot opened from a comment (one outline round the block, `--accent-bg` inside, never a box per cell) |
 | `--accent-fg` | `#2557b0` | Links and blue text (passes 4.5:1 on the tint too) |
 | `--accent-bg` | `#e8f0fd` | Live tag, selected cells, a chosen row's sources |
