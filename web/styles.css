@@ -3544,7 +3544,7 @@ button.chip:hover {
   padding: 4px 16px 24px 24px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 32px;
 }
 .pane {
   display: flex;
