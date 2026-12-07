@@ -280,6 +280,42 @@ def test_reading_stops_starting_pages_once_its_token_budget_is_used(tmp_path, mo
     assert any('token limit' in r.unsure for r in readings.values())
 
 
+class SlowResponses(Responses):
+    """Answers only after giving way to other tasks, as a real network call does."""
+
+    async def create(self, **request):
+        await asyncio.sleep(0)
+        return await super().create(**request)
+
+
+def test_the_budget_is_checked_as_each_call_starts_not_while_it_waits_its_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(reader, 'AT_ONCE', 1)
+    pages = [reader.Page(f'{n}.png', 1, f'\xff\xd8 {n}'.encode()) for n in range(10)]
+    responses = SlowResponses()
+    readings = asyncio.run(reader.read_all(settings_with(responses), pages, tmp_path, budget=1500))
+    assert len(responses.calls) == 2  # all ten pages queue at once; only the first two calls start under budget
+    assert sum(r.confidence == 'not read' for r in readings.values()) == 8
+
+
+def test_a_paid_first_reading_is_counted_even_when_the_second_is_cut_short(tmp_path):
+    page = reader.Page('scans/invoice.png', 1, jpeg_page())
+    spent = []
+
+    class Stops(Responses):
+        async def create(self, **request):
+            if self.calls:  # the second reading: the run is stopped while it waits for the answer
+                self.calls.append(request)
+                raise asyncio.CancelledError()
+            return await super().create(**request)
+
+    responses = Stops(answer='Text\nConfidence: medium\nUnsure: a blurred total')
+    try:
+        asyncio.run(reader.read_all(settings_with(responses), [page], tmp_path, spent_log=spent))
+    except asyncio.CancelledError:
+        pass
+    assert len(responses.calls) == 2 and len(spent) == 1 and spent[0]['input_tokens'] == 1000
+
+
 def test_readings_of_another_model_are_not_reused(tmp_path):
     page = reader.Page('a.png', 1, b'\xff\xd8 a')
     asyncio.run(reader.read_all(settings_with(Responses()), [page], tmp_path))

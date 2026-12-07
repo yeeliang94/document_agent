@@ -1889,10 +1889,10 @@ async def run_job(
                 if synced:
                     await sync_outputs(main, store, job.deleted)
                 await note_programs(job)
-                # Kept open for the job's next run; its outputs folder matches the saved work only once synced.
+                # Kept open for the job's next run. Its outputs folder matches the saved work only once synced; when not
+                # (half-made changes left unsaved), no fingerprint, so the next run puts the saved files back first.
                 keep.wanted = status != 'failed'
-                if synced:
-                    keep.outputs = await asyncio.to_thread(warm.outputs_fingerprint, store.outputs)
+                keep.outputs = await asyncio.to_thread(warm.outputs_fingerprint, store.outputs) if synced else ''
             except Exception as exc:  # noqa: BLE001 - recorded; a run without its final files cannot be complete
                 error = (error + ' ' if error else '') + f'Final download failed: {type(exc).__name__}: {exc}'
                 status = 'partial' if status == 'complete' else status

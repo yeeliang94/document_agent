@@ -265,9 +265,9 @@ def _parse(text: str) -> Reading:
     return Reading(text.strip(), confidence.group(1).lower() if confidence else 'not given', doubt)
 
 
-async def _call(client, model: str, prompt: str, picture: bytes | list[bytes], gate: asyncio.Semaphore):
+async def _call(client, model: str, prompt: str, picture: bytes | list[bytes], gate: asyncio.Semaphore, check=None):
     """One model call with the picture or pictures, retried when the service is busy or drops the call; refused
-    calls fail."""
+    calls fail. check(), when given, runs as the call takes its slot, so a limit is tested when the paid call starts."""
     import base64
 
     pictures = picture if isinstance(picture, list) else [picture]
@@ -279,6 +279,8 @@ async def _call(client, model: str, prompt: str, picture: bytes | list[bytes], g
     for wait in (*WAITS, None):
         try:
             async with gate:
+                if check:
+                    check()
                 return await client.responses.create(
                     model=model, store=False, reasoning={'effort': EFFORT},
                     input=[{'role': 'user', 'content': content}],
@@ -334,8 +336,8 @@ async def read_all(
     settings: Settings, pages: list[Page], keep: Path, on_progress=None, budget: int | None = None, spent_log=None
 ) -> dict[str, Reading]:
     """Read every page not read before, AT_ONCE at a time. on_progress(done, to_read, read_before) after each.
-    Once the readings have used budget tokens, the pages not yet started are left not read. spent_log, a list, gets
-    each page's usage as the page ends."""
+    Once the readings have used budget tokens, the calls not yet started are not made. spent_log, a list, gets each
+    call's usage as the call returns."""
     loop = asyncio.get_running_loop()
     readings: dict[str, Reading] = {}
     to_read: dict[str, Page] = {}
@@ -354,17 +356,24 @@ async def read_all(
     gate = asyncio.Semaphore(AT_ONCE)
     client = settings.client()
 
+    def within_budget():  # run as each paid call takes its slot, so calls queued behind others cannot pass it early
+        if budget is not None and spent >= budget:
+            raise Spent()
+
+    def paid(usage: dict) -> None:  # counted as each call returns, so a run cut short still counts what it paid for
+        nonlocal spent
+        spent += usage['input_tokens'] + usage['output_tokens']
+        if spent_log is not None:
+            spent_log.append(usage)
+
     async def one(key: str, page: Page):
-        nonlocal done, spent
+        nonlocal done
         prompt = PROMPT + (WITH_TEXT.format(text=page.text) if page.text else '')
         try:
-            async with gate:  # the budget is checked as each page starts, not when it was queued
-                if budget is not None and spent >= budget:
-                    raise Spent()
-            response = await _call(client, settings.model, prompt, page.picture, gate)
+            response = await _call(client, settings.model, prompt, page.picture, gate, within_budget)
             reading = _parse(response.output_text or '')
             reading.usage = _usage(response)
-            spent += reading.usage['input_tokens'] + reading.usage['output_tokens']
+            paid(reading.usage)
         except Spent:
             reading = Reading(
                 '', 'not read', f"Reading stopped at its share of the run's token limit before this {page.what}."
@@ -376,11 +385,16 @@ async def read_all(
             if _doubt(reading):  # a page the reader is not sure of is read again, and the two compared
                 try:
                     quarters = await loop.run_in_executor(None, _quarters, page.picture)
-                    again = await _call(client, settings.model, QUARTERS + prompt, quarters, gate)
+                    again = await _call(client, settings.model, QUARTERS + prompt, quarters, gate, within_budget)
                     extra = _usage(again)
-                    spent += extra['input_tokens'] + extra['output_tokens']
+                    paid(extra)
                     reading = _compare(reading, again.output_text or '')
                     reading.usage = {k: v + extra[k] for k, v in reading.usage.items()}
+                except Spent:  # the first reading stands with its doubt; a later run tries the second reading again
+                    whole = False
+                    reading.unsure = (
+                        f"{reading.unsure} Not read a second time: reading's share of the token limit was used.".strip()
+                    )
                 except Exception as error:  # noqa: BLE001 - the first reading still stands, with its doubt said
                     whole = False
                     reading.unsure = f'{reading.unsure} A second reading failed ({type(error).__name__}).'.strip()
@@ -389,8 +403,6 @@ async def read_all(
                 with contextlib.suppress(OSError):
                     await loop.run_in_executor(None, _write, _kept(keep, settings.model, key), record)
         readings[key] = reading
-        if spent_log is not None and reading.usage:  # counted as each page ends, so a run cut short still counts it
-            spent_log.append(reading.usage)
         done += 1
         if on_progress:
             on_progress(done, len(to_read), before)
