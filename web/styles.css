@@ -1,11 +1,11 @@
-/* Document Intelligence. See DESIGN.md. Arial, four type sizes, two corners (8 for controls, 12 for panels),
-   spacing 4 8 16 24 32, flat grey panels on white and no divider lines. */
+/* Document Intelligence. See DESIGN.md. The system font (Quiet system), four type sizes, two corners (8 for controls,
+   12 for panels), spacing 4 8 16 24 32, flat grey panels on white and no divider lines. */
 :root {
   --bg: #ffffff;
-  --panel: #f5f5f6;
+  --panel: #f7f7f8;
   --sheet: #ffffff;
-  --text: #18181b;
-  --muted: #66666e;
+  --text: #1c1c1e;
+  --muted: #646469; /* 4.4:1 or better on every grey fill */
   --line: #e7e7ea; /* only the lines of a spreadsheet shown in the file viewer */
   --accent: #2f6fdb;
   --accent-fg: #2557b0;
@@ -16,17 +16,17 @@
   --warn-fg: #6b4206;
   --bad-bg: #fdecea;
   --bad-fg: #b42318;
-  --grey-bg: #e9e9ec;
+  --grey-bg: #ececee;
   --control-edge: #8a8a92; /* 3:1 on white and on the panel: switch off, plan step marks */
   --hover-dark: #2e2e33;
-  --hover-grey: #dcdce0;
+  --hover-grey: #e4e4e7;
   --scroll-hover: #a3a3ab;
   --shadow: 0 8px 24px rgba(24, 24, 27, 0.12);
-  --fs-1: 1.25rem; /* 20: page titles */
-  --fs-2: 1rem; /* 16: section headings */
-  --fs-3: 0.875rem; /* 14: everything else */
-  --fs-4: 0.75rem; /* 12: status labels, file types, code */
-  --font: Arial, Helvetica, sans-serif;
+  --fs-1: 0.9375rem; /* 15: page titles */
+  --fs-2: 0.875rem; /* 14: section headings, the result's headline */
+  --fs-3: 0.8125rem; /* 13: everything else */
+  --fs-4: 0.75rem; /* 12: status labels, code */
+  --font: system-ui, -apple-system, 'Segoe UI', sans-serif; /* San Francisco on Mac, Segoe UI on Windows */
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   accent-color: var(--text);
@@ -42,7 +42,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 400 var(--fs-3) / 1.5 var(--font);
+  font: 400 var(--fs-3) / 1.55 var(--font);
   -webkit-font-smoothing: antialiased;
 }
 /* Scroll bars: a thin, faint rounded bar with no track, darker under the pointer. Edge and Chrome draw the
@@ -103,13 +103,13 @@ p {
 }
 h1 {
   font-size: var(--fs-1);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.4;
   text-wrap: balance;
 }
 h2 {
   font-size: var(--fs-2);
-  font-weight: 700;
+  font-weight: 600;
 }
 h3 {
   font-size: var(--fs-3);
@@ -121,7 +121,7 @@ svg {
   height: 16px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
   flex: none;
@@ -201,43 +201,61 @@ svg {
 }
 .side {
   background: var(--panel); /* the grey fill sets the run list apart from the page */
-  padding: 24px 16px 16px;
+  padding: 20px 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
   min-height: 0;
 }
 .brand {
-  font-weight: 700;
-  font-size: var(--fs-2);
-  padding: 0 16px;
-  min-height: 36px;
+  font-weight: 600;
+  font-size: var(--fs-3);
+  padding: 0 8px;
+  min-height: 32px;
   display: flex;
   align-items: center;
   white-space: nowrap;
   overflow: hidden;
 }
-.side .add {
+.side .btn.add {
   justify-content: flex-start;
+  min-height: 32px;
+  padding: 0 8px;
+  background: none;
+  color: var(--muted);
+}
+.side .btn.add:hover:not(:disabled) {
+  background: var(--hover-grey);
+  color: var(--text);
+}
+.side .add svg {
+  width: 14px;
+  height: 14px;
 }
 .runs {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   overflow: auto;
   flex: 1;
   min-height: 0;
+  scrollbar-width: none; /* the list scrolls without a bar, as it holds nothing but names */
+}
+.runs::-webkit-scrollbar {
+  display: none;
 }
 .runs h3 {
-  padding: 0 16px 8px;
+  padding: 0 8px 2px;
+}
+.runs h3:not(:first-child) {
+  padding-top: 16px;
 }
 .item {
   display: flex;
   align-items: center;
   gap: 8px;
   text-align: left;
-  padding: 0 16px;
-  min-height: 36px;
+  padding: 0 8px;
+  min-height: 30px;
   border-radius: 8px;
   color: var(--muted);
   transition: background 0.15s;
@@ -245,17 +263,13 @@ svg {
 }
 .item:not(.empty):hover {
   background: var(--hover-grey);
-  color: var(--text); /* grey text is too faint on the darker hover fill */
-}
-.item:not(.empty):hover time,
-.item:not(.empty):hover .when {
   color: var(--text);
 }
 .item.empty {
-  padding: 0 16px; /* line up with Recent; the shared .empty style would drop the inset */
+  padding: 0 8px; /* line up with the day headings; the shared .empty style would drop the inset */
 }
 .item.on {
-  background: var(--sheet); /* white on the grey run list, as a field sits on a panel */
+  background: var(--grey-bg); /* a soft grey band marks the open run */
   color: var(--text);
 }
 .item span {
@@ -266,12 +280,13 @@ svg {
 }
 .item time {
   color: var(--muted);
-  font-size: var(--fs-3);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-4);
   white-space: nowrap;
 }
 .item i {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 8px;
   background: var(--accent);
   flex: none;
@@ -344,7 +359,7 @@ body.loading #main {
 .btn.text {
   color: var(--muted);
 }
-.btn.text:hover {
+.btn.text:hover:not(:disabled) {
   color: var(--text);
   background: var(--panel);
 }
@@ -361,13 +376,18 @@ body.loading #main {
   background: var(--grey-bg);
   color: var(--text);
   flex: none;
+  transition:
+    background 0.15s,
+    transform 0.1s;
 }
-.icon-btn:hover {
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.icon-btn:hover:not(:disabled) {
   background: var(--hover-grey);
 }
 .icon-btn:disabled {
-  opacity: 0.35;
-  background: none;
+  opacity: 0.4;
 }
 .pill {
   display: inline-flex;
@@ -472,7 +492,7 @@ body.loading #main {
   width: 12px;
   height: 12px;
   color: var(--muted);
-  transition: transform 0.12s;
+  transition: transform 0.2s var(--ease);
 }
 .offer-line .open[aria-expanded='true'] svg {
   transform: rotate(90deg);
@@ -514,7 +534,7 @@ body.loading #main {
   grid-template-columns: minmax(0, 1fr) 8px var(--files, 380px);
   min-width: 0;
   min-height: 0;
-  transition: grid-template-columns 0.25s ease;
+  transition: grid-template-columns 0.2s var(--ease);
 }
 .work.viewing {
   --files: min(60%, 860px);
@@ -532,9 +552,22 @@ body.loading #main {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 16px;
-  margin-top: 16px;
-  padding: 0 32px 8px;
-  min-height: 72px; /* the title's line sits 48px down, level with the Files panel heading */
+  width: 100%;
+  max-width: 804px; /* the conversation's column, so the title starts where the conversation does */
+  margin: 0 auto;
+  /* The title's 32px line sits 20px down, level with the app name and the Files heading. The sides are the
+     conversation's 32px plus the 10px its scroll bar keeps on each side, so the edges meet at every width. */
+  padding: 20px 42px 0;
+}
+.chat-head h1 {
+  line-height: 32px;
+}
+.chat-head .btn {
+  min-height: 32px;
+  padding: 0 8px;
+}
+.chat-head .controls {
+  margin-right: -8px; /* the last link's word ends on the conversation's right edge */
 }
 .chat-head h1 {
   flex: 1 1 200px;
@@ -556,7 +589,10 @@ body.loading #main {
 .stages {
   display: flex;
   gap: 8px;
-  padding: 0 32px 16px;
+  width: 100%;
+  max-width: 804px; /* on the conversation's column, under the title */
+  margin: 0 auto;
+  padding: 4px 42px 0;
   color: var(--muted);
   font-size: var(--fs-3);
   flex-wrap: wrap;
@@ -577,13 +613,13 @@ body.loading #main {
 }
 /* The agent's plan, pinned under the stage line */
 .plan-wrap {
-  padding: 0 32px 16px;
+  padding: 16px 26px 0; /* the conversation's edge less the 16px the card sticks out */
 }
 .plan-wrap:empty {
   display: none;
 }
 .plan {
-  max-width: 720px;
+  max-width: 752px; /* the card sticks out 16px; its words start on the conversation's edge */
   margin: 0 auto;
   background: var(--panel);
   border-radius: 12px;
@@ -606,12 +642,12 @@ body.loading #main {
   white-space: nowrap;
 }
 .plan-head svg {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   margin-left: auto;
   flex: none;
   color: var(--muted);
-  transition: transform 0.2s;
+  transition: transform 0.2s var(--ease);
 }
 .plan.open .plan-head svg {
   transform: rotate(90deg);
@@ -640,10 +676,10 @@ body.loading #main {
   visibility: hidden;
 }
 .plan.opening li.tuck {
-  animation: unfold 0.3s var(--ease);
+  animation: unfold 0.2s var(--ease);
 }
 .plan.closing li.tuck {
-  animation: unfold 0.3s var(--ease) reverse;
+  animation: unfold 0.15s var(--ease) reverse;
 }
 .plan li .step-row {
   display: flex;
@@ -666,16 +702,16 @@ body.loading #main {
   display: grid;
   place-items: center;
   font-size: var(--fs-4);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .plan li.done .mark,
 .setup-step.done > .mark,
 .ready li.ok .mark {
-  background: var(--ok-bg);
+  background: var(--grey-bg);
   box-shadow: none;
-  color: var(--ok-fg);
+  color: var(--text);
 }
 .plan li .mark svg,
 .setup-step > .mark svg,
@@ -712,8 +748,7 @@ body.loading #main {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-family: var(--mono);
-  font-size: var(--fs-4);
+  font-size: var(--fs-3);
   line-height: 1.25rem;
   color: var(--muted);
   white-space: nowrap;
@@ -730,17 +765,18 @@ body.loading #main {
   flex: 1;
   overflow: auto;
   min-height: 0;
-  padding: 16px 32px 24px;
+  padding: 32px 32px 48px;
+  scrollbar-gutter: stable both-edges; /* the bar never pushes the column off the title's centre line */
 }
 .thread {
   max-width: 720px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 32px;
 }
 .fresh {
-  animation: rise 0.25s ease both;
+  animation: rise 0.2s var(--ease) both;
 }
 @keyframes rise {
   from {
@@ -756,9 +792,10 @@ body.loading #main {
 .me {
   align-self: flex-end;
   max-width: 80%;
+  margin-right: -16px; /* the box sticks out; its words end on the column's edge */
   background: var(--panel);
   border-radius: 12px;
-  padding: 16px 16px;
+  padding: 8px 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -772,87 +809,121 @@ body.loading #main {
   color: var(--muted);
 }
 
-/* A block of work the agent did */
-.grp-head {
+/* The work between two messages, folded to one quiet line (thread.js workHtml). Its arrow shows on hover and once
+   open. The line's box sticks out 8px each side, so its words start on the conversation's edge. */
+.work-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  min-height: 30px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 8px;
   text-align: left;
-  padding: 4px 0;
   color: var(--muted);
+  transition: color 0.15s;
 }
-.grp-head:hover {
+.work-head:hover {
   color: var(--text);
 }
-.grp-head svg {
-  width: 14px;
-  height: 14px;
-  transition: transform 0.2s;
-}
-.grp.open .grp-head svg {
-  transform: rotate(90deg);
-}
-.grp-head time {
+.work-head svg,
+.th-head svg,
+.stage-head .name svg {
+  width: 12px;
+  height: 12px;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition:
+    transform 0.15s var(--ease),
+    opacity 0.15s;
 }
-.grp-head .flagged {
+.work-head:hover svg,
+.work-head:focus-visible svg,
+.work-head[aria-expanded='true'] svg,
+.th-head:hover svg,
+.th-head:focus-visible svg,
+.th-head[aria-expanded='true'] svg,
+.stage-head:hover .name svg,
+.stage-head:focus-visible .name svg,
+.stage-head[aria-expanded='true'] .name svg {
+  opacity: 1;
+}
+.work-head[aria-expanded='true'] svg,
+.stage-head[aria-expanded='true'] .name svg {
+  transform: rotate(90deg);
+  transition-duration: 0.2s;
+}
+.work-head .flagged,
+.flagged {
   color: var(--warn-fg);
 }
-.grp-body {
-  display: flex;
-  margin: 4px 0;
-  padding-left: 24px;
-  flex-direction: column;
-  gap: 4px;
+.shine {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sweep 1.8s linear infinite;
 }
-/* One action: what it did wraps and reads in full, its time beside the first line, the files it named under it. */
-.step {
-  display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto;
-  column-gap: 8px;
-  align-items: baseline;
+.work-body {
+  display: flex;
+  flex-direction: column;
+  padding-top: 2px;
+}
+.log-link {
+  align-self: flex-start;
+  margin-top: 4px;
   color: var(--muted);
-  font-size: var(--fs-3);
+  text-decoration: underline;
+  text-decoration-color: var(--grey-bg);
+  text-underline-offset: 3px;
+  transition: color 0.15s;
+}
+.work-stages ~ .log-link {
+  margin-left: 16px; /* on the stage names' edge */
+}
+.log-link:hover {
+  color: var(--text);
+}
+/* One action: one line, cut short with … (the full text on hover), its time on the right. */
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  color: var(--muted);
   min-width: 0;
 }
 .step .words {
-  grid-column: 2;
-  overflow-wrap: anywhere;
-}
-.step-files {
-  grid-column: 2;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 16px;
+  flex: 1;
   min-width: 0;
-}
-.step .file {
-  color: var(--text);
-  text-align: left;
-  min-width: 0;
-  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 button.file:hover {
   color: var(--accent-fg);
 }
-.step .more {
-  color: var(--muted);
-  flex: none;
-}
-.step.flag,
-.step.flag .more {
+.step.flag {
   color: var(--warn-fg);
 }
-.live {
+.live-line {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: var(--fs-3);
-  min-height: 24px;
+  min-height: 26px;
 }
-.live b {
+/* Inside the work the live line reads as the step going on now: its words shine, its clock on the right edge. */
+.work-body .live-line .sm {
+  display: none;
+}
+.work-body .live-line time {
+  margin-left: auto;
+  font-size: var(--fs-4);
+}
+.live-line b {
   font-weight: 400;
   background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);
   background-size: 200% 100%;
@@ -864,52 +935,61 @@ button.file:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.live time {
+.live-line time {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   flex: none;
 }
-.live .file {
+.live-line .file {
   color: var(--muted);
   min-width: 48px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.step time {
-  grid-column: 3;
-  grid-row: 1;
-  padding-left: 8px;
+.step time,
+.stage-head time {
+  flex: none;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  font-size: var(--fs-4);
 }
-/* A run's work folded by stage, each action readable in full */
+/* A run's work by stage: a small dot, the stage's name with its arrow, what it did, how long it took. The steps under
+   it start on the stage name's edge. */
 .work-stages {
   display: flex;
   flex-direction: column;
-  gap: 4px;
 }
 .stage-head {
   display: grid;
-  grid-template-columns: 14px auto minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  padding: 4px 0;
+  grid-template-columns: 6px 112px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 8px;
   text-align: left;
+  color: var(--text);
 }
-.stage-head svg {
-  width: 14px;
-  height: 14px;
-  align-self: center;
-  color: var(--muted);
-  transition: transform 0.2s;
+.stage-head .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--control-edge);
 }
-.stage.open > .stage-head svg {
-  transform: rotate(90deg);
+.stage-head .dot.now {
+  background: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.stage-head .dot.problem {
+  background: var(--warn-fg);
 }
 .stage-head .name {
-  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   white-space: nowrap;
 }
 .stage-head .sum {
@@ -918,29 +998,17 @@ button.file:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.stage.open > .stage-head .sum {
-  visibility: hidden;
-}
 .stage-head:hover .sum {
   color: var(--text);
 }
-.stage-head .flagged {
-  color: var(--warn-fg);
-}
-.stage-head time {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-3);
-}
 .stage-body {
   display: flex;
-  margin: 4px 0;
-  padding-left: 24px;
+  padding: 2px 0 8px 16px;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 .thought {
-  margin-top: 8px;
+  margin-top: 4px;
 }
 .stage-body > .thought:first-child {
   margin-top: 0;
@@ -949,31 +1017,28 @@ button.file:hover {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: var(--fs-3);
-  padding: 4px 0;
+  min-height: 26px;
   text-align: left;
+  color: var(--text);
 }
 .th-head svg {
   width: 12px;
   height: 12px;
   flex: none;
   color: var(--muted);
-  transition: transform 0.2s;
+  transition: transform 0.15s var(--ease);
 }
 .thought.open .th-head svg {
   transform: rotate(90deg);
-}
-.th-head:hover svg {
-  color: var(--text);
+  transition-duration: 0.2s;
 }
 .th-text {
   color: var(--muted);
-  font-size: var(--fs-3);
-  padding: 4px 0 4px 16px;
+  padding: 2px 0 4px;
   max-width: 62ch;
 }
 .th-text p + p {
-  margin-top: 16px;
+  margin-top: 8px;
 }
 .th-text .th-sub {
   color: var(--text);
@@ -981,14 +1046,11 @@ button.file:hover {
 .acts {
   display: flex;
   flex-direction: column;
-  gap: 4px;
 }
 .acts:empty {
   display: none;
 }
-.acts.under {
-  padding-left: 16px;
-}
+
 .change {
   display: flex;
   flex-direction: column;
@@ -1004,7 +1066,7 @@ button.file:hover {
 .step.act {
   width: calc(100% + 16px);
   margin: 0 -8px;
-  padding: 4px 8px;
+  padding: 0 8px;
   border-radius: 8px;
   text-align: left;
 }
@@ -1037,25 +1099,21 @@ button.file:hover {
 .detail .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
   padding: 0;
 }
 .detail .chip {
   max-width: 100%;
-  padding: 4px 8px;
-  min-height: 0;
-  font-size: var(--fs-4);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: inline-block;
+}
+.detail span.chip {
+  padding: 0 8px;
 }
 .detail pre {
   margin: 0;
   background: var(--sheet);
   border-radius: 12px;
   padding: 16px;
-  font: var(--fs-4)/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: var(--fs-4)/1.5 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 260px;
@@ -1074,7 +1132,7 @@ button.file:hover {
 .detail .code:hover {
   color: var(--text);
 }
-/* The mark before each action: a faint tick once done, a dot when it hit a problem, a spinning ring on the live line. */
+/* The mark before an action: a dot when it hit a problem, a spinning ring on the live line. Done actions carry none. */
 .sm {
   width: 12px;
   height: 12px;
@@ -1084,17 +1142,7 @@ button.file:hover {
   color: var(--muted);
 }
 .step .sm {
-  grid-column: 1;
-  grid-row: 1;
-  align-self: start;
-  margin-top: 4px;
-}
-.sm svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
+  width: 6px;
 }
 .sm.problem::before {
   content: '';
@@ -1134,16 +1182,16 @@ button.file:hover {
   visibility: visible;
 }
 .opening > .slide {
-  animation: unfold 0.3s var(--ease);
+  animation: unfold 0.2s var(--ease);
 }
 .closing > .slide {
-  animation: unfold 0.3s var(--ease) reverse;
+  animation: unfold 0.15s var(--ease) reverse;
 }
 .opening > button > svg {
-  animation: turn 0.3s var(--ease);
+  animation: turn 0.2s var(--ease);
 }
 .closing > button > svg {
-  animation: turn 0.3s var(--ease) reverse;
+  animation: turn 0.15s var(--ease) reverse;
 }
 @keyframes unfold {
   from {
@@ -1174,7 +1222,13 @@ button.file:hover {
   }
 }
 
-/* Cards inside the conversation: a question, the result, a problem */
+/* Cards inside the conversation: a question, the result, a problem. Each sticks out 16px either side, so its words
+   start and end on the conversation's edges, as the plain text above and below it does. */
+.thread > .card,
+.thread > .question {
+  margin-left: -16px;
+  margin-right: -16px;
+}
 .card {
   background: var(--panel);
   border-radius: 12px;
@@ -1228,8 +1282,12 @@ button.file:hover {
 .filerow {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
   min-width: 0;
+  min-height: 48px;
+}
+.filerow > svg {
+  color: var(--muted);
 }
 .filerow + .filerow {
   padding-top: 8px;
@@ -1279,16 +1337,53 @@ button.file:hover {
   flex-direction: column;
   gap: 4px;
 }
+.report h3 {
+  color: var(--text);
+  font-weight: 600;
+}
+.report li::marker {
+  color: var(--muted);
+}
 .report ul {
   margin: 0;
-  padding-left: 24px;
+  padding-left: 18px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   overflow-wrap: anywhere;
 }
 .card.deliver {
-  padding: 16px 16px;
+  padding: 0 16px;
+  gap: 0;
+}
+.card.deliver .filerow + .filerow {
+  padding-top: 0;
+}
+.typed {
+  display: flex;
+  min-width: 0;
+}
+.typed .ext,
+.frow .ext {
+  color: var(--muted);
+  flex: none;
+}
+.checks .work-head {
+  width: calc(100% + 16px);
+}
+.check-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 16px;
+  padding: 0 0 12px;
+}
+.check-rows span:nth-child(even) {
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.check-rows span.flagged {
+  color: var(--warn-fg);
 }
 .report .spent {
   color: var(--muted);
@@ -1308,7 +1403,7 @@ button.file:hover {
 }
 .question h2 {
   font-size: var(--fs-2);
-  font-weight: 700;
+  font-weight: 600;
   margin: 0;
   text-wrap: pretty;
 }
@@ -1381,12 +1476,12 @@ button.file:hover {
 }
 .opt:disabled {
   cursor: default;
-  opacity: 0.6;
+  opacity: 0.4;
 }
 .opt kbd,
 .own kbd {
   font-size: var(--fs-4);
-  font-weight: 700;
+  font-weight: 400;
   line-height: 24px;
   font-family: inherit;
   width: 24px;
@@ -1451,7 +1546,7 @@ button.file:hover {
 .more-head svg {
   width: 12px;
   height: 12px;
-  transition: transform 0.2s;
+  transition: transform 0.2s var(--ease);
 }
 .open > .more-head svg {
   transform: rotate(90deg);
@@ -1511,22 +1606,42 @@ button.file:hover {
 
 /* Composer */
 .composer {
-  padding: 0 32px 24px;
+  padding: 0 26px 20px; /* the conversation's edge less the 16px the box sticks out */
 }
 .composer form {
-  max-width: 720px;
+  max-width: 752px; /* the column plus 16px each side: the box sticks out, its text starts on the column's edge */
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: var(--panel);
+  background: var(--bg);
   border-radius: 12px;
-  padding: 8px;
+  padding: 4px 4px 4px 16px;
+  box-shadow: 0 0 0 1px var(--grey-bg), 0 4px 16px rgba(0, 0, 0, 0.04);
+}
+.composer form .chips {
+  padding-top: 8px;
+}
+.composer .line > .icon-btn,
+.composer .line > .mic:not(.listening) {
+  width: 32px;
+  height: 32px;
+  background: none;
+  color: var(--muted);
+}
+.composer .line > .icon-btn:hover:not(:disabled),
+.composer .line > .mic:not(.listening):hover:not(:disabled) {
+  background: var(--panel);
+  color: var(--text);
+}
+.composer .line > .mic svg {
+  width: 16px;
+  height: 16px;
 }
 .composer .line {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: 4px;
 }
 .composer form:focus-within {
   outline: 2px solid var(--accent);
@@ -1538,10 +1653,13 @@ button.file:hover {
   background: none;
   resize: none;
   outline: none;
-  padding: 8px 0;
+  padding: 6px 0;
   line-height: 1.25rem;
-  height: calc(1.25rem + 16px);
+  height: calc(1.25rem + 12px);
   max-height: 140px;
+}
+.composer textarea::placeholder {
+  color: var(--muted);
 }
 .composer textarea:disabled {
   color: var(--muted);
@@ -1555,19 +1673,37 @@ button.file:hover {
   display: grid;
   place-items: center;
   transition:
+    background 0.15s,
     transform 0.1s,
     opacity 0.15s;
+}
+.send:hover:not(:disabled) {
+  background: var(--hover-dark);
 }
 .send:active {
   transform: scale(0.98);
 }
 .send:disabled {
-  opacity: 0.25;
+  opacity: 0.4;
   transform: none;
 }
 /* Stop beside Send while a run is going: the filled square, as on the microphone's own Stop. */
 .composer .btn svg path {
   fill: currentColor;
+}
+.composer .btn {
+  min-height: 32px;
+  padding: 0 8px;
+}
+.composer .line > .send {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0;
+}
+.send svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
 }
 
 /* Pages: new run, instructions, settings, technical log */
@@ -1582,7 +1718,7 @@ button.file:hover {
   padding: 48px 32px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 32px;
 }
 .narrow {
   max-width: 704px;
@@ -1595,7 +1731,7 @@ button.file:hover {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 40px;
+  min-height: 36px;
 }
 /* A heading with controls beside it that may drop to a second line on a narrow screen */
 .page-head.wraps {
@@ -1644,7 +1780,7 @@ button.file:hover {
 .rows {
   background: var(--panel);
   border-radius: 12px;
-  padding: 4px 16px;
+  padding: 0 16px;
 }
 .rows > h2 {
   padding: 16px 0 4px;
@@ -1657,8 +1793,8 @@ button.file:hover {
   padding: 16px 0;
   min-height: 56px;
 }
-.row > span:first-child {
-  color: var(--muted);
+.row > span:first-child:not(.name) {
+  color: var(--muted); /* a setting's label steps back; a list row's name (.name) leads */
 }
 .val {
   display: flex;
@@ -1703,6 +1839,9 @@ button.file:hover {
   padding: 0 16px;
   border-radius: 8px;
   color: var(--muted);
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 .seg button.on {
   background: var(--text);
@@ -1746,12 +1885,13 @@ button.file:hover {
   width: 36px;
   height: 36px;
   border-radius: 8px;
+  transition: background 0.15s;
 }
 .stepper button:hover:not(:disabled) {
   background: var(--panel);
 }
 .stepper button:disabled {
-  opacity: 0.3;
+  opacity: 0.4;
 }
 .stepper b {
   font-weight: 400;
@@ -1875,9 +2015,7 @@ button.file:hover {
 /* Files panel */
 .files {
   container: files / inline-size;
-  margin: 16px 16px 16px 0;
   background: var(--panel);
-  border-radius: 12px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1888,10 +2026,12 @@ button.file:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 16px 0 24px;
-  min-height: 64px;
+  padding: 20px 12px 0 20px;
+  min-height: 52px;
 }
 .files-head h2 {
+  font-size: var(--fs-3);
+  line-height: 32px;
   flex: 1 1 0;
   min-width: 48px;
   overflow: hidden;
@@ -1901,37 +2041,43 @@ button.file:hover {
 .files-head .icon-btn:first-child {
   margin-left: -8px;
 }
+.files-head .icon-btn {
+  width: 32px;
+  height: 32px;
+  background: none;
+  color: var(--muted);
+}
+.files-head .icon-btn:hover:not(:disabled) {
+  background: var(--hover-grey);
+  color: var(--text);
+}
 .files-body {
   flex: 1;
   overflow: auto;
   min-height: 0;
-  padding: 0 24px 24px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 32px;
 }
 .list {
   display: flex;
   flex-direction: column;
 }
 .list h3 {
-  padding-bottom: 8px;
+  min-height: 28px;
+  padding-bottom: 2px;
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-.list.sources h3,
-.files .list > h3 {
-  min-height: 36px;
-  padding: 0;
-  align-items: center;
 }
 .frow {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 4px 0;
+  min-height: 30px;
+  padding: 0;
   text-align: left;
   width: 100%;
   min-width: 0;
@@ -1956,117 +2102,109 @@ button.file:hover {
   overflow-wrap: anywhere;
 }
 
-/* The Files list (DESIGN.md, "Files list row"): every line on one grid of a 32px lead (type tag or fold arrow), the
-   name, and marks and links on the right edge; 36px lines. The lead and name are one button (.ln-main) on the row's
-   own columns, so its edges line up with every other line. One level in (.level), a line's lead sits under its
-   parent's name. */
-.ln-row {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  column-gap: 8px;
-  align-items: center;
-  min-height: 36px;
+/* The Files list (DESIGN.md, "Files list row" and "Files fold"): a row is the file's button (.fopen) and its marks on
+   the right edge. The row's fill sticks out 8px; the words stay on the panel's text edge. */
+div.frow {
+  min-height: 30px;
   width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 0 8px;
   border-radius: 8px;
-  font-size: var(--fs-3);
+  color: var(--text);
   transition: background 0.15s;
 }
-.ln-row:has(> .ln-main:hover) {
+div.frow:has(> .fopen:hover) {
+  background: var(--hover-grey);
+}
+div.frow:has(> .fopen[aria-current='true']) {
   background: var(--grey-bg);
 }
-.ln-row:has(> .ln-main[aria-current='true']) {
-  background: var(--sheet);
-}
-.ln-main {
-  grid-column: 1 / 3;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: center;
-  min-height: 36px;
-  text-align: left;
-  color: var(--text);
-}
-.ln-row .lead {
-  display: flex;
-  align-items: center;
-  color: var(--muted);
-  font-size: var(--fs-4);
-  text-transform: uppercase;
-}
-.ln-row .lead svg {
-  width: 16px;
-  height: 16px;
-  transition: transform 0.15s;
-}
-.ln-main[aria-expanded='true'] .lead svg {
-  transform: rotate(90deg);
-}
-.ln-row .name {
+.fopen {
+  flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ln-row .end {
   display: flex;
   align-items: center;
   gap: 8px;
-  justify-self: end;
+  min-height: 30px;
+  text-align: left;
+  color: inherit;
 }
-.ln-row .count {
-  color: var(--muted);
-  font-size: var(--fs-3);
-}
-.ln-row.strong .name {
-  font-weight: 700;
-}
-.ln-row.dim .name,
-.ln-row.label .name {
+.frow.dim .name,
+.frow.dim .ext,
+.fold-line.label .name {
   color: var(--muted);
 }
 /* The sources of the output row that is chosen */
-.ln-row.linked {
+.frow.linked {
   background: var(--accent-bg);
 }
-.ln-row.linked .name {
+.frow.linked .name,
+.frow.linked .ext,
+.frow.linked .fopen > svg {
   color: var(--accent-fg);
 }
-.level {
-  padding-left: 40px;
+.marks {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
-.list .sift .seg {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-.list .sift .seg button {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Go to the output: an arrow at a line's right edge */
-.ln-row .to {
-  width: 28px;
-  height: 28px;
-  margin-right: -6px;
+/* Go to the output: an arrow in a line's marks, shown on hover and keyboard focus */
+.to {
+  width: 24px;
+  height: 24px;
   display: inline-grid;
   place-items: center;
   border-radius: 8px;
   color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
 }
-.ln-row .to svg {
-  width: 16px;
-  height: 16px;
+.to svg {
+  width: 14px;
+  height: 14px;
 }
-.ln-row .to:hover {
-  background: var(--hover-grey);
+.frow:hover .to,
+.fold-line:hover .to,
+.to:focus-visible {
+  opacity: 1;
+}
+.to:hover {
+  background: var(--grey-bg);
   color: var(--text);
 }
-.frow .tag {
-  width: 32px;
+.fold-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  min-width: 0;
+}
+.fold-line .marks .count {
+  min-width: 16px;
+  text-align: right;
+}
+.fold-line.label {
+  padding: 0;
+}
+.fold-line.label .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list .inside {
+  padding-left: 16px;
+}
+.frow > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.frow .meta {
   flex: none;
+  color: var(--muted);
 }
 div.frow button.name {
   text-align: left;
@@ -2095,8 +2233,10 @@ div.frow button.name {
   flex: none;
   white-space: pre;
 }
-.frow mark,
-.ln-row mark {
+.cut .start:only-child {
+  min-width: 0; /* a short name is never cut, so it keeps its own width and the file type sits right after it */
+}
+.frow mark {
   background: var(--warn-bg);
   color: inherit;
 }
@@ -2107,21 +2247,23 @@ div.frow button.name {
 .sift {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-bottom: 8px;
+  gap: 4px;
+  padding-bottom: 4px;
 }
 .source-find {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 30px;
   background: var(--sheet);
   border-radius: 8px;
-  padding: 4px 16px;
+  margin: 0 -8px; /* the box sticks out; its icon sits on the panel's text edge */
+  padding: 0 8px;
   color: var(--muted);
 }
 .source-find svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   flex: none;
 }
 .source-find input {
@@ -2140,20 +2282,43 @@ div.frow button.name {
 }
 .chips {
   display: flex;
-  gap: 4px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .chips button {
   min-height: 28px;
   padding: 0 8px;
   border-radius: 8px;
-  font-size: var(--fs-4);
+  font-size: var(--fs-3);
   color: var(--muted);
 }
 .chips button[aria-pressed='true'] {
   background: var(--sheet);
   color: var(--text);
 }
+/* By voucher / By folder: filters whose fill sticks out, so each word starts on the panel's text edge */
+.group-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0 -8px;
+}
+.group-by button {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: var(--fs-3);
+  color: var(--muted);
+  transition: color 0.15s;
+}
+.group-by button:hover {
+  color: var(--text);
+}
+.group-by button[aria-pressed='true'] {
+  background: var(--sheet);
+  color: var(--text);
+}
+
 .fold {
   display: flex;
   align-items: center;
@@ -2173,7 +2338,7 @@ div.frow button.name {
   width: 12px;
   height: 12px;
   flex: none;
-  transition: transform 0.12s;
+  transition: transform 0.2s var(--ease);
 }
 .fold[aria-expanded='true'] svg {
   transform: rotate(90deg);
@@ -2186,8 +2351,50 @@ div.frow button.name {
   white-space: nowrap;
 }
 .fold .count {
-  font-size: var(--fs-4);
   color: var(--muted);
+}
+/* In the Files panel a fold reads like a heading: its name, the arrow (on hover and once open), the count on the
+   right edge. */
+.list .fold {
+  min-height: 28px;
+  padding: 0 8px;
+  transition: background 0.15s, color 0.15s;
+}
+.list .fold:hover {
+  background: none;
+  color: var(--text);
+}
+.list .fold .name {
+  flex: none;
+  max-width: calc(100% - 48px);
+}
+.list .fold svg {
+  width: 12px;
+  height: 12px;
+  opacity: 0;
+  transition: transform 0.15s var(--ease), opacity 0.15s;
+}
+.list .fold:hover svg,
+.list .fold:focus-visible svg,
+.list .fold[aria-expanded='true'] svg {
+  opacity: 1;
+}
+.list .fold[aria-expanded='true'] svg {
+  transition-duration: 0.2s;
+}
+.list .fold .count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.list.agent-notes .fold-line {
+  margin-bottom: 2px;
+}
+/* In a fold line the fold takes the room left by its marks; its fill sticks out on the left only. */
+.fold-line > .fold {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin-right: 0;
 }
 
 /* Under an open file's name: sheet tabs that scroll sideways, what the agent made of the file, and Changes */
@@ -2204,7 +2411,7 @@ div.frow button.name {
 }
 .file-bar .tabs {
   display: flex;
-  gap: 4px;
+  gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
   flex: 1 1 160px;
@@ -2229,7 +2436,7 @@ div.frow button.name {
   margin-left: auto;
 }
 /* With the Changes switch, the bar sits close above the sheet it describes. The whole bar moves, not the switch
-   alone, so the switch stays level with the sheet tabs and the Checked tag beside it. */
+   alone, so the switch stays level with the sheet tabs and the Draft tag beside it. */
 .file-bar:has(.changes) {
   margin-bottom: -16px;
 }
@@ -2330,7 +2537,7 @@ div.frow button.name {
   cursor: pointer;
 }
 .grid.pick tbody tr:hover {
-  background: #fafafb;
+  background: var(--panel);
 }
 .grid tbody tr.sel {
   background: var(--accent-bg);
@@ -2543,7 +2750,7 @@ div.frow button.name {
 }
 .version-head .steps {
   display: flex;
-  gap: 4px;
+  gap: 8px;
   margin-left: auto;
 }
 .version .seg {
@@ -2642,9 +2849,9 @@ div.frow button.name {
   height: 20px;
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--bg);
   font-size: var(--fs-4);
-  font-weight: 700;
+  font-weight: 600;
   font-style: normal;
   text-decoration: none;
   line-height: 1;
@@ -2658,7 +2865,7 @@ div.frow button.name {
   margin: 0;
   width: 24px;
   height: 24px;
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: 0 0 0 2px var(--bg);
 }
 .pin.still {
   cursor: default;
@@ -2784,7 +2991,7 @@ dialog::backdrop {
 dialog pre {
   margin: 0;
   padding: 0 24px 24px;
-  font: var(--fs-4)/1.6 var(--mono);
+  font: var(--fs-4)/1.5 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2802,7 +3009,7 @@ dialog > h3 {
   bottom: 24px;
   transform: translate(-50%, 16px);
   background: var(--text);
-  color: #fff;
+  color: var(--bg);
   min-height: 36px;
   display: flex;
   align-items: center;
@@ -2811,14 +3018,17 @@ dialog > h3 {
   opacity: 0;
   pointer-events: none;
   transition:
-    opacity 0.2s,
-    transform 0.2s;
+    opacity 0.15s,
+    transform 0.15s; /* leaves faster than it arrives */
   max-width: calc(100vw - 32px);
   z-index: 10;
 }
 #toast.visible {
   opacity: 1;
   transform: translate(-50%, 0);
+  transition:
+    opacity 0.2s var(--ease),
+    transform 0.2s var(--ease);
 }
 /* A toast with an Undo in it */
 #toast.acts {
@@ -2929,7 +3139,7 @@ dialog > h3 {
   }
 }
 @media (max-width: 560px) {
-  .live .file {
+  .live-line .file {
     display: none;
   }
   .detail {
@@ -2951,7 +3161,7 @@ dialog > h3 {
   body.loading #main {
     transition: opacity 0s 0.15s !important;
   }
-  .live b {
+  .live-line b {
     color: var(--muted);
     background: none;
   }
@@ -2980,7 +3190,7 @@ dialog > h3 {
   --sr: inset -2px 0 0 var(--accent);
 }
 .grid td.held {
-  background-color: var(--warn-bg, #fdf6e3) !important;
+  background-color: var(--warn-bg) !important;
 }
 .grid.spots {
   user-select: none;
@@ -2990,11 +3200,11 @@ dialog > h3 {
 .stage .area {
   position: absolute;
   border: 2px solid var(--accent);
-  background: rgba(47, 111, 219, 0.08);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   pointer-events: none;
 }
 .stage .area.held {
-  border-color: #c98a00; /* a comment waiting here, amber as on a sheet */
+  border-color: var(--warn-fg); /* a comment waiting here, in the warn colour as on a sheet */
   background: none;
 }
 .stage.spots img {
@@ -3140,7 +3350,7 @@ mark.hit.now {
   margin: -4px 0 0 -4px;
   padding: 4px;
   border-color: var(--accent-fg);
-  background: rgba(47, 111, 219, 0.06);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
   border-radius: 8px;
 }
 .grid td.found,
@@ -3160,7 +3370,7 @@ mark.hit.now {
   align-items: center;
   flex-wrap: wrap;
   gap: 16px;
-  min-height: 32px;
+  min-height: 36px;
   color: var(--muted);
   font-size: var(--fs-3);
 }
@@ -3256,10 +3466,9 @@ button.chip:hover {
   position: absolute;
   inset: 16px;
   border-radius: 12px;
-  background: rgba(232, 240, 253, 0.92);
+  background: color-mix(in srgb, var(--accent-bg) 92%, transparent);
   box-shadow: inset 0 0 0 2px var(--accent);
   color: var(--accent-fg);
-  font-weight: 700;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -3288,7 +3497,7 @@ button.chip:hover {
   color: var(--text);
 }
 .zoom button:disabled {
-  opacity: 0.3;
+  opacity: 0.4;
 }
 .zoom .pct {
   min-width: 52px;
@@ -3343,7 +3552,7 @@ button.chip:hover {
   padding: 4px 16px 24px 24px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 32px;
 }
 .pane {
   display: flex;
@@ -3464,11 +3673,11 @@ button.chip:hover {
 /* A Markdown file shown formatted: each line is still its own piece, drawn by its role */
 .doc.md {
   white-space: normal;
-  line-height: 1.6;
+  line-height: 1.7;
 }
 .doc.md .ln {
   display: block;
-  min-height: 1.6em;
+  min-height: 1.7em;
   white-space: pre-wrap;
 }
 .doc.md .md-blank {
@@ -3478,7 +3687,7 @@ button.chip:hover {
 .doc.md .md-h1,
 .doc.md .md-h2,
 .doc.md .md-h3 {
-  font-weight: 700;
+  font-weight: 600;
   padding-top: 8px;
 }
 .doc.md .md-h1 {
@@ -3510,7 +3719,7 @@ button.chip:hover {
 .doc.md .md-code,
 .doc.md .md-table,
 .doc.md code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: var(--fs-4);
 }
 .doc.md code {
@@ -3532,7 +3741,7 @@ button.chip:hover {
   color: var(--accent-fg);
   text-align: left;
   text-decoration: underline;
-  text-decoration-color: rgba(47, 111, 219, 0.3);
+  text-decoration-color: color-mix(in srgb, var(--accent) 30%, transparent);
   text-underline-offset: 3px;
   white-space: normal;
 }
@@ -3561,8 +3770,8 @@ button.chip:hover {
   background: var(--grey-bg);
 }
 .picker svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   color: var(--muted);
 }
 .drop {
@@ -3590,6 +3799,7 @@ button.chip:hover {
   padding: 0 8px;
   border-radius: 8px;
   color: var(--text);
+  transition: background 0.15s;
 }
 .drop button:hover,
 .drop button[aria-checked='true'] {
@@ -3748,7 +3958,7 @@ button.chip:hover {
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 32px;
+  min-height: 36px;
 }
 .comments-head h2 {
   flex: 1;
@@ -3764,6 +3974,7 @@ button.chip:hover {
   flex: none;
 }
 .comments-head .fold .count {
+  font-size: var(--fs-3);
   font-weight: 400;
 }
 /* The line between an open file and its comments: dragged up and down, seen only when pointed at, like the others */
@@ -3899,8 +4110,8 @@ button.chip:hover {
 /* The run list: each run's name, its status and a menu to rename or delete it */
 .item.run {
   cursor: pointer;
-  padding: 0 4px 0 16px;
-  min-height: 36px;
+  padding: 0 8px;
+  min-height: 30px;
   position: relative;
 }
 .run-open {
@@ -3911,26 +4122,57 @@ button.chip:hover {
   color: inherit;
   padding: 4px 0;
 }
-.item.run > .pill,
 .item.run > .menu-wrap {
-  flex: none;
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  translate: 0 -50%;
   overflow: visible;
 }
-/* The menu button takes room only while the row is pointed at, focused or its menu is open. */
+/* The menu button shows in place of the time while the row is pointed at, focused or its menu is open. */
 .run-more {
-  width: 0;
-  height: 28px;
-  overflow: hidden;
+  width: 26px;
+  height: 26px;
   opacity: 0;
+  pointer-events: none;
 }
 .item.run:hover .run-more,
 .item.run:focus-within .run-more,
 .run-more[aria-expanded='true'] {
-  width: 28px;
   opacity: 1;
+  pointer-events: auto;
+}
+.item.run:hover time,
+.item.run:focus-within time,
+.item.run:has([aria-expanded='true']) time {
+  visibility: hidden;
+}
+.item i.bad {
+  background: var(--bad-fg);
+  animation: none;
+}
+.item i.warn {
+  background: var(--warn-fg);
+  animation: none;
+}
+.item i.idle,
+.item i.ok {
+  background: var(--control-edge);
+  animation: none;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .run-more:hover:not(:disabled) {
   background: var(--sheet); /* stands out from the hovered row, which is already --hover-grey */
+}
+.item.run:has(.drop) {
+  z-index: 7; /* the open menu lies over the rows below it */
 }
 .item.run .drop {
   left: auto;
@@ -3963,9 +4205,8 @@ button.chip:hover {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.row .unit input:not([inputmode]),
-.row .unit span + input {
-  text-align: left; /* a price reads "$ 0.40", the sign beside the number */
+.row .unit input:not([inputmode]) {
+  text-align: left; /* words, such as a model's name, start on the left */
 }
 .unit:focus-within {
   outline: 2px solid var(--accent);
@@ -4022,12 +4263,18 @@ button.chip:hover {
   color: var(--text);
   flex: none;
   position: relative;
+  transition:
+    background 0.15s,
+    transform 0.1s;
+}
+.mic:active:not(:disabled) {
+  transform: scale(0.98);
 }
 .mic:hover:not(:disabled) {
   background: var(--hover-grey);
 }
 .mic:disabled {
-  opacity: 0.35;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 .mic svg {
@@ -4139,24 +4386,11 @@ button.chip:hover {
 }
 
 /* Runs with the same name: the time each was started, on a small line under the name. */
-.run-open {
-  flex-direction: column;
-  align-items: flex-start;
-}
 .run-open > span:first-child {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.run-open .when {
-  color: var(--muted);
-  font-size: var(--fs-3);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
 /* Windows high contrast: the browser drops fills and shadows, so controls, fields and floating panels get a
@@ -4209,12 +4443,13 @@ button.chip:hover {
   }
   .item.on,
   .chips button[aria-pressed='true'],
+  .group-by button[aria-pressed='true'],
   .file-bar .tabs button.on,
   .zoom .fit[aria-pressed='true'],
   .comment-btn[aria-pressed='true'],
   .seg button.on,
   .filter button.on,
-  .ln-main[aria-current='true'] {
+  .fopen[aria-current='true'] {
     outline: 2px solid Highlight;
   }
 }
@@ -4246,7 +4481,7 @@ button.chip:hover {
   padding: 48px 32px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 32px;
 }
 .setup-grid {
   display: grid;
@@ -4314,6 +4549,7 @@ button.chip:hover {
   align-items: center;
   gap: 8px;
   white-space: nowrap;
+  min-width: 88px; /* labels share one width, so boxes that give way in a narrow column still start on one edge */
 }
 .setup-step .row input,
 .setup-step .row select {
@@ -4451,6 +4687,7 @@ button.chip:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  margin-inline: -8px; /* the rows stick out; their words line up with the heading above */
 }
 .past-runs button {
   display: flex;

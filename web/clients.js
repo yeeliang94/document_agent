@@ -3,7 +3,7 @@
 // A client's notes apply to all of their work, on top of the playbook. They are kept as versions the way a
 // playbook's instructions are, so this page reuses the playbook page's pieces (playbooks.js).
 
-import { $, api, attr, btn, esc, icon, inGroup, jobTitle, jobUrl, plural, SELECT_BUTTON, state, toast } from './core.js';
+import { $, api, attr, btn, dateText, esc, icon, inGroup, jobTitle, jobUrl, plural, SELECT_BUTTON, state, toast } from './core.js';
 import { micButton, voiceNote } from './voice.js';
 import { base, dialog, historyBody, nameField, showVersion, startDraft, unsaved, versionClick, versionLabel } from './playbooks.js';
 
@@ -84,7 +84,7 @@ function runsTab(client) {
   const rows = runsOf(client.id)
     .map(
       (j) => `<button class="row link" data-job="${esc(j.id)}"><span class="name"><span>${esc(jobTitle(j))}</span>
-        <span class="desc">${esc([j.playbook, new Date(j.created_at).toLocaleDateString('en', { day: 'numeric', month: 'short' })].filter(Boolean).join(', '))}</span></span>${icon('chev')}</button>`,
+        <span class="desc">${esc([j.playbook, dateText(j.created_at)].filter(Boolean).join(', '))}</span></span>${icon('chev')}</button>`,
     )
     .join('');
   return rows ? `<div class="rows">${rows}</div>` : '<p class="empty">No runs yet.</p>';

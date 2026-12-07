@@ -1,27 +1,53 @@
 // The run list in the sidebar: each run's own name and status, and a menu to rename or delete it.
 
-import { $, api, esc, icon, inGroup, jobTitle, runStatus, state, telling, toast } from './core.js';
+import { $, STATUS, api, dateText, esc, icon, inGroup, jobTitle, state, toast } from './core.js';
 
 const STILL_GOING = 'This run is still going. Stop it before you delete it.';
 
 const statusOf = (job) => (job.id === state.job?.id ? state.job.status : job.status);
 const listed = (id) => state.jobs.find((j) => j.id === id) || (state.job?.id === id ? state.job : null);
 
+// The day heading a run sits under: Today, Yesterday, then the date.
+function dayOf(t) {
+  const d = new Date(t);
+  if (!t || Number.isNaN(d.getTime())) return '';
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ago = Math.round((start(new Date()) - start(d)) / 86400000);
+  return ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : dateText(t);
+}
+const two = (n) => String(n).padStart(2, '0');
+const clock = (t, seconds = false) => {
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${two(d.getHours())}:${two(d.getMinutes())}${seconds ? `:${two(d.getSeconds())}` : ''}`;
+};
+
+// One line per run under its day: the name, then the time it started. A run that is not simply finished carries a
+// small dot in its status's colour, named on hover and to screen readers.
 export function runItems() {
-  const when = telling(state.jobs);
-  return state.jobs.map((j) => {
+  let day = null;
+  // Two runs with the same name started in the same minute on the same day are told apart by the second.
+  const key = (j) => `${jobTitle(j)}|${dayOf(j.created_at)}|${clock(j.created_at)}`;
+  const keys = state.jobs.map(key);
+  return state.jobs.map((j, i) => {
     const status = statusOf(j);
+    const [tone, label] = STATUS[status] || ['', status];
     const on = j.id === state.job?.id && ['run', 'log'].includes(state.view);
     const open = state.menu === `run:${j.id}`;
     const title = jobTitle(j);
+    const time = clock(j.created_at, keys.filter((k) => k === keys[i]).length > 1);
+    const said = status === 'completed' ? '' : label;
+    const heading = dayOf(j.created_at);
+    const head = heading !== day ? `<h3>${esc(heading)}</h3>` : '';
+    day = heading;
     const menu = open
       ? `<div class="drop" role="menu" aria-label="${esc(title)}">
           <button type="button" role="menuitem" data-run-rename="${esc(j.id)}">Rename</button>
           <button type="button" role="menuitem" data-run-delete="${esc(j.id)}">Delete</button></div>`
       : '';
-    return `<div class="item run ${on ? 'on' : ''}" data-job="${esc(j.id)}">
-      <button type="button" class="run-open" ${on ? 'aria-current="page"' : ''}><span>${esc(title)}</span>${when[j.id] ? `<span class="when">${esc(when[j.id])}</span>` : ''}</button>${runStatus(status)}
-      <span class="menu-wrap"><button type="button" class="icon-btn run-more" data-menu="run:${esc(j.id)}" aria-haspopup="menu" aria-expanded="${open}" aria-label="More for ${esc(title)}${when[j.id] ? `, ${esc(when[j.id])}` : ''}" title="More">${icon('more')}</button>${menu}</span>
+    return `${head}<div class="item run ${on ? 'on' : ''}" data-job="${esc(j.id)}" title="${esc([title, said].filter(Boolean).join(', '))}">
+      <button type="button" class="run-open" ${on ? 'aria-current="page"' : ''}><span>${esc(title)}</span>${said ? `<span class="sr">, ${esc(said)}</span>` : ''}</button>${said ? `<i class="${tone || 'idle'}" aria-hidden="true"></i>` : ''}<time>${esc(time)}</time>
+      <span class="menu-wrap"><button type="button" class="icon-btn run-more" data-menu="run:${esc(j.id)}" aria-haspopup="menu" aria-expanded="${open}" aria-label="More for ${esc(title)}, ${esc(time)}" title="More">${icon('more')}</button>${menu}</span>
     </div>`;
   });
 }

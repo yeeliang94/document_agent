@@ -1,7 +1,7 @@
-// The Files panel: the run's outputs, checks and source files, and a viewer to look inside any of them.
+// The Files panel: what the run made, the files the person gave it and the agent's notes, and a viewer for any of them.
 
 import {
-  api, attr, baseName, HIDDEN_OUTPUTS, isDeliverable, isNote, nameHtml, blobUrl, esc, extension, fileUrl, icon, inGroup, isActive, jobUrl, plural, sources,
+  api, attr, baseName, HIDDEN_OUTPUTS, isDeliverable, isNote, nameHtml, blobUrl, esc, extension, fileUrl, icon, inGroup, isActive, jobUrl, sources,
   outputStatus, state, status, storedPath,
 } from './core.js'; // prettier-ignore
 import {
@@ -159,56 +159,47 @@ function linkedPaths() {
 }
 
 // --- The list --------------------------------------------------------------
-// Every line sits on one grid (DESIGN.md, "Files list row"): a 32px lead, the name, then marks and links on the
-// right edge. The lead and name are one button; marks and links sit beside it, never inside it.
+// The Quiet system list (DESIGN.md, "The Files panel"): a thin page outline, the name with its type muted, then marks
+// on the right edge (a status icon, the arrow to the output, a count). The name is one button; marks sit beside it,
+// never inside it.
 
-const lead = (inner = '') => `<span class="lead">${inner}</span>`;
-const end = (inner) => (inner ? `<span class="end">${inner}</span>` : '');
-const level = (inner) => (inner ? `<div class="level">${inner}</div>` : '');
+const named = (name, query = '') => {
+  const ext = extension(name);
+  const base = ext ? name.slice(0, -(ext.length + 1)) : name;
+  // A find that reaches into the type ("pdf", "inv.pdf") is marked there too.
+  const tail = ext ? `.${ext}` : '';
+  const hit = query ? name.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  const at = hit - base.length;
+  const a = Math.max(0, at);
+  const b = at + query.length;
+  const end = hit >= 0 && b > 0 ? `${esc(tail.slice(0, a))}<mark>${esc(tail.slice(a, b))}</mark>${esc(tail.slice(b))}` : esc(tail);
+  return `<span class="typed">${nameHtml(base, query)}${tail ? `<span class="ext">${end}</span>` : ''}</span>`;
+};
+const marks = (inner) => (inner ? `<span class="marks">${inner}</span>` : '');
 
-function fileRow(path, name, { right = '', dim = false, linked = false, query = '', label = name } = {}) {
-  return `<div class="ln-row${dim ? ' dim' : ''}${linked ? ' linked' : ''}"><button class="ln-main" data-open="${esc(path)}" title="${esc(path)}" aria-current="${state.open === path}">${lead(esc(extension(name)))}<span class="name">${nameHtml(label, query)}</span></button>${end(right)}</div>`;
+// One file. `linked` lights it up as a source of the chosen output row (in the list beside a file at full screen).
+function row(path, name, { right = '', dim = false, linked = false, query = '', label = name } = {}) {
+  const cls = ['frow', dim ? 'dim' : '', linked ? 'linked' : ''].filter(Boolean).join(' ');
+  return `<div class="${cls}"><button class="fopen" data-open="${esc(path)}" title="${esc(path)}" aria-current="${state.open === path}">${icon('file')}<span class="name">${named(label, query)}</span></button>${marks(right)}</div>`;
 }
+// A line that folds (a folder, an item, the agent's notes): its name, the arrow on hover and once open, then marks.
 const foldRow = (key, label, open, right = '', title = label) =>
-  `<div class="ln-row"><button class="ln-main" data-fold="${esc(key)}" aria-expanded="${open}" title="${esc(title)}">${lead(icon('chev'))}<span class="name">${esc(label)}</span></button>${end(right)}</div>`;
-// A heading inside a fold: a folder inside a folder, or a part of an item. It does not fold itself, so the list is
-// never more than one level deep.
-const labelRow = (label, right = '') =>
-  `<div class="ln-row label">${lead()}<span class="name" title="${esc(label)}">${esc(label)}</span>${end(right)}</div>`;
+  `<div class="fold-line"><button class="fold" data-fold="${esc(key)}" aria-expanded="${open}" title="${esc(title)}"><span class="name">${esc(label)}</span>${icon('chev')}</button>${marks(right)}</div>`;
+// A heading inside a fold: a folder inside a folder, or a part of an item. It does not fold, so the list is never
+// more than one level deep.
+const labelRow = (label, right = '') => `<div class="fold-line label"><span class="name" title="${esc(label)}">${esc(label)}</span>${marks(right)}</div>`;
+const inside = (html) => (html ? `<div class="inside">${html}</div>` : '');
+const count = (n) => `<span class="count">${n}</span>`;
 
-// The checks, folded into one line that says how they went; unfolded, one line each.
-function checksHtml(job) {
-  const check = job.engine_check;
-  if (!check) return '';
-  const s = check.summary || {};
-  // Each check as [label, tone, words]: tone 'ok', 'warn' or 'idle' (not checked).
-  const ok = (good, text) => [good ? 'ok' : 'warn', text];
-  const facts = [
-    ['Template rules', ...(s.deliverable_problems === undefined ? ['idle', 'Not checked'] : ok(!s.deliverable_problems, s.deliverable_problems ? plural(s.deliverable_problems, 'problem') : 'Passed'))],
-    ['Totals add up', ...(s.totals === undefined ? ['idle', 'Not checked'] : !s.totals && !s.totals_problems ? ['idle', 'No totals'] : ok(!s.totals_problems, s.totals_problems ? plural(s.totals_problems, 'problem') : 'Passed'))],
-    ['Files decided', ...(s.files === undefined ? ['idle', 'Not checked'] : ok(s.files_decided === s.files, `${s.files_decided} of ${s.files}`))],
-  ];
-  if (s.rows_written != null) facts.push(['Rows with a source', ...ok(s.rows_sourced === s.rows_written && s.rows_written > 0, `${s.rows_sourced} of ${s.rows_written}`)]);
-  if (s.figures_checked) facts.push(['Figures found where cited', ...ok(s.figures_found === s.figures_checked, `${s.figures_found} of ${s.figures_checked}`)]);
-  facts.push(['Reviewer', ...(check.reviews ? ok(true, check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts') : ['idle', 'Not run'])]);
-  const warned = facts.filter(([, tone]) => tone === 'warn').length;
-  const verdict = warned ? status('warn', `${warned} to look at`) : check.passed ? status('ok', 'All checks passed') : status('warn', 'Not passed');
-  // A finished run lists what is still to fix in its report, so the list is shown once, there. Otherwise it stays
-  // in view, folded or not: it is what the person most needs from the checks.
-  const issues = !check.passed && check.issues?.length && !inGroup('finished', job.status) ? `<ul class="fix">${check.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '';
-  const open = state.checksOpen;
-  const rows = facts.map(([label, tone, text]) => `<div class="ln-row">${lead()}<span class="name">${esc(label)}</span>${end(status(tone, `${label}: ${text}`))}</div>`).join('');
-  return `<div class="list"><div class="ln-row strong"><button class="ln-main" data-action="toggle-checks" aria-expanded="${open}">${lead(icon('chev'))}<span class="name">Checks</span></button>${end(verdict)}</div>
-    ${open ? rows : ''}${issues}</div>`;
-}
-
+// "a voucher", "an employee": the agent names the kind of record, so its article follows the word.
+const article = (word) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
 const MANY = 40; // past this many sources, folders start folded
 const byName = (a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
 // Opened by a click, or by default; a find or the chosen output row opens what holds its files.
 const isOpen = (key, byDefault, forced) => forced || byDefault !== state.openFolders.has(key);
 
 // By folder: files at the top first, then each top folder, folded; folders inside it are headings.
-function foldersHtml(all, shown, row, forced) {
+function foldersHtml(all, shown, fileRow, forced) {
   // Folder names drop the part every file shares (the upload folder and the zip's own name).
   const dirs = all.map((f) => f.path.split('/').slice(0, -1));
   let shared = dirs[0] || [];
@@ -219,27 +210,27 @@ function foldersHtml(all, shown, row, forced) {
   }
   const dirOf = (f) => f.path.split('/').slice(shared.length, -1);
   const sorted = [...shown].sort((a, b) => byName(baseName(a.path), baseName(b.path)));
-  const top = sorted.filter((f) => !dirOf(f).length).map(row).join('');
+  const top = sorted.filter((f) => !dirOf(f).length).map(fileRow).join('');
   const folders = [...new Set(sorted.filter((f) => dirOf(f).length).map((f) => dirOf(f)[0]))].sort(byName);
-  const count = (name) => all.filter((f) => dirOf(f)[0] === name).length;
+  const size = (name) => all.filter((f) => dirOf(f)[0] === name).length;
   return top + folders.map((name) => {
     const mine = sorted.filter((f) => dirOf(f)[0] === name);
     const open = isOpen(`dir:${name}`, all.length <= MANY, forced(mine));
-    let inside = '';
+    let body = '';
     if (open) {
       const subs = [...new Set(mine.map((f) => dirOf(f).slice(1).join('/')))].sort(byName);
-      inside = subs.map((sub) => {
+      body = subs.map((sub) => {
         const files = mine.filter((f) => dirOf(f).slice(1).join('/') === sub);
-        return (sub ? labelRow(sub.split('/').join(' / '), `<span class="count">${files.length}</span>`) : '') + files.map(row).join('');
+        return (sub ? labelRow(sub.split('/').join(' / '), count(files.length)) : '') + files.map(fileRow).join('');
       }).join('');
     }
-    return foldRow(`dir:${name}`, name, open, `<span class="count">${count(name)}</span>`, [...shared, name].join('/')) + level(inside);
+    return foldRow(`dir:${name}`, name, open, count(size(name)), [...shared, name].join('/')) + inside(body);
   }).join('');
 }
 
 // By item: one folded line per record the agent named (a voucher), an arrow to its rows in the output. Inside, a
 // record of several parts has a heading per part, each with its own arrow. Files in no record come last.
-function itemsHtml(all, shown, row, forced, kind) {
+function itemsHtml(all, shown, fileRow, forced, kind) {
   const items = new Map();
   const loose = [];
   for (const f of all) {
@@ -262,29 +253,30 @@ function itemsHtml(all, shown, row, forced, kind) {
     const open = isOpen(key, false, forced(mine));
     const unclear = files.filter((f) => decisionOf(f.path)?.tone === 'warn');
     const warn = !open && unclear.length ? status('warn', `Unclear: ${unclear.map((f) => baseName(f.path)).join(', ')}`) : '';
-    let inside = '';
+    let body = '';
     if (open) {
       const partOf = (f) => state.map?.[f.path]?.part || '';
       const parts = [...new Set(mine.map(partOf).filter(Boolean))];
       const firstRow = (p) => outputRows(usedFirst(mine.filter((f) => partOf(f) === p)))?.rows[0] ?? Infinity;
       parts.sort((a, b) => firstRow(a) - firstRow(b) || byName(a, b));
       const split = parts.length > 1;
-      inside = mine.filter((f) => !split || !partOf(f)).map(row).join('');
+      body = mine.filter((f) => !split || !partOf(f)).map(fileRow).join('');
       if (split) {
-        inside += parts.map((p) => {
+        body += parts.map((p) => {
           const files = mine.filter((f) => partOf(f) === p);
-          return labelRow(p, toOutput(usedFirst(files))) + files.map(row).join('');
+          return labelRow(p, toOutput(usedFirst(files))) + files.map(fileRow).join('');
         }).join('');
       }
     }
-    return foldRow(key, name, open, warn + toOutput(usedFirst(files))) + level(inside);
+    return foldRow(key, name, open, warn + toOutput(usedFirst(files)) + count(files.length)) + inside(body);
   };
   const names = [...items.keys()].sort(byName);
-  return names.map((name) => group(`item:${name}`, name, items.get(name))).join('') + (loose.length ? group('item:', `Not in a ${kind}`, loose) : '');
+  return names.map((name) => group(`item:${name}`, name, items.get(name))).join('') + (loose.length ? group('item:', `Not in ${article(kind)} ${kind}`, loose) : '');
 }
 
-// The source files: a find box, the choice of grouping when the agent named items, and the list.
-function sourcesHtml({ rail }) {
+// Your files: the template first (it is what the result is built on, and says so on the right), then the sources with
+// a find box and, when the agent named records, the choice of grouping. The find and grouping sort only the sources.
+function sourcesHtml({ rail, template }) {
   const all = sources();
   const seen = state.map ? new Set() : touched(); // read marks matter only until the agent decides each file
   const query = state.fileQuery.trim();
@@ -293,38 +285,45 @@ function sourcesHtml({ rail }) {
   const shown = all.filter(matches);
   const linked = rail ? linkedPaths() : new Set();
   const forced = (files) => !!q || files.some((f) => linked.has(f.path));
-  const named = all.some((f) => state.map?.[f.path]?.items?.length);
+  const grouped = all.some((f) => state.map?.[f.path]?.items?.length);
   const kind = state.itemKind || 'item';
-  const group = named && state.sourceGroup !== 'folders' ? 'items' : 'folders';
-  // Inside a record its name is already said, so a file there shows only its own name, its type in the lead.
-  const row = (f) => {
+  const group = grouped && state.sourceGroup !== 'folders' ? 'items' : 'folders';
+  const fileRow = (f) => {
     const decision = state.map?.[f.path]?.decision;
-    return fileRow(f.path, baseName(f.path), { right: sourceMark(f.path, seen), dim: decision === 'not_relevant', linked: linked.has(f.path), query });
+    return row(f.path, baseName(f.path), { right: sourceMark(f.path, seen), dim: decision === 'not_relevant', linked: linked.has(f.path), query });
   };
-  const seg = (id, label) => `<button data-source-group="${id}" class="${group === id ? 'on' : ''}" aria-pressed="${group === id}">${esc(label)}</button>`;
+  const choice = (id, label) => `<button data-source-group="${id}" aria-pressed="${group === id}">${esc(label)}</button>`;
   const find = all.length > 8
-    ? `<label class="source-find">${icon('find')}<input id="files-q" type="search" value="${esc(state.fileQuery)}" placeholder="Find a source" aria-label="Find a source" autocomplete="off"></label>`
+    ? `<label class="source-find">${icon('find')}<input id="files-q" type="search" value="${esc(state.fileQuery)}" placeholder="Find a file${grouped ? ` or ${article(kind)} ${esc(kind)}` : ''}" aria-label="Find a file" autocomplete="off"></label>`
     : '';
-  const choose = named ? `<div class="seg" role="group" aria-label="Group the sources">${seg('items', `By ${kind}`)}${seg('folders', 'By folder')}</div>` : '';
-  const body = group === 'items' ? itemsHtml(all, shown, row, forced, kind) : foldersHtml(all, shown, row, forced);
-  const count = shown.length === all.length ? `${all.length}` : `${shown.length} of ${all.length}`;
-  return `<div class="list sources"><h3><span>Sources</span><span class="count">${count}</span></h3>
-    ${find || choose ? `<div class="sift">${find}${choose}</div>` : ''}
-    ${body || `<div class="empty">${all.length ? 'No source matches.' : 'None'}</div>`}</div>`;
+  const choose = grouped ? `<div class="group-by" role="group" aria-label="Group your files">${choice('items', `By ${kind}`)}${choice('folders', 'By folder')}</div>` : '';
+  const body = group === 'items' ? itemsHtml(all, shown, fileRow, forced, kind) : foldersHtml(all, shown, fileRow, forced);
+  const lead = template ? row(template.path, baseName(template.path), { right: `<span class="meta">${/\.json$/i.test(template.path) ? 'Format' : 'Template'}</span>` }) : '';
+  const total = all.length + (template ? 1 : 0);
+  return `<div class="list sources"><h3>Your files${total > 8 ? count(total) : ''}</h3>
+    ${lead}${find || choose ? `<div class="sift">${find}${choose}</div>` : ''}
+    ${body || (all.length ? '<div class="empty">No file matches.</div>' : lead ? '' : '<div class="empty">No files.</div>')}</div>`;
 }
 
-// Every file of the run, by kind. `rail` is the list beside an open file at full screen: no checks, no output status.
+// Every file of the run, in the order a person looks for them: what they get, what they gave, then what the agent kept
+// for itself, folded. The checks are in the conversation, under the result. `rail` is the list beside an open file at
+// full screen.
+const NOTES = ':notes'; // the Agent's notes fold, kept open or shut with the folders
 function groupsHtml(job, { rail = false } = {}) {
   const outputs = (job.artifacts || []).filter((a) => !HIDDEN_OUTPUTS.includes(a.name));
   const made = outputs.filter((a) => isDeliverable(a.name));
   const notes = outputs.filter((a) => isNote(a.name));
+  // A checked output is marked once, in the conversation; only a draft is marked here.
+  const mark = (a) => (rail || a.status !== 'draft' ? '' : outputStatus(a));
   const template = (job.files || []).find((f) => f.role === 'template');
+  const open = state.openFolders.has(NOTES);
+  const kept = notes.length
+    ? `<div class="list agent-notes">${foldRow(NOTES, "Agent's notes", open, count(notes.length))}${open ? inside(notes.map((a) => row(a.path, a.name)).join('')) : ''}</div>`
+    : '';
   return `
-    <div class="list"><h3>Outputs</h3>${made.length ? made.map((a) => fileRow(a.path, a.name, { right: rail ? '' : outputStatus(a) })).join('') : '<div class="empty">Nothing yet</div>'}</div>
-    ${notes.length ? `<div class="list"><h3>Agent's notes</h3>${notes.map((a) => fileRow(a.path, a.name)).join('')}</div>` : ''}
-    ${rail ? '' : checksHtml(job)}
-    ${template ? `<div class="list"><h3>${/\.json$/i.test(template.path) ? 'Format' : 'Template'}</h3>${fileRow(template.path, baseName(template.path))}</div>` : ''}
-    ${sourcesHtml({ rail })}`;
+    <div class="list"><h3>Result</h3>${made.length ? made.map((a) => row(a.path, a.name, { right: mark(a) })).join('') : '<div class="empty">No result yet.</div>'}</div>
+    ${sourcesHtml({ rail, template })}
+    ${kept}`;
 }
 
 // The list beside a file at full screen, redrawn on its own when the chosen row changes.

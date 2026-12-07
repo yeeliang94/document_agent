@@ -1,7 +1,7 @@
 // The versions of a run's outputs, one kept at every save, newest first. One list, shown on the card of a run that
 // stopped and (plan Step 33) in the file panel's Version menu, so both read and act the same way.
 
-import { api, attr, esc, icon, jobUrl, pill, state } from './core.js';
+import { api, attr, dateText, esc, icon, jobUrl, pill, state } from './core.js';
 
 // Reloaded when a run keeps a new version or changes state, so the list always matches the files.
 export async function loadVersions() {
@@ -25,7 +25,7 @@ export const versionWhat = (v) => String(v.description || '').replace(/^Step \d+
 // "Step 9: saved pay.xlsx; checks passed", whatever the description itself starts with.
 export const versionName = (v) => [`Step ${v.step}`, versionWhat(v)].filter(Boolean).join(': ');
 
-const at = (v) => (v.at ? new Date(v.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+const at = (v) => dateText(v.at, { time: true });
 
 // One row per version: the newest is marked Latest, any other can be continued from.
 export function versionRows(list = state.versions || []) {
