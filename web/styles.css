@@ -2399,13 +2399,17 @@ div.frow button.name {
   margin-right: 0;
 }
 
-/* Under an open file's name: sheet tabs that scroll sideways, and Changes */
+/* Under an open file's name: sheet tabs that scroll sideways, a draft's mark, and Changes */
 .file-bar {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
+}
+/* A draft's mark sits at the bar's right edge, with or without sheet tabs */
+.file-bar > .status {
+  margin-left: auto;
 }
 .file-bar .tabs {
   display: flex;

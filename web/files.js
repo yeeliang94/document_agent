@@ -598,7 +598,11 @@ function tabsHtml(view) {
 function viewerHtml(view) {
   const decision = decisionOf(view.path);
   // What the agent made of a source: its reason led by its status, a way to tell the agent about a file it could not
-  // place, and below the file the rows it fed. An output's status is said once, in the conversation's result card.
+  // place, and below the file the rows it fed. An output's Draft mark lives in the result card; when that card is not
+  // on screen (the file at full screen, or a run with no result card), the open draft carries it beside its tabs.
+  const artifact = (state.job.artifacts || []).find((a) => a.path === view.path);
+  const hidden = state.full || !inGroup('finished', state.job.status);
+  const mark = !decision && artifact?.status === 'draft' && hidden ? outputStatus(artifact) : '';
   let reason = '';
   if (decision) {
     const words = `<span>${esc(decision.reason || decision.label)}</span>`;
@@ -626,10 +630,10 @@ function viewerHtml(view) {
         <button class="btn quiet small" data-pick-version="latest">Back to latest</button></div>`
     : '';
   const loaded = view.data && !view.error;
-  // Under the file's name: the sheet tabs and the Changes switch.
+  // Under the file's name: the sheet tabs, a draft's mark when the result card is out of sight, and the Changes switch.
   const tabs = loaded ? tabsHtml(view) : '';
   const changes = loaded ? changesBarHtml(view) : '';
-  const bar = tabs || changes ? `<div class="file-bar">${tabs}${changes}</div>` : '';
+  const bar = tabs || mark || changes ? `<div class="file-bar">${tabs}${mark}${changes}</div>` : '';
   // The comments sent on this file, with their answers, on the latest and with Changes off.
   const sent = !view.version && !changesOn(view) && loaded ? sentHtml(view.path) : '';
   const close = full ? '' : `<button class="icon-btn" data-action="close-file" aria-label="Close" title="Close">${icon('x')}</button>`;
