@@ -2,7 +2,7 @@
 // files.js and pages.js.
 
 import {
-  $, api, attr, baseName, btn, currentPlaybook, download, duration, esc, fileUrl, icon, inGroup, isActive, jobStatus, jobTitle, telling,
+  $, api, attr, baseName, btn, currentPlaybook, dateText, download, duration, esc, fileUrl, icon, inGroup, isActive, jobStatus, jobTitle, telling,
   jobUrl, keepPlanOpen, playbooks, SELECT_BUTTON, state, toast,
 } from './core.js'; // prettier-ignore
 import {
@@ -18,7 +18,7 @@ import { backFile, closeFile, filesHtml, freshenOpenFile, loadMap, openFile, ope
 import { loadLinks } from './links.js';
 import './tips.js';
 import { applyWidths, foldComments } from './panels.js';
-import { logPage, settingProblem, settingsChanged, settingsPage, settingsValues, setupPage, syncSetup } from './pages.js';
+import { logPage, settingProblem, settingsChanged, settingsPage, settingsValues, setupPage, syncSettings, syncSetup } from './pages.js';
 import {
   applyPlace, canFind, closeFind, foundFor, loadChanges, locateRow, openFind, revealMarks, stepChange, stepFind, typed,
 } from './review.js'; // prettier-ignore
@@ -66,7 +66,7 @@ function sideHtml() {
   return `
     <div class="brand">Document Intelligence</div>
     ${btn('new', 'New run', 'quiet add', false, 'plus')}
-    <nav class="runs" aria-label="Recent runs"><h3>Recent</h3>${runItems().join('') || '<p class="empty item">No runs yet</p>'}</nav>
+    <nav class="runs" aria-label="Runs">${runItems().join('') || '<p class="empty item">No runs yet.</p>'}</nav>
     <div class="foot">${link('clients', 'Clients')}${link('playbooks', 'Playbooks')}${link('settings', 'Settings')}</div>`;
 }
 
@@ -80,7 +80,7 @@ function topnavHtml() {
   const option = (value, label) => `<option value="${esc(value)}" ${attr('selected', value === here)}>${esc(label)}</option>`;
   const when = telling(state.jobs);
   const runs = state.jobs.map((j) =>
-    option('job:' + j.id, `${jobTitle(j)}, ${when[j.id] || new Date(j.created_at).toLocaleDateString('en', { day: 'numeric', month: 'short' })}`),
+    option('job:' + j.id, `${jobTitle(j)}, ${when[j.id] || dateText(j.created_at)}`),
   );
   return `<div class="brand">Document Intelligence</div>
     <select aria-label="Go to" data-nav>${SELECT_BUTTON}${option('new', 'New run')}${runs.join('')}${state.job ? option('log', 'Technical log') : ''}${option('clients', 'Clients')}${option('playbooks', 'Playbooks')}${option('settings', 'Settings')}</select>`;
@@ -152,7 +152,7 @@ function render() {
   paint('#side', sideHtml());
   paint('#topnav', topnavHtml());
   document.body.classList.toggle('loading', !!state.loading);
-  document.title = tabTitle(`${state.job && state.view === 'run' ? jobTitle(state.job) + ' - ' : ''}Document Intelligence`);
+  document.title = tabTitle(`${state.job && state.view === 'run' ? jobTitle(state.job) + ', ' : ''}Document Intelligence`);
 
   if (state.view === 'run' && state.job) {
     paint('#main', RUN);
@@ -1153,6 +1153,7 @@ document.addEventListener('input', (e) => {
   if (id === 'run-name') state.runName = value;
   if (e.target.dataset.setting) {
     state.settingsDraft[e.target.dataset.setting] = value;
+    syncSettings(e.target.dataset.setting, value);
     const save = $('[data-action="save-settings"]'); // Save is lit once something differs from what is saved
     if (save) save.disabled = state.busy || !settingsChanged();
   }

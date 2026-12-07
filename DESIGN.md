@@ -2,7 +2,7 @@
 
 How every screen in this app looks and reads. Read this before you build, change or prototype any screen, popover, dialog or prototype HTML.
 
-This file is specific to Document Agent. It applies the owner's general principles in `~/.agents/taste/` to this one product: `purpose.md`, `ui.md`, `product.md`, `voice.md` and `motion.md`. Where this file is silent, those fill the gap. Where the two disagree, this file wins. The live values are in `web/styles.css`; if you change a value there, change it here in the same commit. The owner approved this design on 1 Dec 2026; the boards are in the "Document Agent design system" Claude Design canvas.
+This file is specific to Document Agent. It applies the owner's general principles in `~/.agents/taste/` to this one product: `purpose.md`, `ui.md`, `product.md`, `voice.md` and `motion.md`. Where this file is silent, those fill the gap. Where the two disagree, this file wins. The live values are in `web/styles.css`; if you change a value there, change it here in the same commit. The owner approved this design on 1 Dec 2026; the boards are in the "Document Agent design system" Claude Design canvas. On 6 Dec 2026 the owner chose the "Quiet system" look (prototype `docs/local/prototypes/run-view.html`): the computer's own font, smaller type, lighter greys and fewer, thinner icons.
 
 ## Purpose
 
@@ -12,7 +12,7 @@ The answers to the five questions in `~/.agents/taste/purpose.md`. Every choice 
 |---|---|---|
 | Who uses it, and how often? | Finance and payroll staff who know their documents well, for a few runs each month | Plain labels and no tutorials, but nothing that needs remembering between visits |
 | What is at stake? | Real pay and finance figures in a workbook someone will rely on | The agent asks when a choice calls for judgement, every figure can be traced to its source file, and a gap is shown as a gap |
-| What character? | A calm working tool | Grey panels, black buttons, one blue accent, quiet movement, a neutral voice |
+| What character? | A calm, quiet working tool, as premium developer tools feel | The computer's own font, soft greys, black buttons, one blue accent, few and thin icons, quiet movement, a neutral voice |
 | What does one visit look like? | Start a run, wait a few minutes, check the result, download it | The result and what still needs fixing lead the page once a run ends; files sit beside the conversation for checking |
 | Where do people wait? | While the agent works, from one minute to many | The run always says what it is doing now, and the person can message, pause or stop it without waiting |
 
@@ -27,7 +27,7 @@ The answers to the five questions in `~/.agents/taste/purpose.md`. Every choice 
 
 ## The feel
 
-Clean, minimal and modern. Flat grey panels on a white page, black main buttons, one blue accent. No divider lines: group with space and soft grey fills. Calm enough to read documents in for an hour.
+Quiet system: calm and premium, in the manner of Codex or Claude Code. Flat grey panels on a white page, black main buttons, one blue accent. No divider lines: group with space and soft grey fills. Labels, times and counts step back in grey so names and results lead. Icons are few and thin; a fold's arrow shows only on hover and once open. Calm enough to read documents in for an hour.
 
 ## Copy
 
@@ -49,15 +49,15 @@ Use the variables, never raw hex, in new code.
 | Variable | Value | Use |
 |---|---|---|
 | `--bg` | `#ffffff` | Page background, popovers, dialogs |
-| `--panel` | `#f5f5f6` | Run list, panels, settings lists, composer, hover fill |
+| `--panel` | `#f7f7f8` | Run list, Files panel, panels, settings lists, hover fill |
 | `--sheet` | `#ffffff` | Fields and controls sitting on a panel |
-| `--grey-bg` | `#e9e9ec` | Secondary button, neutral and complete status |
-| `--hover-grey` | `#dcdce0` | Secondary button and run-list row under the pointer (text on it turns `--text`) |
+| `--grey-bg` | `#ececee` | Secondary button, neutral status, a finished step's mark, the open run and the open file in a list, the message box's edge |
+| `--hover-grey` | `#e4e4e7` | Secondary button and list rows under the pointer (text on it turns `--text`) |
 | `--hover-dark` | `#2e2e33` | Main button under the pointer |
-| `--control-edge` | `#8a8a92` | Switch when off, plan step marks (3:1 on white and on a panel) |
+| `--control-edge` | `#8a8a92` | Switch when off, plan step marks, a finished stage's dot and a paused run's dot (3:1 on white and on a panel) |
 | `--scroll-hover` | `#a3a3ab` | Scroll bar under the pointer (never text) |
-| `--text` | `#18181b` | Body text, main button, switch on, chosen option, toast |
-| `--muted` | `#66666e` | Labels, secondary text, table headers, times (4.5:1 on every grey fill, including hover) |
+| `--text` | `#1c1c1e` | Body text, main button, switch on, chosen option, toast |
+| `--muted` | `#6c6c73` | Labels, secondary text, table headers, times, file types (4.9:1 on white, 4.4:1 on the hover grey) |
 | `--accent` | `#2f6fdb` | Keyboard focus ring, selection edges in the file viewer, and the outline round a spot opened from a comment (one outline round the block, `--accent-bg` inside, never a box per cell) |
 | `--accent-fg` | `#2557b0` | Links and blue text (passes 4.5:1 on the tint too) |
 | `--accent-bg` | `#e8f0fd` | Running status, selected cells |
@@ -72,34 +72,35 @@ The colours are few on purpose: grey and black carry the tool, blue marks where 
 | warn | `--warn-bg` `#fbf0dc` | `--warn-fg` `#6b4206` | Review required, Draft |
 | bad | `--bad-bg` `#fdecea` | `--bad-fg` `#b42318` | Failed |
 
-Green (`--ok-bg` `#e6f3e6`, `--ok-fg` `#24592a`) marks changed or added content only: changed cells, added text, the "Back" legend.
+Green (`--ok-bg` `#e6f3e6`, `--ok-fg` `#24592a`) marks changed or added content only: changed cells, added text, the "Back" legend. A finished step's tick is neutral (`--grey-bg` fill, `--text` tick), not green.
 
-Blue is never a button fill or an "on" state. Chosen, pressed and on states read black (`--text` fill, white text): a chosen option, a pressed toggle such as Comment or Fit, the microphone while it listens.
+Blue is never a button fill or an "on" state. Chosen, pressed and on states read black (`--text` fill, white text): a chosen option, a pressed toggle such as Comment or Fit, the microphone while it listens. Tabs and filters are the one exception: the chosen tab is a fill one step off what it sits on (`--panel` on the white page, `--sheet` on a panel), with `--text` words; the others are `--muted` words with no fill.
 
 ## Type
 
-- Font: Arial (`Arial, Helvetica, sans-serif`). Nothing is downloaded.
+- Font: the computer's own (`system-ui`): San Francisco on a Mac, Segoe UI on Windows. Nothing is downloaded.
 - Four sizes, set in rem so text follows the browser's text-size setting:
 
 | Variable | Size | Use |
 |---|---|---|
-| `--fs-1` | 1.25rem (20px), bold | Page title (`h1`) |
-| `--fs-2` | 1rem (16px), bold | Section heading (`h2`), the app name |
-| `--fs-3` | 0.875rem (14px), regular | Everything else |
-| `--fs-4` | 0.75rem (12px), regular | Status labels, file type tags, code |
+| `--fs-1` | 0.9375rem (15px), semibold | Page title (`h1`) |
+| `--fs-2` | 0.875rem (14px), semibold | Section heading (`h2`), the result's headline |
+| `--fs-3` | 0.8125rem (13px), regular | Everything else, the app name and the Files heading included (semibold) |
+| `--fs-4` | 0.75rem (12px), regular | Status labels, times in the run list and the work log, code |
 
-- Two weights: 400 and 700. Line height 1.5 for body, 1.4 for titles, unitless. Two exceptions: the one-line message boxes use 1.25rem, so they are 36px tall at the normal text size and grow with it, and an opened document uses 1.7 for long reading.
-- A file's own bold text shows at 700, because Arial has no in-between weight.
+- Two weights: 400 and 600. Line height 1.55 for body, 1.4 for titles, unitless. Two exceptions: the one-line message boxes use 1.25rem, and an opened document uses 1.7 for long reading.
+- A file's own bold text shows at 700, as the file has it.
 - Titles use `text-wrap: balance`, long text `text-wrap: pretty`. Paragraphs stay under about 80 characters wide.
 - Numbers use `tabular-nums`; in tables they are right-aligned (`.num`).
-- Monospace (`--mono`) only for file paths, code and logs.
+- Monospace (`--mono`) only for file paths, code and logs. The plan's step results are plain text.
+- Times of day read on the 24-hour clock everywhere: "01:06", and "01:06:12" in the Technical log.
 
 ## Space, corners, heights, depth
 
 - Spacing: 4, 8, 16, 24, 32 (and 48 for page top and bottom). 4 only inside a control or between tight list lines; 8 inside a group; 16 between items and as panel padding; 24 between groups; 32 for page sides.
 - Corners: two only. 8px for every control (buttons, fields, status labels, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles. Two exceptions: the switch, which follows the board (a rounded track with a round knob), and the step marks (the run's plan, the New run parts and the Ready to start list) and progress spinners, which are true circles so the turning ring stays round.
-- Heights: 36px for buttons, fields, segmented controls, icon buttons and sidebar rows; 28px for small controls (chips, tabs, filters, `.btn.small`); 24px for status labels; table headers 36px and table rows at least 44px. Anything holding text uses `min-height`, never a fixed height, so text is never cut off. Icon-only buttons are fixed 36px squares.
-- Side-by-side headers share one line: the run title and the Files panel heading both sit 48px from the top.
+- Heights: 36px for buttons, fields, segmented controls and icon buttons on pages and in dialogs; 32px for the run page's header links, the message box's icons and Send, and the Files heading's button; 30px for run-list rows and file rows; 28px for small controls (chips, tabs, filters, `.btn.small`) and list headings; 26px for a line of the work log; 24px for status labels; table headers 36px and table rows at least 44px. Anything holding text uses `min-height`, never a fixed height, so text is never cut off.
+- One top line: the app name, the run title and the Files heading are each a 32px line 20px from the top, so their centres meet.
 - Depth is flat. No borders and no divider lines anywhere in the app's own interface; the run list is set apart by its grey fill. Panels are `--panel` on `--bg`; fields are `--sheet` on a panel. The one shadow (`--shadow`) is for things that float: menus, popovers, dialogs.
 
 ## Alignment
@@ -108,7 +109,7 @@ Alignment is exact. A near miss of a pixel or two counts as a bug.
 
 - **Few edges.** Everything in a column starts on one line, and every right-hand item ends on one line. A third line needs a reason.
 - **One height, one centre in a row.** Side-by-side controls share one height and one centre line. An icon sits on the middle of its word.
-- **Text lines up with text.** Text inside a padded row lines up with the plain text above it: sidebar rows line up with the app name and the "Recent" heading. The box sticks out; the words do not move.
+- **Text lines up with text.** Text inside a padded row lines up with the plain text above it: sidebar rows line up with the app name and the day headings. The box sticks out; the words do not move. In the conversation every box (your message, the result card, a stopped or question card, the plan, the message box) sticks out 16px, so its words start and end on the column's edges; a hover row sticks out 8px.
 - **One reading edge.** Words start on the left and numbers end on the right. Centre only what sits inside a button or alone in an empty area.
 - **Shared top line.** Side-by-side headers sit on one line (see Space, corners, heights, depth).
 
@@ -135,10 +136,13 @@ Alignment is exact. A near miss of a pixel or two counts as a bug.
 
 ## Layout
 
-- Shell: run list on the left (240px, resizable, can collapse to a 40px rail), a grip that shows only when pointed at, then the main area. The run list sits on a `--panel` fill from top to bottom, which sets it apart from the white page without a line. Its rows turn `--hover-grey` under the pointer, and the open page's row is white (`--sheet`).
+- Shell: run list on the left (240px, resizable, can collapse to a 40px rail), a grip that shows only when pointed at, then the main area. The run list sits on a `--panel` fill from top to bottom, which sets it apart from the white page without a line. Runs are grouped under Today, Yesterday and then the date, one line each: the name, then the time it started on the right. A run that is not simply finished has a small dot before its time in its status's colour (blue and breathing while it works, amber when it needs you, red when it stopped, grey when paused), named on hover. Rows turn `--hover-grey` under the pointer and the open run's row is `--grey-bg`; the menu button takes the time's place under the pointer.
+- Run page: the title, the conversation and the message box share one 720px column, centred. The Files panel is a full-height `--panel` column on the right, its text 20px in.
+- The conversation: your message, then the agent's work folded to one muted line ("Worked for 1m 43s", or "Working" while it goes). Opened, it lists the stages (a dot, the name, what it did, how long), each opening to its steps, one line each, cut short with the full text on hover. Status lines and scripts that never said what they were for stay in the Technical log, which a link under the work names. Then the result: the headline, the report, and a card with the file, Download and its checks folded to "4 checks passed". While the run works, the header shows no status label: the work's own line says "Working". Other states (Queued, Pausing, Paused, Needs you, Wrapping up, Stopped) are named in the header.
+- The Files panel, in the order a person looks: Result (what the run made), Your files (the template first, marked Template, then the sources; with many files a find box, filters and folders), then Agent's notes folded at the bottom. Each file is a thin page outline and its name, the type muted after it.
 - An open file's comments sit under it: they take what they need up to 45% of the panel and scroll inside. A grip above them (shown when pointed at) drags the share up or down, and the Comments heading is a fold that shrinks them to one line. Both are kept in this browser.
 - Pages: `.narrow` (704px max) for forms and settings, `.wide` (1104px max) for tables and files. 48px top and bottom, 32px sides, 24px between sections.
-- New run (`.setup`) fills the width up to 1680px: four numbered parts in two columns (goal and source files, then playbook and output) and a 288px start panel on the right that stays in view. Below 1280px wide the parts stack in one column. Optional parts carry an "Optional" status label beside their heading or label, not a note elsewhere. The Playbook part's heading names its box (no second label); with a Client row, the Playbook and Client boxes are both the 220px picker width so they line up.
+- New run (`.setup`) fills the width up to 1680px: four numbered parts in two columns (goal and source files, then playbook and output) and a 288px start panel on the right that stays in view. Below 1280px wide the parts stack in one column. Optional parts carry an "Optional" status label beside their heading or label, not a note elsewhere. The Playbook part's heading names its box (no second label); with a Client row, the Playbook and Client boxes are both the 220px picker width so they line up. The labels in a part share one width (at least 88px), so boxes that give way in a narrow column still start on one edge.
 - Panels grow to fill the space. A panel scrolls only when its content truly exceeds the window.
 - Side-by-side panels share the same top line for their headers.
 - Desktop only, in Chrome and Edge. Do not design or test for phone widths, Firefox or Safari.
@@ -155,14 +159,14 @@ One component per job. Reuse the class before making a new one.
 | Destructive confirm | `.btn.danger` | Red fill, only inside a confirm dialog. Its label names the thing: "Delete run", "Remove skill". |
 | Cancel in a dialog | `.btn.quiet` | Grey fill, left of the main button. |
 | Small action | `.btn.small` | 28px high. |
-| Icon action | `.icon-btn` (and the microphone, `.mic`) | 36px square, 8px corners, `--grey-bg` fill, `--hover-grey` on hover. Icons appear only on buttons. |
+| Icon action | `.icon-btn` (and the microphone, `.mic`) | 36px square, 8px corners, `--grey-bg` fill, `--hover-grey` on hover. In the message box and the Files heading they have no fill and are 32px. Icons appear only on buttons and before a file's name. |
 | Status | `.pill` + `.ok` / `.warn` / `.bad` / `.live` | 24px high, 8px corners, 12px text. |
 | Banner | `.notice` (`.bad` for errors) | 8px corners, 8px by 16px padding, warn tint by default. A voice problem (`.voice-note`) has the same shape. |
 | On/off setting | `.switch` | Grey when off, black when on. |
 | Pick from a list | `<select class="field">` starting with `${SELECT_BUTTON}` | See Accessibility: drawn to the Dropdown board. The button shows the chosen name, cut short with "…" beside the arrow. |
 | Pick one of a few | `.seg` | White track, chosen option black, 36px. |
 | Small whole number | `.stepper` | Minus, value, plus, 36px. |
-| Settings list | `.rows` > `.row` | Label left in `--muted`, control right, no line between rows. |
+| Settings list | `.rows` > `.row` | Label left in `--muted`, control right, no line between rows. A label never explains itself in brackets: where 0 turns a limit off, the unit beside the number says so ("never", "no limit"). Numbers end on the right with their unit after them, prices too ("0.40 USD"). A list row's name (`.name`) reads in `--text`. |
 | Text input on a panel | `.field` or `.row input` | White fill, no border, 8px corners, 36px. |
 | Big text | `.box` with a textarea | Panel fill, no border, no padding of its own, grows with what is written (no drag handle), then scrolls; the playbook instructions box keeps Save in view. |
 | Search box | `input type="search"` | No browser clear button. |
@@ -179,19 +183,21 @@ One component per job. Reuse the class before making a new one.
 | Dialog | `<dialog>` | 480px for a question or short form, 760px for reading; 12px corners, `--shadow`, 30% dark backdrop. |
 | Hover hint | `title` attribute, shown by `#tip` | Black, white 12px text, 8px corners, 320px max. |
 | Brief confirmation | `#toast` | Black, 8px corners, 36px, bottom centre. |
-| Chat input | `.composer` + `.send` | Panel box, black "Send" word button, 36px high. |
+| Chat input | `.composer` + `.send` | White box with a faint `--grey-bg` edge and soft shadow; the text first, then Add files and the microphone without fills, then a 32px black Send with an arrow. Other boxes keep the "Send" word. |
 | Agent's question | `.question` | Panel card: the question as a heading, up to three one-line facts (cut short, full text on hover), then every choice as the same white row with its number key, the suggested one first with a Suggested pill, then the "Something else" box and "Let the agent decide" on the left. |
 | Stop a run | `.btn.quiet` + filled `stop` icon | In the chat input beside Send while a run is going. Pause, and Stop for a paused or waiting run, stay at the top of the run. |
 
-Icons are 16px line icons: `stroke-width` 1.8, round caps and joins, `currentColor`.
+Icons are thin line icons: `stroke-width` 1.5, round caps and joins, `currentColor`; 16px on buttons, 14px before a file name, 12px for fold arrows.
 
 What a file shows stays as the file has it: a spreadsheet keeps its cell lines, and Markdown keeps its quote bar and rules.
 
 ## Motion
 
-Short and quiet, as a working tool should be. Movement explains where something came from or what changed; nothing moves for decoration. Things settle softly and leave faster than they arrive. Pointing at a row changes its shade only.
+Short and quiet, as a working tool should be. Movement explains where something came from or what changed; nothing moves for decoration. Things settle softly and leave faster than they arrive. Pointing at a row changes its shade only. A fold's arrow fades in on hover. The step going on now shines softly from left to right.
 
-The values: 0.15s for colour and background, 0.1s press-in (`scale(0.98)`) on buttons, 0.2s for the toast. No bouncing, no slides longer than that. None at all when reduced motion is on.
+The values: 0.15s for colour and background, 0.1s press-in (`scale(0.98)`) on buttons and icon buttons, 0.2s for the toast. Folds open in 0.2s and close in 0.15s; a new message rises and the Files panel widens in 0.2s; all of these ease out with `--ease`. No bouncing, and nothing longer than 0.2s except the loops that show work going on (the spinner and the live dot). None at all when reduced motion is on.
+
+A disabled control shows at 40% and does not react to the pointer.
 
 ## States to check
 
@@ -199,14 +205,12 @@ Every screen change is checked in the browser in each state it has: each page, d
 
 ## Where the app does not match this file yet
 
-Found on 4 Dec 2026 by checking the finished-run page against this file. Each needs a prototype and the owner's approval before the app changes. Remove a line when it is fixed.
+Found on 4 Dec 2026 and in the full screen check on 6 Dec 2026. Each needs a prototype and the owner's approval before the app changes. Remove a line when it is fixed.
 
-- The run list shows a "Finished" label on every finished run.
-- The output file is marked "Checked" in the conversation and again in the Files panel, which also says "All passed". None of them says what was checked.
-- The stage line ("Reading files › Filling in › Checking") stays after a run has finished.
-- A "Notes" button under the result opens the same file the Files panel already lists.
-- Dates read "Nov 20, 01:06", and the agent's summary writes "2026-03-01".
-- "Sources" carries a count beside its heading.
+- The agent's summary writes dates as "2026-03-01".
+- A partial run's output is marked "Draft" in the conversation, in the Files list and again above the open file.
+- Find matches in a file use their own yellows, which have no colour variable.
+- The Version and Compare-with menus are a 28px picker, not the 36px dropdown.
 
 ## How screen work runs
 

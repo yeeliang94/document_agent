@@ -3,6 +3,7 @@
 
 import {
   api,
+  dateText,
   esc,
   fileUrl,
   icon,
@@ -300,8 +301,7 @@ export const changedOnly = (view) => {
 const toggle = (name, on, label) =>
   `<button type="button" class="switch-label" data-changes="${name}" role="switch" aria-checked="${on}"><span class="switch ${on ? "on" : ""}"></span>${esc(label)}</button>`;
 
-const at = (iso) =>
-  iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+const at = (iso) => dateText(iso, { time: true });
 
 // The Since dropdown: what the Changes switch compares with.
 function sinceHtml(view) {

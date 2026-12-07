@@ -1,7 +1,7 @@
-// The Files panel: the run's outputs, checks and source files, and a viewer to look inside any of them.
+// The Files panel: what the run made, the files the person gave it and the agent's notes, and a viewer for any of them.
 
 import {
-  api, attr, baseName, HIDDEN_OUTPUTS, isDeliverable, isNote, nameHtml, blobUrl, esc, extension, fileUrl, icon, inGroup, isActive, jobUrl, pill, plural, sources,
+  api, attr, baseName, HIDDEN_OUTPUTS, isDeliverable, isNote, nameHtml, blobUrl, esc, extension, fileUrl, icon, isActive, jobUrl, pill, sources,
   state, storedPath,
 } from './core.js'; // prettier-ignore
 import {
@@ -73,32 +73,11 @@ function sourcePill(path, seen) {
 // --- The list --------------------------------------------------------------
 
 // One file in the list. `current` marks the file on show (in the list beside a file at full screen).
-const row = (path, name, right = '', { dim = false, query = '' } = {}) =>
-  `<button class="frow ${dim ? 'dim' : ''}" data-open="${esc(path)}" title="${esc(path)}" aria-current="${state.open === path}"><span class="tag">${esc(extension(name))}</span><span class="name">${nameHtml(name, query)}</span>${right}</button>`;
-
-// The checks, folded into one line that says how they went; unfolded, one line each.
-function checksHtml(job) {
-  const check = job.engine_check;
-  if (!check) return '';
-  const s = check.summary || {};
-  // Each check as [label, tone, text]: tone 'ok', 'warn' or '' (not checked).
-  const ok = (good, text) => [good ? 'ok' : 'warn', text];
-  const facts = [
-    ['Template rules', ...(s.deliverable_problems === undefined ? ['', 'Not checked'] : ok(!s.deliverable_problems, s.deliverable_problems ? plural(s.deliverable_problems, 'problem') : 'Passed'))],
-    ['Totals add up', ...(s.totals === undefined ? ['', 'Not checked'] : !s.totals && !s.totals_problems ? ['', 'No totals'] : ok(!s.totals_problems, s.totals_problems ? plural(s.totals_problems, 'problem') : 'Passed'))],
-    ['Files decided', ...(s.files === undefined ? ['', 'Not checked'] : ok(s.files_decided === s.files, `${s.files_decided} of ${s.files}`))],
-  ];
-  if (s.rows_written != null) facts.push(['Rows with a source', ...ok(s.rows_sourced === s.rows_written && s.rows_written > 0, `${s.rows_sourced} of ${s.rows_written}`)]);
-  facts.push(['Reviewer', ...(check.reviews ? ok(true, check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts') : ['', 'Not run'])]);
-  const warned = facts.filter(([, tone]) => tone === 'warn').length;
-  const verdict = check.passed ? pill('ok', 'All passed') : warned ? pill('warn', `${warned} to look at`) : pill('warn', 'Not passed');
-  // A finished run lists what is still to fix in its report, so the list is shown once, there. Otherwise it stays
-  // in view, folded or not: it is what the person most needs from the checks.
-  const issues = !check.passed && check.issues?.length && !inGroup('finished', job.status) ? `<ul class="fix">${check.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '';
-  const open = state.checksOpen;
-  const rows = facts.map(([label, tone, text]) => `<div><span>${esc(label)}</span>${pill(tone, text)}</div>`).join('');
-  return `<div class="list"><button class="fold checks" data-action="toggle-checks" aria-expanded="${open}">${icon('chev')}<span class="name">Checks</span>${verdict}</button>
-    ${open ? `<div class="check-list">${rows}</div>` : ''}${issues}</div>`;
+function row(path, name, right = '', { dim = false, query = '' } = {}) {
+  const ext = extension(name);
+  const base = ext ? name.slice(0, -(ext.length + 1)) : name;
+  const named = `<span class="typed">${nameHtml(base, query)}${ext ? `<span class="ext">.${esc(ext)}</span>` : ''}</span>`;
+  return `<button class="frow ${dim ? 'dim' : ''}" data-open="${esc(path)}" title="${esc(path)}" aria-current="${state.open === path}">${icon('file')}<span class="name">${named}</span>${right}</button>`;
 }
 
 // Short names for folders, keeping the parts that tell them apart. Folders that start alike and are as deep are
@@ -132,7 +111,7 @@ function folderLabels(dirs) {
 const MANY = 40; // past this many sources, folders start folded
 
 // The source files: a find box, a filter by the agent's decision, and folders, folded when there are many.
-function sourcesHtml({ pills }) {
+function sourcesHtml({ pills, template = null }) {
   const all = sources();
   const seen = pills ? touched() : null;
   const query = state.fileQuery.trim();
@@ -180,28 +159,36 @@ function sourcesHtml({ pills }) {
     if (!dir) return fileRows(files);
     if (!many) return `<div class="folder" title="${esc(dir)}">${esc(short[dir])}</div>${fileRows(files)}`;
     const open = !!q || state.openFolders.has(dir);
-    return `<button class="fold" data-fold="${esc(dir)}" aria-expanded="${open}" title="${esc(dir)}">${icon('chev')}<span class="name">${esc(short[dir])}</span><span class="count">${files.length}</span></button>
+    return `<button class="fold" data-fold="${esc(dir)}" aria-expanded="${open}" title="${esc(dir)}"><span class="name">${esc(short[dir])}</span>${icon('chev')}<span class="count">${files.length}</span></button>
       ${open ? `<div class="inside">${fileRows(files)}</div>` : ''}`;
   }).join('');
-  const count = shown.length === all.length ? `${all.length}` : `${shown.length} of ${all.length}`;
-  return `<div class="list sources"><h3><span>Sources</span><span class="count">${count}</span></h3>
-    ${find || chips ? `<div class="sift">${find}${chips}</div>` : ''}
-    ${body || `<div class="empty">${all.length ? 'No source matches.' : 'None'}</div>`}</div>`;
+  // The template leads: it is the file the result is built on. It says so on the right, so no heading of its own.
+  // It sits above the find box and filters, which sort only the sources, so each count matches the list under it.
+  const lead = template ? row(template.path, baseName(template.path), `<span class="meta">${/\.json$/i.test(template.path) ? 'Format' : 'Template'}</span>`) : '';
+  return `<div class="list sources"><h3>Your files${many ? `<span class="count">${all.length + (template ? 1 : 0)}</span>` : ''}</h3>
+    ${lead}${find || chips ? `<div class="sift">${find}${chips}</div>` : ''}
+    ${body || (all.length ? '<div class="empty">No file matches.</div>' : lead ? '' : '<div class="empty">No files.</div>')}</div>`;
 }
 
-// Every file of the run, by kind. `rail` is the list beside an open file at full screen: no checks, no pills.
+// Every file of the run, in the order a person looks for them: what they get, what they gave, then what the agent kept
+// for itself, folded. `rail` is the list beside an open file at full screen: no pills.
+const NOTES = ':notes'; // the Agent's notes fold, kept open or shut with the folders
 function groupsHtml(job, { rail = false } = {}) {
   const outputs = (job.artifacts || []).filter((a) => !HIDDEN_OUTPUTS.includes(a.name));
   const made = outputs.filter((a) => isDeliverable(a.name));
   const notes = outputs.filter((a) => isNote(a.name));
-  const status = (a) => (rail ? '' : a.status === 'validated' ? pill('ok', 'Checked') : a.status === 'draft' ? pill('warn', 'Draft') : '');
+  // A checked output is marked once, in the conversation; only a draft is marked here.
+  const status = (a) => (rail ? '' : a.status === 'draft' ? pill('warn', 'Draft') : '');
   const template = (job.files || []).find((f) => f.role === 'template');
+  const open = state.openFolders.has(NOTES);
+  const kept = notes.length
+    ? `<div class="list agent-notes"><button class="fold" data-fold="${NOTES}" aria-expanded="${open}"><span class="name">Agent's notes</span>${icon('chev')}<span class="count">${notes.length}</span></button>
+      ${open ? `<div class="inside">${notes.map((a) => row(a.path, a.name)).join('')}</div>` : ''}</div>`
+    : '';
   return `
-    <div class="list"><h3>Outputs</h3>${made.length ? made.map((a) => row(a.path, a.name, status(a))).join('') : '<div class="empty">Nothing yet</div>'}</div>
-    ${notes.length ? `<div class="list"><h3>Agent's notes</h3>${notes.map((a) => row(a.path, a.name)).join('')}</div>` : ''}
-    ${rail ? '' : checksHtml(job)}
-    ${template ? `<div class="list"><h3>${/\.json$/i.test(template.path) ? 'Format' : 'Template'}</h3>${row(template.path, baseName(template.path))}</div>` : ''}
-    ${sourcesHtml({ pills: state.full && !rail })}`;
+    <div class="list"><h3>Result</h3>${made.length ? made.map((a) => row(a.path, a.name, status(a))).join('') : '<div class="empty">No result yet.</div>'}</div>
+    ${sourcesHtml({ pills: state.full && !rail, template })}
+    ${kept}`;
 }
 
 function listHtml(job) {
@@ -479,7 +466,7 @@ function viewerHtml(view) {
     const [tone, label] = DECISIONS[entry.decision] || ['warn', entry.decision || 'Undecided'];
     status = pill(tone, label);
     reason = entry.reason ? `<p class="reason">${esc(entry.reason)}</p>` : '';
-  } else if (artifact?.status) status = artifact.status === 'validated' ? pill('ok', 'Checked') : pill('warn', 'Draft');
+  } else if (artifact?.status === 'draft') status = pill('warn', 'Draft'); // a checked output is marked once, in the conversation
   // The body is drawn first: the find bar counts the matches it marked.
   startMarks();
   const body = bodyHtml(view);
