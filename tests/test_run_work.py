@@ -411,3 +411,51 @@ console.log(JSON.stringify({
     assert got['open'] == ['done Read', 'now Fill', 'later Check'] and got['kept'] == '1'
     # Each step done or under way shows what it came to; a step still to do shows its number.
     assert got['results'] == ['48 staff', '12 of 48'] and got['numbered']
+
+
+class RefusingKey(CondensingRun):
+    new_items = []  # refused before any reply
+
+    async def stream_events(self):
+        error = APIError('Unrecognized request argument supplied: prompt_cache_key', None, body=None)
+        error.status_code = 400
+        raise error
+        yield
+
+
+def test_the_lead_sends_a_cache_key_to_a_gateway_too():
+    from app.engine.endpoint import Settings
+
+    gateway = Settings(api_key='k', base_url='https://gateway.example/v1')
+    assert agent.cache_key(gateway, 'job1', 'lead', gateways=True) == 'job1-lead'
+    assert agent.cache_key(gateway, 'job1', 'scout') is None  # scouts and reviewers have no retry without it
+    assert agent.cache_key(Settings(api_key='k', base_url='https://api.openai.com/v1'), 'job1', 'scout') == 'job1-scout'
+
+
+def test_a_gateway_that_refuses_the_cache_key_is_asked_again_without_it(tmp_path, monkeypatch):
+    from app.engine.endpoint import Settings
+
+    runs, keys = [RefusingKey(False), CondensingRun(False)], []
+
+    def run_streamed(agent_, prompt, **_):
+        keys.append((agent_.model_settings.extra_args or {}).get('prompt_cache_key'))
+        return runs.pop(0)
+
+    monkeypatch.setattr(agent.Runner, 'run_streamed', run_streamed)
+    store = RunStore(tmp_path)
+    job = lead_job(store)
+    job.settings = Settings(api_key='k', base_url='https://gateway.example/v1')
+    lead = Agent(name='lead', model_settings=_settings('low', cache_key='job1-lead', summary='auto'))
+    result = asyncio.run(agent._drive(lead, 'go', job, store, lambda *_: None, QUIET_CONTROL))
+    assert result.final_output == 'done'
+    # The key goes first and the thinking summary stays: losing the key costs only some cache.
+    assert keys == ['job1-lead', None] and lead.model_settings.reasoning.summary == 'auto'
+    lines = [json.loads(line) for line in (store.dir / 'events.jsonl').read_text(encoding='utf-8').splitlines()]
+    assert [e['event'] for e in lines if e['event'].endswith('.refused')] == ['cache_key.refused']
+    # OpenAI's own endpoint takes the key, so a refusal there is about something else and ends the run as before.
+    official = lead_job(store)
+    official.settings = Settings(api_key='k', base_url='https://api.openai.com/v1')
+    plain = Agent(name='lead', model_settings=_settings('low', cache_key='job1-lead'))
+    runs[:] = [RefusingKey(False)]
+    with pytest.raises(APIError):
+        asyncio.run(agent._drive(plain, 'go', official, store, lambda *_: None, QUIET_CONTROL))

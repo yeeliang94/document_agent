@@ -5,7 +5,14 @@ step it made only as it made it. Two things are done before each call:
 - a sandbox step OpenAI has refused ("Item with id ... not found") is replaced by a note to the agent that keeps its code and
   what it printed. The agent loses only that step's pictures, and the run carries on (removing the step, or putting a
   note in its place, are both accepted: tried against the live API);
+- a picture a tool returned goes in a message of its own, right after the tool results, instead of inside the result;
 - every picture is made small enough to send (pictures.py).
+
+Why the pictures move: once the agent has run sandbox code, a picture inside a tool result makes OpenAI's next call
+miss the prompt cache back to the fixed instructions, so the whole conversation is read again at full price (tried
+against the live API, Dec 2026: a picture in a tool result fell back every time; the same picture in a message right
+after a text result kept the cache). The move is made the same way on every call, so the conversation sent stays the
+same from one call to the next.
 """
 
 from __future__ import annotations
@@ -57,11 +64,55 @@ def without_refused(items: list, refused) -> list:
     return [note_for(i) if _is_step(i) and i.get('id') in refused else i for i in items]
 
 
+SHOWN_BELOW = 'Its pictures follow in the next message.'
+
+
+def _pictures_in(item) -> bool:
+    return (
+        isinstance(item, dict)
+        and item.get('type') == 'function_call_output'
+        and isinstance(item.get('output'), list)
+        and any(isinstance(p, dict) and p.get('type') == 'input_image' for p in item['output'])
+    )
+
+
+def pictures_after_results(items: list) -> list:
+    """The same items, with the pictures of each run of tool results moved into one message after that run. A tool
+    result keeps its words and says its pictures follow. Unchanged when no tool result holds a picture."""
+    if not isinstance(items, list) or not any(map(_pictures_in, items)):
+        return items
+    names = {i.get('call_id'): i.get('name') for i in items if isinstance(i, dict) and i.get('type') == 'function_call'}
+    out, shown = [], []
+    for item in items:
+        is_result = isinstance(item, dict) and item.get('type') == 'function_call_output'
+        if shown and not is_result:
+            out.append(_pictures_message(shown))
+            shown = []
+        if not _pictures_in(item):
+            out.append(item)
+            continue
+        words = [p for p in item['output'] if not (isinstance(p, dict) and p.get('type') == 'input_image')]
+        out.append({**item, 'output': [*words, {'type': 'input_text', 'text': SHOWN_BELOW}]})
+        said = ' '.join(p.get('text', '') for p in words if isinstance(p, dict)).strip()
+        label = f'From {names.get(item.get("call_id")) or "the tool"}' + (f' ({said[:200]})' if said else '') + ':'
+        shown.append((label, [p for p in item['output'] if isinstance(p, dict) and p.get('type') == 'input_image']))
+    if shown:
+        out.append(_pictures_message(shown))
+    return out
+
+
+def _pictures_message(shown: list) -> dict:
+    content = [{'type': 'input_text', 'text': 'The pictures from the tool results above.'}]
+    for label, images in shown:
+        content += [{'type': 'input_text', 'text': label}, *images]
+    return {'role': 'user', 'content': content}
+
+
 async def model_input(data: CallModelData) -> ModelInputData:
     """The run's call_model_input_filter. The job (the run's context) holds the ids OpenAI refused."""
     refused = getattr(data.context, 'refused', None)
     model = data.model_data
-    items = without_refused(model.input, refused)
+    items = pictures_after_results(without_refused(model.input, refused))
     if items is not model.input:
         model = ModelInputData(input=items, instructions=model.instructions)
     return await fit_input(CallModelData(model_data=model, agent=data.agent, context=data.context))

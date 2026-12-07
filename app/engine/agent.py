@@ -278,21 +278,30 @@ SAME_LINE = (
     'readings and everything else you left under /mnt/data are where you left them.'
 )
 
+# How far the rules pass goes. Unbounded, it re-audited the whole job: on a 63-page packet it took about 250 s after
+# the checks had passed, re-reading sources and redrawing pictures to fix two cosmetic borders (Dec 2026).
+RULES_SCOPE = (
+    'Compare every rule with the saved rows, even one you checked before. Work from the saved files and what you have '
+    'already read: do not read the sources again or redo the extraction unless a rule needs something you have not '
+    'seen, and look again only at what you change. Fix only real differences and save as usual; if nothing differs, '
+    'do not save again.'
+)
+
 RULES_CHECK = (
     'The automatic checks passed. They do not know the house rules, client notes or skills on the goal card, so '
-    'hold your saved files against those now. Take each rule in turn, open what you saved, and compare real rows '
-    "or lines with the rule exactly as it is written: where it gives an example, your output must match the example's form, "
-    'capitals, order and punctuation included. Where anything differs, fix it and call save_outputs again. Then '
-    'finish with your report on the whole job, saying only what a finance user needs.'
+    'hold your saved files against those now, once. Take each rule in turn and compare the real rows or lines it '
+    "governs with the rule exactly as it is written: where it gives an example, your output must match the example's "
+    'form, capitals, order and punctuation included. ' + RULES_SCOPE + ' Then finish with your report on the whole '
+    'job, saying only what a finance user needs.'
 )
 
 # The same, for a run that continues work already held against the rules: only what this run changed is held again.
 RULES_CHECK_AGAIN = (
     'The automatic checks passed. Your work was held against the house rules, client notes and skills on the goal '
     'card when it was first finished, so hold only what you changed in this run against them: take each rule that '
-    'bears on those changes, and compare the changed rows or lines with the rule exactly as it is written. Where '
-    'anything differs, fix it and call save_outputs again. Then finish with your report, its headline answering the '
-    "user's comments or messages."
+    'bears on those changes, and compare the changed rows or lines with the rule exactly as it is written. '
+    + RULES_SCOPE
+    + " Then finish with your report, its headline answering the user's comments or messages."
 )
 
 REVIEWER = """You are an independent reviewer. Another agent prepared the deliverables for the job below. Automatic checks have already confirmed the format, the template's formulas and entry rules, and that every file has a decision; they do not judge layout or meaning. Your job is to find results that are valid but wrong: a superseded or draft file used instead of the final one, rows that should have been excluded or are missing, wrong period, wrong entity, wrong currency or rate, numbers that do not match their sources, duplicated records, a rule from a packet document that sets rules for this job (a memo, an instruction tab) that was not followed.
@@ -390,9 +399,20 @@ def _settings(
     )
 
 
-def cache_key(settings: Settings, job_id: str, role: str) -> str | None:
-    """A stable prompt cache key for OpenAI's own endpoint. Gateways get none: not all of them accept the field."""
-    return f'{job_id}-{role}' if is_official_openai_base_url(settings.base_url) else None
+def cache_key(settings: Settings, job_id: str, role: str, gateways: bool = False) -> str | None:
+    """A stable prompt cache key. OpenAI's own endpoint always gets one. A gateway gets one only when asked for
+    (gateways=True): not all of them accept the field, so only the lead sends it there, and _drive asks again without
+    it when the gateway refuses the request. Without a key, a gateway spreads calls over OpenAI's machines and the
+    cache is lost more often."""
+    return f'{job_id}-{role}' if gateways or is_official_openai_base_url(settings.base_url) else None
+
+
+def _cache_key_refused(agent, settings: Settings, error: Exception) -> bool:
+    """True when a gateway refused, as malformed, a request that carried a cache key. The key goes first, before the
+    thinking summary: losing it costs only some cache, while losing the summary empties the run screen's thinking."""
+    if not (getattr(getattr(agent, 'model_settings', None), 'extra_args', None) or {}).get('prompt_cache_key'):
+        return False
+    return not is_official_openai_base_url(settings.base_url) and plans.summary_refused(error)
 
 
 def _slug(text: str) -> str:
@@ -1228,7 +1248,14 @@ async def _drive(agent: Agent, prompt, job: Job, store: RunStore, echo, control:
             # run; a request it refuses outright (400, 401, 403, 404) is not worth retrying.
             item = refused_item(error)
             sent = result.to_input_list() if result.new_items else prompt
-            if _asked_for_summary(agent) and plans.summary_refused(error):
+            if _cache_key_refused(agent, job.settings, error):
+                # A gateway that may not take the cache key: ask again without it. The run carries on as before,
+                # only with the cache kept less often; a refusal about something else comes back and is met below.
+                extra = {k: v for k, v in agent.model_settings.extra_args.items() if k != 'prompt_cache_key'}
+                agent.model_settings = replace(agent.model_settings, extra_args=extra or None)
+                store.event('cache_key.refused', error=f'{type(error).__name__}: {error}'[:300])
+                echo('  the AI service refused the request; asking again without the cache key')
+            elif _asked_for_summary(agent) and plans.summary_refused(error):
                 # The service does not take the request for a summary of the model's thinking (some gateways do
                 # not): ask again without it. The run carries on as before, only with no thinking on the screen.
                 plain = Reasoning(effort=agent.model_settings.reasoning.effort)
@@ -1757,7 +1784,10 @@ async def run_job(
                 tools=tools,
                 output_type=JobSummary,
                 model_settings=_settings(
-                    effort, cache_key(settings, spec.id, 'lead'), condense_at, plans.SUMMARY.get(thinking)
+                    effort,
+                    cache_key(settings, spec.id, 'lead', gateways=True),
+                    condense_at,
+                    plans.SUMMARY.get(thinking),
                 ),
             )
             # A sandbox kept from the last run already holds the saved outputs, unless they changed since (a version
