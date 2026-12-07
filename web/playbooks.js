@@ -2,7 +2,7 @@
 // A playbook is what the agent follows on every run of one kind of work. Every change to its instructions is a
 // version; the agent can propose a rewrite, and nothing is saved until the person accepts it.
 
-import { $, api, attr, btn, dateText, esc, facts, hideToast, icon, jobTitle, money, pill, plural, playbooks, SELECT_BUTTON, state, toast } from './core.js';
+import { $, api, attr, btn, dateText, esc, facts, hideToast, icon, jobTitle, money, pill, plural, playbooks, SELECT_BUTTON, state, status, toast } from './core.js';
 import { pageAddress } from './routes.js';
 import { micButton, voiceNote } from './voice.js';
 
@@ -123,12 +123,12 @@ function skillsTab(book) {
   const upload = book.upload;
   const note = upload
     ? `<div class="row"><span class="name"><span>${esc(upload.name)}</span>${upload.reason ? `<span class="desc problem">${esc(upload.reason)}</span>` : ''}</span>
-        ${upload.reason ? pill('bad', 'Not added') : pill('live', 'Checking')}</div>`
+        ${upload.reason ? status('bad', `Not added: ${upload.reason}`) : status('live', 'Checking')}</div>`
     : '';
   const rows = book.skills
     .map(
       (s) => `<div class="row"><button class="name link" data-skill-open="${esc(s.name)}"><span>${esc(s.name)}</span><span class="desc">${esc(facts(s.description, s.programs ? plural(s.programs, 'program') : ''))}</span></button>
-        <div class="val">${book.added === s.name ? pill('ok', 'Added') : ''}
+        <div class="val">${book.added === s.name ? status('ok', 'Added') : ''}
           <button class="switch ${s.enabled ? 'on' : ''}" role="switch" aria-checked="${s.enabled}" aria-label="Use ${esc(s.name)}" data-skill-toggle="${esc(s.name)}"></button>
           <button class="icon-btn" aria-label="Remove ${esc(s.name)}" data-skill-remove="${esc(s.name)}">${icon('x')}</button></div></div>`,
     )
@@ -293,7 +293,7 @@ function testsTab(book) {
   const t = book.tests;
   if (!t) return '<p class="empty">Loading</p>';
   if (!t.cases.length && !t.retired.length) return '<p class="empty">No past corrections yet.</p>';
-  const verdict = (last) => (!last || last.passed == null ? pill('', 'Not checked yet') : last.passed ? pill('ok', 'Right') : pill('warn', 'Wrong'));
+  const verdict = (last) => (!last || last.passed == null ? status('idle', 'Not checked yet') : last.passed ? status('ok', 'Right') : status('warn', 'Wrong'));
   const detail = (c) => {
     const from = state.jobs.find((j) => j.id === c.job_id);
     const where = `${c.file}, ${c.where}`;
@@ -331,7 +331,7 @@ function activityTab(book) {
   const rows = book.activity
     .map(
       (e) => `<div class="row"><span class="name"><span class="wrap">${esc(e.message)}</span></span>
-        <span class="row-end">${e.level === 'WARN' ? pill('warn', 'Check') : ''}<span class="desc">${esc(stamp(e.timestamp))}</span></span></div>`,
+        <span class="row-end">${e.level === 'WARN' ? status('warn', `Check: ${e.message}`) : ''}<span class="desc">${esc(stamp(e.timestamp))}</span></span></div>`,
     )
     .join('');
   return `${spent}<div class="rows">${rows}</div>`;

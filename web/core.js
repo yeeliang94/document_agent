@@ -36,6 +36,12 @@ const icons = {
   spin: 'M12 4a8 8 0 108 8',
   send: 'M12 19V5M6 11l6-6 6 6',
   file: 'M7 3h7l4 4v14H7zM14 3v4h4',
+  open: 'M7 17L17 7M9 7h8v8',
+  warn: 'M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 8v5M12 16v.01',
+  bad: 'M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM9.5 9.5l5 5M14.5 9.5l-5 5',
+  paused: 'M9.5 7v10M14.5 7v10',
+  idle: 'M12 4.5a7.5 7.5 0 110 15 7.5 7.5 0 010-15z',
+  read: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM12 14.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
 };
 export const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
 export const btn = (action, label, kind = 'quiet', disabled = false, glyph = '') =>
@@ -73,6 +79,11 @@ export const facts = (...parts) =>
     .join(', ');
 
 export const pill = (tone, label) => `<span class="pill ${tone}">${esc(label)}</span>`;
+// A status as a small icon (DESIGN.md, Colour). Its words, with any detail, are its hover hint and its name for screen
+// readers. A problem can take keyboard focus, so its detail can be read without a mouse.
+const STATUS_ICONS = { ok: 'tick', warn: 'warn', bad: 'bad', live: 'spin', paused: 'paused', idle: 'idle', read: 'read' };
+export const status = (tone, words) =>
+  `<span class="status ${tone}" role="img" aria-label="${esc(words)}" title="${esc(words)}"${tone === 'warn' || tone === 'bad' ? ' tabindex="0"' : ''}>${icon(STATUS_ICONS[tone] || 'idle')}</span>`;
 
 const monthParts = new Intl.DateTimeFormat('en', { year: 'numeric', month: '2-digit' }).formatToParts(new Date());
 const currentPeriod =
@@ -155,9 +166,12 @@ export const state = {
   places: null, // where the selected row was found in its PDF sources
   map: null, // the agent's decision for each file, by stored path
   mapKey: '',
-  mapFilter: 'all',
+  itemKind: '', // what the agent calls one record it grouped the sources by ("voucher")
+  provenance: null, // where the agent says each output row came from (files.js loadMap)
+  previewRows: Infinity, // rows of an output sheet the preview shows; a row past it cannot be opened at
+  sourceGroup: null, // 'items' or 'folders' when chosen; by item when the agent named items
   fileQuery: '', // the find box over the source files
-  openFolders: new Set(), // folders unfolded in a long list of sources
+  openFolders: new Set(), // folders and items folded or unfolded by a click, against how they start
   checksOpen: false, // the checks, folded into one line, unfolded
   rail: true, // at full screen with a file open, the list of files beside it
   showFiles: false,
@@ -199,6 +213,17 @@ export const STATUS = {
 };
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// An output's status: checked when it passed its checks, a draft before.
+export const outputStatus = (a) =>
+  a.status === 'validated' ? status('ok', 'Checked: passed its checks') : a.status === 'draft' ? status('warn', 'Draft: not yet passed its checks') : '';
+
+// The icon for each run status; the words stay in STATUS.
+const RUN_ICONS = {
+  ready: 'idle', queued: 'live', running: 'live', pausing: 'live', paused: 'paused', waiting: 'paused',
+  completed: 'ok', partial: 'warn', failed: 'bad', cancelled: 'idle',
+};
+export const runStatus = (value) => status(RUN_ICONS[value] || 'idle', (STATUS[value] || ['', value])[1]);
+
 export function jobTitle(job) {
   if (job.name) return job.name; // the name the person gave the run
   // The run list carries the playbook's name; a run made before playbooks carries only its module.

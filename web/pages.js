@@ -1,7 +1,7 @@
 // The pages around a run: starting a new one, the reusable instructions, Settings and the technical log.
 
 import {
-  attr, btn, bytes, currentPlaybook, esc, fmtTime, icon, isWarning, jobTitle, pill, playbooks, SELECT_BUTTON, state, telling,
+  attr, btn, bytes, currentPlaybook, esc, fmtTime, icon, isWarning, jobTitle, pill, playbooks, SELECT_BUTTON, state, status, telling,
 } from './core.js'; // prettier-ignore
 import { notifyNote } from './alerts.js';
 import { micButton, voiceNote } from './voice.js';
@@ -386,7 +386,8 @@ export function logPage() {
         <tr tabindex="0" data-event="${e.seq}">
           <td class="when">${fmtTime(e.timestamp)}</td>
           <td class="what">${esc(e.name)}<div>${esc(String(e.message ?? '').slice(0, 300))}</div></td>
-          <td class="small">${isWarning(e) ? '<span class="pill warn">Warning</span>' : ''}</td>
+          <td class="small">${isWarning(e) ? status('warn', 'Warning') : ''}</td>
+          <td class="small num">${e.duration_ms == null ? '' : esc(Math.round(e.duration_ms).toLocaleString()) + ' ms'}</td>
         </tr>`,
     )
     .join('');

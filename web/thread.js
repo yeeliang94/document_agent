@@ -3,7 +3,7 @@
 
 import {
   attr, baseName, btn, isDeliverable, nameHtml, duration, esc, fmtTime, icon, inGroup, isActive, isWarning, jobStatus, jobTitle, money, pill, playbooks,
-  plural, state, STATUS, storedPath,
+  outputStatus, plural, state, STATUS, storedPath,
 } from './core.js'; // prettier-ignore
 import { micButton, voiceNote } from './voice.js';
 import { followingHtml } from './clients.js';
@@ -577,6 +577,7 @@ function checksHtml(job) {
   if (s.totals !== undefined) add('Totals add up', !s.totals && !s.totals_problems ? 'No totals' : s.totals_problems ? plural(s.totals_problems, 'problem') : 'Passed', !s.totals_problems);
   if (s.files !== undefined) add('Every file decided', `${s.files_decided} of ${s.files}`, s.files_decided === s.files);
   if (s.rows_written != null) add('Rows with a source', `${s.rows_sourced} of ${s.rows_written}`, s.rows_sourced === s.rows_written && s.rows_written > 0);
+  if (s.figures_checked) add('Figures found where cited', `${s.figures_found} of ${s.figures_checked}`, s.figures_found === s.figures_checked);
   if (check.reviews) add('Second reviewer', check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts', true);
   if (!rows.length && check.passed) return '';
   const bad = rows.filter((r) => !r.good).length;
@@ -618,7 +619,7 @@ function reportCard(job) {
     .map(
       (a, i) => `<div class="filerow">${icon('file')}
         <button class="name" data-open="${esc(a.path)}" title="${esc(a.name)}">${typedName(a.name)}</button>
-        <span class="file-acts">${a.status === 'draft' ? pill('warn', 'Draft') : ''}
+        <span class="file-acts">${a.status === 'draft' ? outputStatus(a) : ''}
         <button class="btn ${!partial && i === 0 ? 'primary' : 'quiet'} small" data-download="${esc(a.path)}">Download</button></span></div>`,
     )
     .join('');

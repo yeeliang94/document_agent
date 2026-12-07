@@ -26,7 +26,6 @@ export function runItems() {
   let day = null;
   return state.jobs.map((j) => {
     const status = statusOf(j);
-    const [tone, label] = STATUS[status] || ['', status];
     const on = j.id === state.job?.id && ['run', 'log'].includes(state.view);
     const open = state.menu === `run:${j.id}`;
     const title = jobTitle(j);

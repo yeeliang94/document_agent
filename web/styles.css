@@ -413,6 +413,36 @@ body.loading #main {
   background: var(--accent-bg);
   color: var(--accent-fg);
 }
+/* A status as a 16px icon in a 24px box; its words are its hover hint (DESIGN.md, Colour) */
+.status {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.status.warn {
+  color: var(--warn-fg);
+}
+.status.bad {
+  color: var(--bad-fg);
+}
+.status.live {
+  color: var(--accent);
+}
+.status.live svg {
+  animation: spin 1s linear infinite;
+}
+.status:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.item .status {
+  flex: none;
+  overflow: visible;
+}
 .tag {
   font-size: var(--fs-4);
   color: var(--muted);
@@ -743,7 +773,7 @@ body.loading #main {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 32px;
 }
 .fresh {
   animation: rise 0.2s var(--ease) both;
@@ -1688,7 +1718,7 @@ button.file:hover {
   padding: 48px 32px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 32px;
 }
 .narrow {
   max-width: 704px;
@@ -2028,7 +2058,7 @@ button.file:hover {
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 32px;
 }
 .list {
   display: flex;
@@ -2041,6 +2071,12 @@ button.file:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+.list.sources h3,
+.files .list > h3 {
+  min-height: 36px;
+  padding: 0;
+  align-items: center;
 }
 .frow {
   display: flex;
@@ -2062,11 +2098,6 @@ button.file:hover {
 .list .empty {
   padding: 8px 0;
 }
-.folder {
-  color: var(--muted);
-  padding: 16px 0 4px;
-  overflow-wrap: anywhere;
-}
 .fix {
   margin: 0;
   padding: 8px 0 0 24px;
@@ -2077,29 +2108,100 @@ button.file:hover {
   overflow-wrap: anywhere;
 }
 
-/* A run with many files: compact rows, names cut in the middle, folders that fold, a find box and filter chips */
-button.frow {
+/* The Files list (DESIGN.md, "Files list row" and "Files fold"): a row is the file's button (.fopen) and its marks on
+   the right edge. The row's fill sticks out 8px; the words stay on the panel's text edge. */
+div.frow {
   min-height: 30px;
-  padding: 0 8px;
-  margin: 0 -8px;
   width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 0 8px;
   border-radius: 8px;
-  font-size: var(--fs-3);
   color: var(--text);
   transition: background 0.15s;
 }
-button.frow:hover {
+div.frow:has(> .fopen:hover) {
   background: var(--hover-grey);
 }
-button.frow:hover .name {
-  color: inherit;
-}
-button.frow[aria-current='true'] {
+div.frow:has(> .fopen[aria-current='true']) {
   background: var(--grey-bg);
 }
-button.frow.dim .name,
-button.frow.dim .ext {
+.fopen {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  text-align: left;
+  color: inherit;
+}
+.frow.dim .name,
+.frow.dim .ext,
+.fold-line.label .name {
   color: var(--muted);
+}
+/* The sources of the output row that is chosen */
+.frow.linked {
+  background: var(--accent-bg);
+}
+.frow.linked .name,
+.frow.linked .ext,
+.frow.linked .fopen > svg {
+  color: var(--accent-fg);
+}
+.marks {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* Go to the output: an arrow in a line's marks, shown on hover and keyboard focus */
+.to {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
+}
+.to svg {
+  width: 14px;
+  height: 14px;
+}
+.frow:hover .to,
+.fold-line:hover .to,
+.to:focus-visible {
+  opacity: 1;
+}
+.to:hover {
+  background: var(--grey-bg);
+  color: var(--text);
+}
+.fold-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  min-width: 0;
+}
+.fold-line .marks .count {
+  min-width: 16px;
+  text-align: right;
+}
+.fold-line.label {
+  padding: 0;
+}
+.fold-line.label .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list .inside {
+  padding-left: 16px;
 }
 .frow > svg {
   width: 14px;
@@ -2276,11 +2378,15 @@ div.frow button.name {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
-.list.agent-notes .fold {
+.list.agent-notes .fold-line {
   margin-bottom: 2px;
 }
-.list .folder {
-  padding: 8px 0 4px;
+/* In a fold line the fold takes the room left by its marks; its fill sticks out on the left only. */
+.fold-line > .fold {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin-right: 0;
 }
 
 /* Under an open file's name: sheet tabs that scroll sideways, what the agent made of the file, and Changes */
@@ -2290,6 +2396,10 @@ div.frow button.name {
   gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
+}
+/* An output's status sits at the bar's right edge, with or without sheet tabs */
+.file-bar > .status {
+  margin-left: auto;
 }
 .file-bar .tabs {
   display: flex;
@@ -2322,10 +2432,21 @@ div.frow button.name {
 .file-bar:has(.changes) {
   margin-bottom: -16px;
 }
+/* What the agent made of a source: its status icon, then its reason */
 .reason {
   color: var(--muted);
   font-size: var(--fs-3);
-  margin: -16px 0 0;
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.reason .status {
+  margin-top: -2px;
+}
+.file-bar + .reason,
+.reason + .file-bar {
+  margin-top: -16px;
 }
 .comment-btn[aria-pressed='true'],
 .comment-btn[aria-pressed='true']:hover {
@@ -3493,6 +3614,10 @@ button.chip:hover {
   }
 }
 
+/* The rows a source fed: each row a link to it */
+.came-from.used .file {
+  color: var(--accent-fg);
+}
 /* Which value of a row came from which file */
 .came-from {
   width: 100%;
@@ -4315,7 +4440,7 @@ button.chip:hover {
   .comment-btn[aria-pressed='true'],
   .seg button.on,
   .filter button.on,
-  button.frow[aria-current='true'] {
+  .fopen[aria-current='true'] {
     outline: 2px solid Highlight;
   }
 }
@@ -4347,7 +4472,7 @@ button.chip:hover {
   padding: 48px 32px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 32px;
 }
 .setup-grid {
   display: grid;

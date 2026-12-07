@@ -51,26 +51,40 @@ Use the variables, never raw hex, in new code.
 | `--bg` | `#ffffff` | Page background, popovers, dialogs |
 | `--panel` | `#f7f7f8` | Run list, Files panel, panels, settings lists, hover fill |
 | `--sheet` | `#ffffff` | Fields and controls sitting on a panel |
-| `--grey-bg` | `#ececee` | Secondary button, neutral status, a finished step's mark, the open run and the open file in a list, the message box's edge |
+| `--grey-bg` | `#ececee` | Secondary button, neutral tag, the open run and the open file in a list, the message box's edge |
 | `--hover-grey` | `#e4e4e7` | Secondary button and list rows under the pointer (text on it turns `--text`) |
 | `--hover-dark` | `#2e2e33` | Main button under the pointer |
 | `--control-edge` | `#8a8a92` | Switch when off, plan step marks, a finished stage's dot and a paused run's dot (3:1 on white and on a panel) |
 | `--scroll-hover` | `#a3a3ab` | Scroll bar under the pointer (never text) |
 | `--text` | `#1c1c1e` | Body text, main button, switch on, chosen option, toast |
-| `--muted` | `#6c6c73` | Labels, secondary text, table headers, times, file types (4.9:1 on white, 4.4:1 on the hover grey) |
+| `--muted` | `#6c6c73` | Labels, secondary text, table headers, times, file types, and the ok, paused, idle and read status icons (4.9:1 on white, 4.4:1 on the hover grey) |
 | `--accent` | `#2f6fdb` | Keyboard focus ring, selection edges in the file viewer, and the outline round a spot opened from a comment (one outline round the block, `--accent-bg` inside, never a box per cell) |
 | `--accent-fg` | `#2557b0` | Links and blue text (passes 4.5:1 on the tint too) |
-| `--accent-bg` | `#e8f0fd` | Running status, selected cells |
+| `--accent-bg` | `#e8f0fd` | Live tag, selected cells, a chosen row's sources |
 | `--line` | `#e7e7ea` | Only the cell lines of a spreadsheet in the file viewer |
 
-The colours are few on purpose: grey and black carry the tool, blue marks where the person is, and a tint appears only when something needs them. Status labels are a pale fill with dark text from the same family. Use them only where they carry meaning (see On every screen).
+The colours are few on purpose: grey and black carry the tool, blue marks where the person is, and a tint appears only when something needs them.
 
-| Status | Fill | Text | Example |
+A status (the state of a run, a file, a check or an upload) is a 16px icon, not words. Its words, with the detail behind them, are its hover hint: "Checked: all 5 checks passed", "Unclear: a photo of two payment slips…". Show one only where it carries meaning; a file the agent used as normal carries none. Two exceptions: the run list marks a run with a small dot (see Layout), and the run's own heading keeps its status as a word, because it is the page's headline.
+
+| Status | Icon | Colour | Example |
 |---|---|---|---|
-| neutral (no class, or `.ok`) | `--grey-bg` | `--text` | Finished, Checked, Current, Queued |
-| live | `--accent-bg` | `--accent-fg` | Running |
-| warn | `--warn-bg` `#fbf0dc` | `--warn-fg` `#6b4206` | Review required, Draft |
-| bad | `--bad-bg` `#fdecea` | `--bad-fg` `#b42318` | Failed |
+| ok | tick | `--muted` | Finished, Checked, Passed |
+| warn | ring with "!" | `--warn-fg` `#6b4206` | Review required, Draft, Unclear |
+| bad | ring with "x" | `--bad-fg` `#b42318` | Failed, Not added |
+| live | turning ring | `--accent` | Running, Queued to start, Checking |
+| paused | two bars | `--muted` | Paused, Needs you |
+| idle | empty ring | `--muted` | Ready, Cancelled, Not checked, Not relevant |
+| read | eye | `--muted` | A source the agent has opened, until it decides each file |
+
+Tags are the text labels that are left: a pale fill with dark text that marks an option or a version, not a state (Optional, Suggested, New, Changed, Latest, Current, Queued, Remember).
+
+| Tag | Fill | Text | Example |
+|---|---|---|---|
+| neutral (no class, or `.ok`) | `--grey-bg` | `--text` | Optional, Latest, Current, a queued message |
+| live | `--accent-bg` | `--accent-fg` | Suggested, Sending now |
+| warn | `--warn-bg` `#fbf0dc` | `--warn-fg` | The run heading's Review required and Draft |
+| bad | `--bad-bg` `#fdecea` | `--bad-fg` `#b42318` | The run heading's Failed |
 
 Green (`--ok-bg` `#e6f3e6`, `--ok-fg` `#24592a`) marks changed or added content only: changed cells, added text, the "Back" legend. A finished step's tick is neutral (`--grey-bg` fill, `--text` tick), not green.
 
@@ -86,7 +100,7 @@ Blue is never a button fill or an "on" state. Chosen, pressed and on states read
 | `--fs-1` | 0.9375rem (15px), semibold | Page title (`h1`) |
 | `--fs-2` | 0.875rem (14px), semibold | Section heading (`h2`), the result's headline |
 | `--fs-3` | 0.8125rem (13px), regular | Everything else, the app name and the Files heading included (semibold) |
-| `--fs-4` | 0.75rem (12px), regular | Status labels, times in the run list and the work log, code |
+| `--fs-4` | 0.75rem (12px), regular | Tags, hover hints, times in the run list and the work log, code |
 
 - Two weights: 400 and 600. Line height 1.55 for body, 1.4 for titles, unitless. Two exceptions: the one-line message boxes use 1.25rem, and an opened document uses 1.7 for long reading.
 - A file's own bold text shows at 700, as the file has it.
@@ -97,9 +111,9 @@ Blue is never a button fill or an "on" state. Chosen, pressed and on states read
 
 ## Space, corners, heights, depth
 
-- Spacing: 4, 8, 16, 24, 32 (and 48 for page top and bottom). 4 only inside a control or between tight list lines; 8 inside a group; 16 between items and as panel padding; 24 between groups; 32 for page sides.
-- Corners: two only. 8px for every control (buttons, fields, status labels, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles. Two exceptions: the switch, which follows the board (a rounded track with a round knob), and the step marks (the run's plan, the New run parts and the Ready to start list) and progress spinners, which are true circles so the turning ring stays round.
-- Heights: 36px for buttons, fields, segmented controls and icon buttons on pages and in dialogs; 32px for the run page's header links, the message box's icons and Send, and the Files heading's button; 30px for run-list rows and file rows; 28px for small controls (chips, tabs, filters, `.btn.small`) and list headings; 26px for a line of the work log; 24px for status labels; table headers 36px and table rows at least 44px. Anything holding text uses `min-height`, never a fixed height, so text is never cut off.
+- Spacing: 4, 8, 16, 24, 32 (and 48 for page top and bottom). 4 only inside a control or between tight list lines; 8 inside a group; 16 between items and as panel padding; 24 between the parts of one group; 32 between groups (the sections of the Files panel, the parts of a page) and for page sides.
+- Corners: two only. 8px for every control (buttons, fields, tags, status icon boxes, chips, menu items, list rows, icon buttons, dots) and 12px for every container (panels, cards, menus, popovers, dialogs). No pills and no circles mixed with rectangles. Two exceptions: the switch, which follows the board (a rounded track with a round knob), and the step marks (the run's plan, the New run parts and the Ready to start list) and progress spinners (the live status icon too), which are true circles so the turning ring stays round.
+- Heights: 36px for buttons, fields, segmented controls and icon buttons on pages and in dialogs; 32px for the run page's header links, the message box's icons and Send, and the Files heading's button; 30px for run-list rows and file rows; 28px for small controls (chips, tabs, filters, `.btn.small`) and list headings; 26px for a line of the work log; 24px for tags and status icons (a 16px icon in a 24px box); table headers 36px and table rows at least 44px. Anything holding text uses `min-height`, never a fixed height, so text is never cut off.
 - One top line: the app name, the run title and the Files heading are each a 32px line 20px from the top, so their centres meet.
 - Depth is flat. No borders and no divider lines anywhere in the app's own interface; the run list is set apart by its grey fill. Panels are `--panel` on `--bg`; fields are `--sheet` on a panel. The one shadow (`--shadow`) is for things that float: menus, popovers, dialogs.
 
@@ -131,7 +145,8 @@ Alignment is exact. A near miss of a pixel or two counts as a bug.
 - A `<select>` is drawn to the Dropdown board with `appearance: base-select`: the closed box like a field with a 16px chevron, the open list white with 12px corners, 8px padding, `--shadow` and 36px options, the chosen one on `--panel`, no tick.
 - Never `alert()`, `confirm()` or `prompt()`: ask in an app dialog.
 - A blocking dialog for deleting, overwriting or a short form (a name, the access token). These are a compact 480px card. Reading a skill or an event's details uses the wide 760px one. Everything else is a popover, a menu or inline.
-- Hover hints: write them as a `title` attribute; `tips.js` shows them in the app's style, never the system's grey box. An icon-only button also needs an `aria-label`.
+- Hover hints: write them as a `title` attribute; `tips.js` shows them in the app's style, never the system's grey box, on hover and on keyboard focus. An icon-only button also needs an `aria-label`.
+- A status icon is `role="img"` with its words as its `aria-label`. A warn or bad status takes keyboard focus (`tabindex="0"`), so its detail can be read without a mouse.
 - Reduced motion turns off animations and transitions.
 
 ## Layout
@@ -139,10 +154,10 @@ Alignment is exact. A near miss of a pixel or two counts as a bug.
 - Shell: run list on the left (240px, resizable, can collapse to a 40px rail), a grip that shows only when pointed at, then the main area. The run list sits on a `--panel` fill from top to bottom, which sets it apart from the white page without a line. Runs are grouped under Today, Yesterday and then the date, one line each: the name, then the time it started on the right. A run that is not simply finished has a small dot before its time in its status's colour (blue and breathing while it works, amber when it needs you, red when it stopped, grey when paused), named on hover. Rows turn `--hover-grey` under the pointer and the open run's row is `--grey-bg`; the menu button takes the time's place under the pointer.
 - Run page: the title, the conversation and the message box share one 720px column, centred. The Files panel is a full-height `--panel` column on the right, its text 20px in.
 - The conversation: your message, then the agent's work folded to one muted line ("Worked for 1m 43s", or "Working" while it goes). Opened, it lists the stages (a dot, the name, what it did, how long), each opening to its steps, one line each, cut short with the full text on hover. Status lines and scripts that never said what they were for stay in the Technical log, which a link under the work names. Then the result: the headline, the report, and a card with the file, Download and its checks folded to "4 checks passed". While the run works, the header shows no status label: the work's own line says "Working". Other states (Queued, Pausing, Paused, Needs you, Wrapping up, Stopped) are named in the header.
-- The Files panel, in the order a person looks: Result (what the run made), Your files (the template first, marked Template, then the sources; with many files a find box, filters and folders), then Agent's notes folded at the bottom. Each file is a thin page outline and its name, the type muted after it.
+- The Files panel, in the order a person looks, its sections 32px apart: Result (what the run made), Your files (the template first, marked Template, then the sources; with many files a find box, and when the agent named records, By voucher or By folder), then Agent's notes folded at the bottom. Each file is a thin page outline and its name, the type muted after it. A source shows a status icon only when it needs a look: unclear (with the reason on hover), or read by the agent while it has not yet decided every file. A file set aside as not relevant is greyed. A record that fed the output has an arrow to its rows. An opened source leads with its status and reason, offers Tell the agent when unclear, and lists the rows it fed; a chosen output row lists the files it came from.
 - An open file's comments sit under it: they take what they need up to 45% of the panel and scroll inside. A grip above them (shown when pointed at) drags the share up or down, and the Comments heading is a fold that shrinks them to one line. Both are kept in this browser.
-- Pages: `.narrow` (704px max) for forms and settings, `.wide` (1104px max) for tables and files. 48px top and bottom, 32px sides, 24px between sections.
-- New run (`.setup`) fills the width up to 1680px: four numbered parts in two columns (goal and source files, then playbook and output) and a 288px start panel on the right that stays in view. Below 1280px wide the parts stack in one column. Optional parts carry an "Optional" status label beside their heading or label, not a note elsewhere. The Playbook part's heading names its box (no second label); with a Client row, the Playbook and Client boxes are both the 220px picker width so they line up. The labels in a part share one width (at least 88px), so boxes that give way in a narrow column still start on one edge.
+- Pages: `.narrow` (704px max) for forms and settings, `.wide` (1104px max) for tables and files. 48px top and bottom, 32px sides, 32px between sections.
+- New run (`.setup`) fills the width up to 1680px: four numbered parts in two columns (goal and source files, then playbook and output) and a 288px start panel on the right that stays in view. Below 1280px wide the parts stack in one column. Optional parts carry an "Optional" tag beside their heading or label, not a note elsewhere. The Playbook part's heading names its box (no second label); with a Client row, the Playbook and Client boxes are both the 220px picker width so they line up. The labels in a part share one width (at least 88px), so boxes that give way in a narrow column still start on one edge.
 - Panels grow to fill the space. A panel scrolls only when its content truly exceeds the window.
 - Side-by-side panels share the same top line for their headers.
 - Desktop only, in Chrome and Edge. Do not design or test for phone widths, Firefox or Safari.
@@ -159,8 +174,9 @@ One component per job. Reuse the class before making a new one.
 | Destructive confirm | `.btn.danger` | Red fill, only inside a confirm dialog. Its label names the thing: "Delete run", "Remove skill". |
 | Cancel in a dialog | `.btn.quiet` | Grey fill, left of the main button. |
 | Small action | `.btn.small` | 28px high. |
-| Icon action | `.icon-btn` (and the microphone, `.mic`) | 36px square, 8px corners, `--grey-bg` fill, `--hover-grey` on hover. In the message box and the Files heading they have no fill and are 32px. Icons appear only on buttons and before a file's name. |
-| Status | `.pill` + `.ok` / `.warn` / `.bad` / `.live` | 24px high, 8px corners, 12px text. |
+| Icon action | `.icon-btn` (and the microphone, `.mic`) | 36px square, 8px corners, `--grey-bg` fill, `--hover-grey` on hover. In the message box and the Files heading they have no fill and are 32px. Icons appear only on buttons, before a file's name and as status icons. |
+| Status | `status(tone, words)` → `.status` + `.ok` / `.warn` / `.bad` / `.live` / `.paused` / `.idle` / `.read` | 16px icon in a 24px box; words in the hover hint. See Colour. |
+| Tag | `.pill` + `.ok` / `.warn` / `.bad` / `.live` | 24px high, 8px corners, 12px text. Only for options and versions, and the run heading's status. |
 | Banner | `.notice` (`.bad` for errors) | 8px corners, 8px by 16px padding, warn tint by default. A voice problem (`.voice-note`) has the same shape. |
 | On/off setting | `.switch` | Grey when off, black when on. |
 | Pick from a list | `<select class="field">` starting with `${SELECT_BUTTON}` | See Accessibility: drawn to the Dropdown board. The button shows the chosen name, cut short with "…" beside the arrow. |
@@ -170,6 +186,11 @@ One component per job. Reuse the class before making a new one.
 | Text input on a panel | `.field` or `.row input` | White fill, no border, 8px corners, 36px. |
 | Big text | `.box` with a textarea | Panel fill, no border, no padding of its own, grows with what is written (no drag handle), then scrolls; the playbook instructions box keeps Save in view. |
 | Search box | `input type="search"` | No browser clear button. |
+| Files list row | `.frow` | 30px: a thin page outline, the name (one button, `.fopen`) with its type muted after it, then marks on the right edge (`.marks`: a status icon, the arrow to the output, a count). |
+| Files fold | `.fold-line` > `.fold` | 28px, muted: the name, its arrow on hover and once open, then marks and a count on the right edge. Folders, the agent's records and Agent's notes. Inside (`.inside`) rows sit 16px in. Never more than one level: deeper folders and a record's parts are grey heading lines (`.fold-line.label`). |
+| Group the sources | `.chips` under the find box | "By voucher" (the word the agent gives) and "By folder". Shown only when the agent named records. |
+| Go to the output | arrow icon (`.to`) in a row's marks | 24px, muted, shown on hover and keyboard focus, grey fill on hover. Its hint names the rows; a click opens the output there. |
+| A row's sources | `.frow.linked` | `--accent-bg` fill and `--accent-fg` name on the sources of the output row that is chosen, in the list beside a file at full screen. |
 | Data table | `.table` | No lines. Muted headers 36px high, rows at least 44px; the row under the pointer gets a grey fill with 8px corners. |
 | Key facts | `.facts` | Grid of label and value pairs on a panel. |
 | A numbered part of a form | `.setup-step` | Panel with a step mark (number, then a tick once filled in), a heading and its controls. |
