@@ -9,6 +9,8 @@ ACTIVE = frozenset({'running', 'queued', 'pausing'})
 FINISHED = frozenset({'completed', 'partial'})
 STARTABLE = frozenset({'ready', 'paused', 'failed', 'cancelled', 'partial'})
 PAUSABLE = frozenset({'running', 'queued'})
+# A run that stopped before it finished; it shows the stopped card, not a result.
+STOPPED = frozenset({'failed', 'paused', 'cancelled'})
 # A message to a run that is going is delivered between its steps (or at once, when the user asks). A message to a run
 # that has stopped, a completed one included, starts it again to act on it. A run waiting for an answer needs the
 # answer first.
@@ -25,6 +27,7 @@ GROUPS = {
     'finished': FINISHED,
     'startable': STARTABLE,
     'pausable': PAUSABLE,
+    'stopped': STOPPED,
     'accepts_messages': ACCEPTS_MESSAGES,
     'accepts_comments': ACCEPTS_COMMENTS,
     'idle': IDLE,

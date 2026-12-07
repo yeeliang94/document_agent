@@ -313,9 +313,10 @@ function groupsHtml(job, { rail = false } = {}) {
   const outputs = (job.artifacts || []).filter((a) => !HIDDEN_OUTPUTS.includes(a.name));
   const made = outputs.filter((a) => isDeliverable(a.name));
   const notes = outputs.filter((a) => isNote(a.name));
-  // A checked output is marked once, in the conversation; only a draft is marked here.
-  const mark = (a) => (rail || a.status !== 'draft' ? '' : outputStatus(a));
   const template = (job.files || []).find((f) => f.role === 'template');
+  // A draft is marked once, in the result card. Only a finished run has one: a run that stopped, waits for an answer
+  // or is working again marks its draft here instead.
+  const mark = (a) => (!rail && a.status === 'draft' && !inGroup('finished', job.status) ? outputStatus(a) : '');
   const open = state.openFolders.has(NOTES);
   const kept = notes.length
     ? `<div class="list agent-notes">${foldRow(NOTES, "Agent's notes", open, count(notes.length))}${open ? inside(notes.map((a) => row(a.path, a.name)).join('')) : ''}</div>`
@@ -596,10 +597,12 @@ function tabsHtml(view) {
 
 function viewerHtml(view) {
   const decision = decisionOf(view.path);
+  // What the agent made of a source: its reason led by its status, a way to tell the agent about a file it could not
+  // place, and below the file the rows it fed. An output's Draft mark lives in the result card; when that card is not
+  // on screen (the file at full screen, or a run with no result card), the open draft carries it beside its tabs.
   const artifact = (state.job.artifacts || []).find((a) => a.path === view.path);
-  // What the agent made of this file. An output: its status beside the sheet tabs. A source: its reason led by its
-  // status, a way to tell the agent about a file it could not place, and below the file the rows it fed.
-  const mark = !decision && artifact ? outputStatus(artifact) : '';
+  const hidden = state.full || !inGroup('finished', state.job.status);
+  const mark = !decision && artifact?.status === 'draft' && hidden ? outputStatus(artifact) : '';
   let reason = '';
   if (decision) {
     const words = `<span>${esc(decision.reason || decision.label)}</span>`;
@@ -627,7 +630,7 @@ function viewerHtml(view) {
         <button class="btn quiet small" data-pick-version="latest">Back to latest</button></div>`
     : '';
   const loaded = view.data && !view.error;
-  // Under the file's name: the sheet tabs, what the agent made of the file, and the Changes switch.
+  // Under the file's name: the sheet tabs, a draft's mark when the result card is out of sight, and the Changes switch.
   const tabs = loaded ? tabsHtml(view) : '';
   const changes = loaded ? changesBarHtml(view) : '';
   const bar = tabs || mark || changes ? `<div class="file-bar">${tabs}${mark}${changes}</div>` : '';

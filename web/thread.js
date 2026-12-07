@@ -113,7 +113,7 @@ export function threadItems() {
   const ending = events.findLast((e) => ENDINGS.includes(e.name));
   const settled = ending && ending.name === 'job.' + job.status ? ending.seq : -1;
   // A run's last pause or stop is said by the stopped card instead.
-  const stoppedAt = STOPPED.includes(job.status) && !job.legacy ? events.findLast((e) => e.name === 'job.' + job.status)?.seq : -1;
+  const stoppedAt = inGroup('stopped', job.status) && !job.legacy ? events.findLast((e) => e.name === 'job.' + job.status)?.seq : -1;
   const asked = job.status === 'waiting' ? events.findLast((e) => e.type === 'question' || e.name === 'engine.question.asked') : null;
   const near = nearLimits(); // drawn as one card, where the first of them came in
 
@@ -504,7 +504,6 @@ function questionCard(q) {
 
 // A run that stopped: what happened in a sentence, how far the saved work goes, and the ways back. The raw error is
 // folded away under it, for whoever looks into it.
-const STOPPED = ['failed', 'paused', 'cancelled'];
 
 function rawDetail(job) {
   if (!job.error_detail || job.error_detail === job.error) return '';
@@ -655,7 +654,7 @@ function sourcesHtml(sources) {
 function endCard(job) {
   const status = job.status;
   if (status === 'waiting' && job.question) return questionCard(job.question);
-  if (STOPPED.includes(status) && !job.legacy) return stoppedCard(job);
+  if (inGroup('stopped', status) && !job.legacy) return stoppedCard(job);
   if (status === 'failed') return `<div class="card bad"><p>${esc(job.error || 'The run stopped.')}</p>${checksHtml(job)}</div>`;
   return inGroup('finished', status) ? reportCard(job) : '';
 }
