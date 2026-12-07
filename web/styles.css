@@ -2399,7 +2399,7 @@ div.frow button.name {
   margin-right: 0;
 }
 
-/* Under an open file's name: sheet tabs that scroll sideways, what the agent made of the file, and Changes */
+/* Under an open file's name: sheet tabs that scroll sideways, and Changes */
 .file-bar {
   display: flex;
   align-items: center;
@@ -2434,7 +2434,7 @@ div.frow button.name {
   margin-left: auto;
 }
 /* With the Changes switch, the bar sits close above the sheet it describes. The whole bar moves, not the switch
-   alone, so the switch stays level with the sheet tabs and the Draft tag beside it. */
+   alone, so the switch stays level with the sheet tabs. */
 .file-bar:has(.changes) {
   margin-bottom: -16px;
 }

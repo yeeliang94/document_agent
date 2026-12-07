@@ -2,7 +2,7 @@
 
 import {
   api, attr, baseName, HIDDEN_OUTPUTS, isDeliverable, isNote, nameHtml, blobUrl, esc, extension, fileUrl, icon, inGroup, isActive, jobUrl, sources,
-  state, status, storedPath,
+  outputStatus, state, status, storedPath,
 } from './core.js'; // prettier-ignore
 import {
   barHtml, blockCells, canComment, changedSpots, columnName, commenting, isBox, pendingHtml, pin, pinsOn, sentHtml, sentPin, sentPinsOn,
@@ -314,12 +314,15 @@ function groupsHtml(job, { rail = false } = {}) {
   const made = outputs.filter((a) => isDeliverable(a.name));
   const notes = outputs.filter((a) => isNote(a.name));
   const template = (job.files || []).find((f) => f.role === 'template');
+  // A draft is marked once, in the result card. A run that stopped early has no result card, so its draft is
+  // marked here instead.
+  const mark = (a) => (rail || a.status !== 'draft' || inGroup('finished', job.status) ? '' : outputStatus(a));
   const open = state.openFolders.has(NOTES);
   const kept = notes.length
     ? `<div class="list agent-notes">${foldRow(NOTES, "Agent's notes", open, count(notes.length))}${open ? inside(notes.map((a) => row(a.path, a.name)).join('')) : ''}</div>`
     : '';
   return `
-    <div class="list"><h3>Result</h3>${made.length ? made.map((a) => row(a.path, a.name)).join('') : '<div class="empty">No result yet.</div>'}</div>
+    <div class="list"><h3>Result</h3>${made.length ? made.map((a) => row(a.path, a.name, { right: mark(a) })).join('') : '<div class="empty">No result yet.</div>'}</div>
     ${sourcesHtml({ rail, template })}
     ${kept}`;
 }
