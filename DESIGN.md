@@ -181,7 +181,8 @@ One component per job. Reuse the class before making a new one.
 | Tag | `.pill` + `.ok` / `.warn` / `.bad` / `.live` | 24px high, 8px corners, 12px text. Only for options and versions, and the run heading's status. |
 | Banner | `.notice` (`.bad` for errors) | 8px corners, 8px by 16px padding, warn tint by default. A voice problem (`.voice-note`) has the same shape. |
 | On/off setting | `.switch` | Grey when off, black when on. |
-| Pick from a list | `<select class="field">` starting with `${SELECT_BUTTON}` | See Accessibility: drawn to the Dropdown board. The button shows the chosen name, cut short with "…" beside the arrow. |
+| Pick from a list in a form | `<select class="field">` starting with `${SELECT_BUTTON}` | See Accessibility: drawn to the Dropdown board. The button shows the chosen name, cut short with "…" beside the arrow. Used where it sits among fields: New run (Playbook, Client) and the New playbook dialog. |
+| Pick from a list in a toolbar | `.picker` opening a `.drop` | The chosen name and a small arrow, no fill until hovered or open, 28px. Used where it sits among icon buttons and tabs: an open file's Version and Compare with. The owner chose this quiet look on 7 Dec 2026; do not turn it into a field box. |
 | Pick one of a few | `.seg` | White track, chosen option black, 36px. |
 | Small whole number | `.stepper` | Minus, value, plus, 36px. |
 | Settings list | `.rows` > `.row` | Label left in `--muted`, control right, no line between rows. A label never explains itself in brackets: where 0 turns a limit off, the unit beside the number says so ("never", "no limit"). Numbers end on the right with their unit after them, prices too ("0.40 USD"). A list row's name (`.name`) reads in `--text`. |
@@ -230,7 +231,7 @@ Every screen change is checked in the browser in each state it has: each page, d
 
 Found on 4 Dec 2026 and in the full screen check on 6 Dec 2026. Each needs a prototype and the owner's approval before the app changes. Remove a line when it is fixed.
 
-- The Version and Compare-with menus are a 28px picker, not the 36px dropdown.
+None at the moment.
 
 ## How screen work runs
 
