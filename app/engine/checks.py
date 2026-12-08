@@ -213,14 +213,20 @@ def align(template_sheet, output_sheet) -> Alignment:
     missing = [n for n in sorted(before) if n not in rows]
     alignment = Alignment(rows, written, missing, before, after)
     alignment.cleared = _cleared(alignment)
-    alignment.written -= alignment.cleared
     return alignment
 
 
 def _sourced(alignment: Alignment) -> set[int]:
     """The written rows that need sources: all but rows of formulas only (a total, a balance carried down), which are
-    worked out from other rows rather than taken from a document."""
-    return {o for o in alignment.written if not all(_formula(v) for v in alignment.after[o].values())}
+    worked out from other rows rather than taken from a document, and template rows that only had values taken out,
+    which hold nothing the agent put in."""
+    rows = alignment.written - alignment.cleared
+    return {o for o in rows if not _formulas_only(alignment.after[o].values())}
+
+
+def _formulas_only(values) -> bool:
+    values = [v for v in values if v is not None]
+    return bool(values) and all(_formula(v) for v in values)
 
 
 def _label(value) -> bool:
@@ -233,8 +239,9 @@ def _label(value) -> bool:
 def _cleared(alignment: Alignment) -> set[int]:
     """Output rows that are a template row with some of its values taken out, nothing put in, and only labels left,
     such as a copied "Prepared by:" row whose old name and date were cleared. Clearing writes nothing, so these rows
-    need no sources and are not records; that the template row is no longer as it was is still listed as a template
-    change. A row that keeps a figure (an amount, a date) is a record, and stays a row the agent wrote."""
+    need no sources; that the template row is no longer as it was is still listed as a template change. They stay rows
+    the agent wrote for everything else: a data row whose figure was cleared is an incomplete record, which the job's
+    rules and the template's own cell rules still read."""
     found, pointer = set(), 0
     candidates = sorted(o for o in alignment.written if all(_label(v) for v in alignment.after[o].values()))
     for t in alignment.missing:
@@ -599,7 +606,7 @@ def check_deliverable(outputs: Path, deliverable: Deliverable, job_rules) -> Del
         written = {title: rows for title, a in alignments.items() if (rows := _sourced(a))} | template.added
         # The template's own rows (instructions, labels, totals) are not records, so the job's rules skip them, and a
         # rule's header row is wherever the template's header row now sits.
-        skip = {title: (set(a.rows.values()) | a.cleared) - a.written for title, a in alignments.items()}
+        skip = {title: set(a.rows.values()) - a.written for title, a in alignments.items()}
         rules = [
             {**r, 'header_row': alignments[r['sheet']].start(r.get('header_row', 1))} if r.get('sheet') in alignments
             else r
@@ -617,8 +624,9 @@ def check_deliverable(outputs: Path, deliverable: Deliverable, job_rules) -> Del
     for sheet in deliverable.format.get('sheets', []):
         if sheet['name'] in wb.sheetnames:
             _, rows = table(wb[sheet['name']], sheet.get('header_row', 1))
-            if rows:
-                written[sheet['name']] = {n for n, _ in rows}
+            # A row of formulas only (a total) is worked out from the other rows, so it needs no source.
+            if found := {n for n, cells in rows if not _formulas_only(cells.values())}:
+                written[sheet['name']] = found
     return DeliverableCheck(issues + check_rules(wb, rules, deliverable.name), [], written)
 
 

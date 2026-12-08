@@ -776,7 +776,7 @@ async def ask_user(ctx: RunContextWrapper[Job], question: str, choices: list[Cho
 
 async def ask(job: Job, question: str, choices=(), evidence=()) -> str:
     if len(job.answerer.log) >= getattr(job, 'max_questions', MAX_QUESTIONS):
-        return (
+        return NotAnswered(
             'The question limit for this job is used up. Settle the point only if the documents support one answer. '
             'Otherwise do not guess: leave it unresolved, and record it with its options in notes.md and open_questions.'
         )

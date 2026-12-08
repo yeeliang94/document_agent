@@ -1002,6 +1002,7 @@ def test_a_file_sent_as_a_run_restarts_is_in_its_packet(tmp_path, monkeypatch):
 
 def test_the_questions_limit_is_a_setting_the_run_keeps_to(tmp_path, monkeypatch):
     from app.engine.agent import ask
+    from app.engine.jobspec import NotAnswered
 
     async def behaviour(outputs, **_):
         write_output(outputs)
@@ -1028,7 +1029,9 @@ def test_the_questions_limit_is_a_setting_the_run_keeps_to(tmp_path, monkeypatch
 
     events = SimpleNamespace(event=lambda *a, **k: None)
     job = SimpleNamespace(store=events, answerer=Answerer(), waits=0, clock=None, held=(), max_questions=1)
-    assert 'limit for this job is used up' in asyncio.run(ask(job, 'And the start date?'))
+    refused = asyncio.run(ask(job, 'And the start date?'))
+    assert 'limit for this job is used up' in refused
+    assert isinstance(refused, NotAnswered)  # not an answer, so ask_user gives it no number to cite
     job.max_questions = 2
     assert asyncio.run(ask(job, 'And the start date?')) == 'Yes' and asked == ['And the start date?']
 

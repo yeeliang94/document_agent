@@ -9,7 +9,8 @@ import json
 
 from openpyxl import Workbook, load_workbook
 
-from app.engine.checks import PROVENANCE, check_provenance, check_template
+from app.engine.checks import PROVENANCE, _sourced, check_deliverable, check_provenance, check_template
+from app.engine.jobspec import Deliverable
 
 
 def _month(ws, name, opening, description, lines, preparer='Aina', checker='Reviewed by:'):
@@ -98,8 +99,38 @@ def test_clearing_a_template_row_is_still_a_listed_change(tmp_path):
     out['Jul']['B8'] = None  # the preparer's name taken out
     out.save(tmp_path / 'out.xlsx')
     result = check_template(load_workbook(tmp_path / 'out.xlsx'), tmp_path / 'template.xlsx')
-    assert result.alignments['Jul'].written == set()
+    jul = result.alignments['Jul']
+    assert jul.cleared == {8} and _sourced(jul) == set()  # the row needs no source
     assert any('template row 8' in line for line in result.changes)
+
+
+def test_a_record_whose_figure_was_cleared_is_still_held_to_the_rules(tmp_path):
+    template = Workbook()
+    template.active.title = 'Staff'
+    template.active.append(['Name', 'Salary'])
+    template.active.append(['Aina', 3000])
+    template.save(tmp_path / 'template.xlsx')
+    out = tmp_path / 'out'
+    out.mkdir()
+    book = load_workbook(tmp_path / 'template.xlsx')
+    book['Staff']['B2'] = None  # the salary taken out, the name left
+    book.save(out / 'staff.xlsx')
+    rule = {'type': 'required', 'sheet': 'Staff', 'columns': ['Salary']}
+    found = check_deliverable(out, Deliverable('staff.xlsx', template=tmp_path / 'template.xlsx'), [rule])
+    assert any('Salary' in issue for issue in found.issues)
+
+
+def test_a_total_needs_no_source_in_a_workbook_built_without_a_template(tmp_path):
+    book = Workbook()
+    book.active.title = 'Claims'
+    book.active.append(['Name', 'Amount'])
+    book.active.append(['Aina', 10])
+    book.active.append(['Lim', 20])
+    book.active.append([None, '=SUM(B2:B3)'])
+    book.save(tmp_path / 'claims.xlsx')
+    shape = {'sheets': [{'name': 'Claims', 'columns': [{'name': 'Name'}, {'name': 'Amount'}]}]}
+    found = check_deliverable(tmp_path, Deliverable('claims.xlsx', format=shape), [])
+    assert found.written == {'Claims': {2, 3}}
 
 
 def _provenance(tmp_path, sources, answers=0):

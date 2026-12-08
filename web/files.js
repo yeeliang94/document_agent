@@ -503,7 +503,13 @@ export function proofHtml() {
   );
   // Sources no value was found in (a picture, a scan), and cited files that are not among the uploads.
   for (const path of left) rows.push(line('Other source', '', `${file(path)} ${placeHtml(path)}`));
-  for (const c of cited.filter((c) => !storedPath(c.path))) rows.push(line('Other source', '', `<span>${esc(c.path)}</span>`));
+  // An answer the user gave, shown with the question it answers; the number counts the answered questions from 1.
+  const answered = (state.job?.engine_questions || []).filter((q) => !q.unanswered);
+  for (const c of cited.filter((c) => c.question != null)) {
+    const q = answered[c.question - 1];
+    rows.push(line(`Your answer ${c.question}`, '', q ? `<span>${esc(q.answer)}</span> <span class="where">${esc(q.question)}</span>` : '<span class="where">Not found in this job</span>'));
+  }
+  for (const c of cited.filter((c) => c.question == null && !storedPath(c.path))) rows.push(line('Other source', '', `<span>${esc(c.path)}</span>`));
   return `${head}<table class="came-from">${rows.join('')}</table>`;
 }
 
