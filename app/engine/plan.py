@@ -111,9 +111,9 @@ def reminder(job) -> str:
 
 # --- Summaries of the agent's thinking -------------------------------------------------------------------------
 
-# The Settings value, and what OpenAI is asked for. Short and detailed both ask for a summary; the app shows the first
-# paragraph of each for "short", since not every model offers OpenAI's own concise summary.
-SUMMARY = {'off': None, 'short': 'auto', 'detailed': 'detailed'}
+# The Settings value, and what OpenAI is asked for. The run screen shows only each summary's heading, so "auto" is
+# enough. 'short' and 'detailed' are the values the setting had before, for a run started then and continued now.
+SUMMARY = {'off': None, 'on': 'auto', 'short': 'auto', 'detailed': 'detailed'}
 HEADING = re.compile(r'^\s*\*\*(.+?)\*\*\s*')
 TITLE_CHARS = 90
 

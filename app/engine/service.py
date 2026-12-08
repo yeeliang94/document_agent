@@ -29,7 +29,7 @@ from . import plan as plans
 from . import report as finish
 from .agent import FRESH_LINE, Control, brief, run_job
 from .endpoint import Settings as Endpoint
-from .jobspec import DEFAULT_ANSWER, Answerer, Deliverable, JobSpec
+from .jobspec import DEFAULT_ANSWER, Answerer, Deliverable, JobSpec, NotAnswered
 from .pastruns import PAST_LIMIT, past_files
 
 POLL_SECONDS = 1.0
@@ -561,7 +561,10 @@ def _still_holds(job: dict, new, fresh: bool = False) -> list[str]:
         )
     asked = job.get('engine_questions') or []
     if asked:
-        parts.append("Questions you asked and the user's answers:\n" + '\n'.join(_asked(q) for q in asked))
+        parts.append(
+            "Questions you asked and the user's answers, numbered as a row that rests on one cites it "
+            '({"question": n}):\n' + '\n'.join(_asked(q, n) for n, q in enumerate(asked, 1))
+        )
     if new and fresh:
         parts.append('New from the user since that run ended. Take it into account as you do the job:\n' + '\n'.join(new))
     elif new:
@@ -587,9 +590,9 @@ def shown_issues(issues: list[str], limit: int = 10) -> list[str]:
     return issues[:limit] + ([f'... and {more} more.'] if more > 0 else [])
 
 
-def _asked(q: dict) -> str:
-    """One earlier question for the resume card, with the evidence and choices the user saw beside it."""
-    lines = [f'- Q: {q["question"]}']
+def _asked(q: dict, n: int) -> str:
+    """One earlier question for the resume card, numbered, with the evidence and choices the user saw beside it."""
+    lines = [f'- Q{n}: {q["question"]}']
     lines += [f'  Evidence: {e.get("value")} ({", ".join(filter(None, [e.get("file"), e.get("where")]))})'
               for e in q.get('evidence') or []]  # fmt: skip
     lines += [f'  Choice: {c.get("label")}' + (' (you suggested this)' if c.get('suggested') else '')
@@ -713,10 +716,10 @@ class SandboxEngine:
 
         async def ask(question: str, details: dict) -> str:
             if job.get('replay'):  # a replayed test has nobody to ask; the agent decides and notes it
-                return DEFAULT_ANSWER
+                return NotAnswered(DEFAULT_ANSWER)
             async with one_question:
                 if control.waiting:  # an earlier question is already parked for the user
-                    return (
+                    return NotAnswered(
                         'Another question is waiting for the user. End your turn now; the job resumes with the answer.'
                     )
                 return await ask_one(question, details)
@@ -734,13 +737,13 @@ class SandboxEngine:
 
             store.mutate(job_id, post)
             if stopped:
-                return 'The user stopped the job. End your turn now.'
+                return NotAnswered('The user stopped the job. End your turn now.')
             deadline = time.monotonic() + options['question_wait_minutes'] * SECONDS_PER_MINUTE
             try:
                 while True:
                     current = store.get(job_id)
                     if current['status'] == 'cancelled':
-                        return 'The user cancelled the job. End your turn now.'
+                        return NotAnswered('The user cancelled the job. End your turn now.')
                     if current.get('answer'):
                         answer = current['answer']
                         store.mutate(job_id, lambda j: (take_answer(j), j.update(status='running')))
@@ -753,7 +756,7 @@ class SandboxEngine:
                 control.waiting = True
                 raise
             control.waiting = True
-            return (
+            return NotAnswered(
                 'The user has not answered yet, and this sandbox will not be kept. The job resumes with their answer '
                 'in a fresh one, which starts from your saved outputs and notes.md. So first write in notes.md what '
                 'you found, what you decided and what is still open, and call save_outputs (problems it lists can '

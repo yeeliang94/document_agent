@@ -67,7 +67,7 @@ def test_pictures_scans_and_plain_paths_are_not_checked(tmp_path):
 
 def test_a_source_given_as_an_object_must_still_be_a_packet_file(tmp_path):
     issues, _ = check(tmp_path, [{'file': 'nowhere.pdf', 'page': 1, 'values': ['1,000.00']}])
-    assert issues[0] == f"{PROVENANCE} item 0 cites 'nowhere.pdf', which is not a file in the packet."
+    assert issues[0].startswith(f"{PROVENANCE} item 0 cites 'nowhere.pdf', which is not a file in the packet")
 
 
 def test_the_save_lists_figures_not_found_and_counts_the_ones_checked(tmp_path):

@@ -205,10 +205,19 @@ def _stored_finder(paths: list[str]):
     return stored_file
 
 
+def _source(given, stored_file) -> dict:
+    """One cited source as the preview shows it. An answer the user gave keeps its number, as {question: n}."""
+    asked = given.get('question') if isinstance(given, dict) else None
+    if isinstance(asked, int) and not isinstance(asked, bool):
+        return {'question': asked, 'path': '', 'page': None, 'values': []}
+    return {'path': stored_file(source_file(given)), 'page': source_page(given), 'values': source_values(given)}
+
+
 def provenance(outputs: Path, paths: list[str]) -> list[dict]:
     """The agent's record of where its rows came from, with each source as the stored upload it means: {file, sheet,
-    rows, later, sources: [{path, page, values}]}. A source given as a plain path has no page and no values. `rows`
-    are the rows a preview shows; `later` the ranges past them, as [first, last], so no row is ever dropped."""
+    rows, later, sources: [{path, page, values}]}, with question: n added for the user's answer to a question. A
+    source given as a plain path has no page and no values. `rows` are the rows a preview shows; `later` the ranges
+    past them, as [first, last], so no row is ever dropped."""
     try:
         records = json.loads((outputs / PROVENANCE).read_text(encoding='utf-8'))
     except (OSError, ValueError):
@@ -220,14 +229,15 @@ def provenance(outputs: Path, paths: list[str]) -> list[dict]:
             ranges = row_ranges(record['rows'])
             rows = sorted({n for low, high in ranges for n in range(low, min(high, MAX_ROWS) + 1)})
             later = sorted([max(low, MAX_ROWS + 1), high] for low, high in ranges if high > MAX_ROWS)
-            sources = [
-                {'path': stored_file(source_file(s)), 'page': source_page(s), 'values': source_values(s)}
-                for s in record['sources']
-            ]
+            sources = [_source(s, stored_file) for s in record['sources']]
             out.append({'file': str(record['file']), 'sheet': record['sheet'], 'rows': rows, 'later': later, 'sources': sources})
         except (KeyError, TypeError, ValueError):
             continue
     return out
+
+
+def _place(source: dict) -> tuple:
+    return source.get('question'), source['path'], source['page']
 
 
 def row_sources(outputs: Path, name: str, sheet: str | None, paths: list[str]) -> dict[str, list[dict]]:
@@ -240,7 +250,7 @@ def row_sources(outputs: Path, name: str, sheet: str | None, paths: list[str]) -
         for row in record['rows']:
             known = found.setdefault(str(row), [])
             for source in record['sources']:
-                same = next((k for k in known if (k['path'], k['page']) == (source['path'], source['page'])), None)
+                same = next((k for k in known if _place(k) == _place(source)), None)
                 if same is None:
                     known.append({**source, 'values': list(source['values'])})
                 else:

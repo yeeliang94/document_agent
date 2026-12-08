@@ -152,6 +152,20 @@ def test_an_output_sheet_names_the_uploaded_files_behind_each_row(client):
     assert found['4'] == [{'path': source, **plain}] and found['500'] == [{'path': source, **plain}] and len(found) == 499
 
 
+def test_a_row_that_rests_on_the_users_answer_keeps_the_question_number(client):
+    job, source = upload(client, 'HR/Reports/employees.txt', b'staff')
+    outputs = client.root / 'jobs' / job['id'] / 'outputs'
+    outputs.mkdir(exist_ok=True)
+    (outputs / 'filled.xlsx').write_bytes(workbook_bytes())
+    sheet = get(client, job, 'outputs/filled.xlsx').json()['sheet']
+    sources = [{'question': 1}, {'question': 2}, 'HR/Reports/employees.txt']
+    (outputs / 'provenance.json').write_text(json.dumps([{'file': 'filled.xlsx', 'sheet': sheet, 'rows': '2', 'sources': sources}]))
+    found = get(client, job, 'outputs/filled.xlsx').json()['row_sources']['2']
+    answer = {'path': '', 'page': None, 'values': []}
+    # Two answers stay two sources, each with its number, beside the file.
+    assert found == [{'question': 1, **answer}, {'question': 2, **answer}, {'path': source, 'page': None, 'values': []}]
+
+
 def test_a_row_source_can_say_the_page_and_the_figures_read_there(client):
     job, source = upload(client, 'Claims/receipt.jpeg', b'not really a picture')
     outputs = client.root / 'jobs' / job['id'] / 'outputs'

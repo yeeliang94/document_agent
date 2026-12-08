@@ -138,7 +138,7 @@ def test_the_plan_is_kept_on_the_job_and_carried_into_a_continued_run_but_not_a_
         names = {e['name']: e for e in client.get(url + '/events').json()}
         assert names['engine.plan.updated']['message'] == 'Made a plan: 1 of 2 done'
         assert names['engine.stage.changed']['stage'] == 'reading'
-        assert run.calls[0].options['plan'] is None and run.calls[0].options['thinking'] == 'short'
+        assert run.calls[0].options['plan'] is None and run.calls[0].options['thinking'] == 'on'
         wait_for_runner_idle(client)
         run.behaviour = again
         assert client.post(url + '/resume').status_code == 200
@@ -153,7 +153,7 @@ def test_the_plan_is_kept_on_the_job_and_carried_into_a_continued_run_but_not_a_
 
 
 def test_the_thinking_setting_reaches_the_run_and_asks_for_the_summary_it_names(tmp_path, monkeypatch):
-    assert plans.SUMMARY == {'off': None, 'short': 'auto', 'detailed': 'detailed'}
+    assert plans.SUMMARY == {'off': None, 'on': 'auto', 'short': 'auto', 'detailed': 'detailed'}
     assert _settings('medium', summary='detailed').reasoning.summary == 'detailed'
     assert _settings('medium').reasoning.summary is None and _settings('medium').reasoning.effort == 'medium'
     assert _settings('none', summary='auto').reasoning is None
@@ -166,6 +166,11 @@ def test_the_thinking_setting_reaches_the_run_and_asks_for_the_summary_it_names(
     monkeypatch.setattr(service, 'run_job', run)
     with client_for(tmp_path) as client:
         assert client.put('/api/settings', json={'values': {'thinking_summaries': 'loud'}}).status_code == 400
+        # The setting is now on or off; a value kept from when it was Short or Detailed reads as on.
+        assert client.put('/api/settings', json={'values': {'thinking_summaries': 'short'}}).status_code == 400
+        with client.app.state.store.connect() as c:
+            c.execute("INSERT OR REPLACE INTO settings VALUES ('thinking_summaries', '\"detailed\"')")
+        assert client.get('/api/settings').json()['values']['thinking_summaries'] == 'on'
         client.put('/api/settings', json={'values': {'thinking_summaries': 'off'}})
         job = start_sandbox_job(client)
         wait_for_job(client, job['id'])
@@ -206,7 +211,7 @@ def test_a_summary_of_the_thinking_is_shown_by_its_heading(tmp_path, monkeypatch
         job = start_sandbox_job(client)
         wait_for_job(client, job['id'])
         shown = [e for e in client.get(f'/api/jobs/{job["id"]}/events').json() if e['name'] == 'engine.thinking']
-        assert shown[0]['message'] == 'Deciding which Singapore file is final' and shown[0]['detail'] == 'short'
+        assert shown[0]['message'] == 'Deciding which Singapore file is final' and shown[0]['detail'] == 'on'
 
 
 def test_a_request_the_service_calls_malformed_may_be_the_summary_setting():
@@ -246,7 +251,7 @@ def test_an_action_opens_with_its_code_and_what_it_printed(tmp_path, monkeypatch
 
 def test_the_settings_page_has_the_thinking_setting_with_no_helper_sentence():
     page = (WEB / 'pages.js').read_text(encoding='utf-8')
-    assert "choice('thinking_summaries', \"Show the agent's thinking\", { off: 'Off', short: 'Short', detailed: 'Detailed' })" in page
+    assert "onOff('thinking_summaries', \"Show the agent's thinking\")" in page
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='needs Node.js to run the screen code')
@@ -459,3 +464,61 @@ def test_a_gateway_that_refuses_the_cache_key_is_asked_again_without_it(tmp_path
     runs[:] = [RefusingKey(False)]
     with pytest.raises(APIError):
         asyncio.run(agent._drive(plain, 'go', official, store, lambda *_: None, QUIET_CONTROL))
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='needs Node.js to run the screen code')
+def test_the_work_shows_thinking_as_headings_and_a_failed_save_as_a_problem_until_a_save_passes():
+    script = r"""
+const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
+globalThis.sessionStorage = store();
+globalThis.localStorage = store();
+globalThis.window = { matchMedia: () => ({ matches: false }), addEventListener() {}, location: { hash: '' } };
+globalThis.document = { addEventListener() {}, querySelector: () => null };
+const { state } = await import('./core.js');
+const { threadItems, threadHtml } = await import('./thread.js');
+state.config = { statuses: { active: ['running'], finished: ['completed'], stopped: [] } };
+state.settings = { values: { thinking_summaries: 'on' } };
+let seq = 0;
+const ev = (name, more = {}) => ({ seq: ++seq, type: 'engine', run: 1, level: 'INFO', message: '', name,
+  timestamp: new Date(Date.UTC(2026, 11, 8, 0, 0, seq)).toISOString(), ...more });
+state.events = [
+  ev('engine.run.preparing'), ev('engine.run.started'), ev('engine.sandbox.ready'),
+  ev('engine.stage.changed', { stage: 'checking' }),
+  ev('engine.thinking', { parts: [{ title: 'Evaluating labels', text: 'first' }] }),
+  ev('engine.thinking', { parts: [{ title: 'Considering records', text: 'I wonder about deleted' }] }),
+  ev('engine.outputs.saved', { message: 'Saved the work; 2 problems to fix', passed: false, issues: ['a', 'b'] }),
+];
+state.job = { id: 'j', status: 'running', instructions: 'Fill it' };
+const saves = () => threadItems().flatMap((it) => it.steps || []).filter((s) => s.back).map((s) => [s.verb, s.problem]);
+const before = saves();
+state.act = threadItems().flatMap((it) => it.steps || []).find((s) => s.back).seq;
+const html = threadHtml();
+state.events.push(ev('engine.outputs.saved', { message: 'Saved the work; the checks passed', passed: true, issues: [] }));
+state.events.push(ev('engine.tool.failed', { level: 'WARN', message: 'A tool did not go through' }));
+state.act = seq;
+const plain = threadHtml();
+console.log(JSON.stringify({ before, after: saves(), emptyBox: plain.includes('<dl class="detail"></dl>') || plain.includes('class="step act flag on'),
+  heads: [...html.matchAll(/class="th-head">([^<]+)/g)].map((m) => m[1]),
+  text: html.includes('wonder'), labels: [...html.matchAll(/<dt>([^<]*)<\/dt>/g)].map((m) => m[1]),
+  started: html.match(/data-startup="startup:1"[^>]*><span class="dot"><\/span>/) !== null,
+  ticks: (html.match(/<div class="step plain"><span class="sm">/g) || []).length,
+  noCount: !html.includes('0 files') }));
+"""
+    out = subprocess.run(
+        ['node', '--input-type=module', '-e', script], cwd=WEB, capture_output=True, text=True, check=True
+    )
+    got = json.loads(out.stdout)
+    # A failed save says how many problems, marked as one until a later save passes its checks.
+    assert got['before'] == [['Saved the work: 2 problems to fix', True]]
+    assert got['after'] == [
+        ['Saved the work: 2 problems to fix', False],
+        ['Saved the work, and the checks passed', False],
+    ]
+    # Thinking shows as its heading only, and a heading with nothing done under it gives way to the next.
+    assert got['heads'] == ['Considering records'] and not got['text']
+    # An opened save names what its checks said, with no empty Files row.
+    assert got['labels'] == ['Checks']
+    # An action with nothing to show opens to nothing: no empty grey box under it.
+    assert not got['emptyBox']
+    # The start-up line is drawn like a stage, its steps with no marks, and a run that kept no file count says none.
+    assert got['started'] and got['ticks'] == 0 and got['noCount']
