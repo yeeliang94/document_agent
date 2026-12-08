@@ -249,7 +249,7 @@ class Store:
         with self.connect() as c:
             for name, value in c.execute('SELECT name, value FROM settings').fetchall():
                 if name in values:
-                    values[name] = json.loads(value)
+                    values[name] = app_settings.current(name, json.loads(value))
         return values
 
     def save_settings(self, changes):

@@ -50,9 +50,9 @@ OPTIONS = {
     'reviewer': Option(False, 'Second agent reviews the result'),
     'proof': Option('row', 'Show where each row came from', ('row', 'none')),
     'effort': Option('medium', 'Thinking depth', ('low', 'medium', 'high')),
-    # Short summaries of the lead agent's thinking above the work they led to (app/engine/plan.py). Some services do
-    # not send them; the run then shows none and carries on.
-    'thinking_summaries': Option('short', "Show the agent's thinking", ('off', 'short', 'detailed')),
+    # The headings of the lead agent's thinking above the work they led to (app/engine/plan.py); their text is kept
+    # in the Technical log. Some services do not send them; the run then shows none and carries on.
+    'thinking_summaries': Option('on', "Show the agent's thinking", ('on', 'off')),
     'sandbox_memory': Option('4g', "Agent's computer memory", ('1g', '4g', '16g')),
     'max_turns': Option(60, 'Steps per run', low=10, high=200),
     'more_steps': Option(20, 'Steps added by More steps', low=5, high=100),
@@ -96,8 +96,17 @@ OPTIONS = {
 }
 
 
+# Values a setting used to take, as they read now: kept settings are read through this, so no one has to choose again.
+RENAMED = {'thinking_summaries': {'short': 'on', 'detailed': 'on'}}
+
+
 def defaults() -> dict:
     return {name: option.default for name, option in OPTIONS.items()}
+
+
+def current(name: str, value):
+    """A kept value as the setting reads it now."""
+    return RENAMED.get(name, {}).get(value, value) if isinstance(value, str) else value
 
 
 def validate(changes: dict) -> dict:

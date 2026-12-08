@@ -61,7 +61,7 @@ export function startUp(run = latestRun()) {
 
   // doing: what the cards say it was doing when paused; fail: what they say could not be done.
   const steps = [
-    { key: 'files', what: 'Getting the files ready', doing: 'getting the files ready', fail: 'get the files ready', from: began, to: files || opening, result: files ? plural(figures(files).files || 0, 'file') : '' },
+    { key: 'files', what: 'Getting the files ready', doing: 'getting the files ready', fail: 'get the files ready', from: began, to: files || opening, result: figures(files).files != null ? plural(figures(files).files, 'file') : '' }, // older runs kept no count
     { key: 'workspace', what: reused ? 'Carrying on in your last workspace' : 'Opening the workspace', doing: 'opening the workspace', fail: 'open the workspace', from: opening, to: opened, result: reused ? 'Ready at once' : first('sandbox.opened') ? `Ready in ${duration(figures(first('sandbox.opened')).seconds * 1000)}` : '' },
     { key: 'scans', what: 'Reading scans and pictures', doing: 'reading the scans', fail: 'read the scans', from: reading || read, to: read || ready, result: scans(), pages: reading && !read ? { done: now.done || 0, all: now.pages || 0 } : null },
     { key: 'upload', what: reused ? 'Uploading what changed' : 'Uploading the files', doing: 'uploading the files', fail: 'upload the files', from: uploading, to: uploaded, result: sent() },
@@ -133,11 +133,13 @@ export function startedLine(run) {
       // The workspace's time is already on the line: its "Ready in 13s" would say it twice.
       const result = x.key === 'workspace' && took ? '' : x.result;
       const under = result ? `<span class="step-files"><span class="more">${esc(result)}</span></span>` : '';
-      return `<div class="step plain"><span class="sm">${icon('tick')}</span><span class="words">${esc(x.what)}</span>${took}${under}</div>`;
+      // Done, like every action in the work, so no mark: the words start on the same edge as the other stages' steps.
+      return `<div class="step plain"><span class="words">${esc(x.what)}</span>${took}${under}</div>`;
     })
     .join('');
-  return `<div class="stage ${open ? 'open' : ''} ${moving(key)}"><button class="stage-head" data-startup="${esc(key)}" aria-expanded="${open}">${icon('chev')}
-    <span class="name">Started in ${duration(at(s.started) - at(s.began))}</span><span class="sum">${esc(sum)}</span></button>
+  // Drawn as a stage of the work (thread.js sectionHtml): a dot, the name with its arrow, then what it came to.
+  return `<div class="stage ${open ? 'open' : ''} ${moving(key)}"><button class="stage-head" data-startup="${esc(key)}" aria-expanded="${open}"><span class="dot"></span>
+    <span class="name">Started in ${duration(at(s.started) - at(s.began))}${icon('chev')}</span><span class="sum">${esc(sum)}</span></button>
     <div class="slide"><div><div class="stage-body"><div class="acts">${lines}</div></div></div></div></div>`;
 }
 

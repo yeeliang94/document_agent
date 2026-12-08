@@ -605,6 +605,12 @@ body.loading #main {
 .stages .now {
   color: var(--text);
 }
+/* While the run goes, the stage it is in carries the live mark, as the work line does. */
+.stages .now:has(.sm) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .stages .done {
   color: var(--muted);
 }
@@ -686,7 +692,7 @@ body.loading #main {
 .plan li .step-row {
   display: flex;
   flex-wrap: wrap; /* in a narrow column a step's result moves under it rather than shrink to a few letters */
-  gap: 0 8px;
+  gap: 0 4px; /* a 20px mark and 4px: the step's words start 24px in, on the conversation's indent */
   align-items: flex-start;
   font-size: var(--fs-3);
   padding: 4px 0;
@@ -811,7 +817,6 @@ body.loading #main {
   overflow-wrap: anywhere;
 }
 .say {
-  max-width: 62ch;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   text-wrap: pretty;
@@ -839,7 +844,6 @@ body.loading #main {
   color: var(--text);
 }
 .work-head svg,
-.th-head svg,
 .stage-head .name svg {
   width: 12px;
   height: 12px;
@@ -852,9 +856,6 @@ body.loading #main {
 .work-head:hover svg,
 .work-head:focus-visible svg,
 .work-head[aria-expanded='true'] svg,
-.th-head:hover svg,
-.th-head:focus-visible svg,
-.th-head[aria-expanded='true'] svg,
 .stage-head:hover .name svg,
 .stage-head:focus-visible .name svg,
 .stage-head[aria-expanded='true'] .name svg {
@@ -868,6 +869,10 @@ body.loading #main {
 .work-head .flagged,
 .flagged {
   color: var(--warn-fg);
+}
+/* A problem count beside "Worked for" starts on the stages' summary column (144px in), so the two read as one column. */
+.work-head > span:first-child:has(+ .flagged) {
+  min-width: 136px;
 }
 .shine {
   background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);
@@ -892,19 +897,25 @@ body.loading #main {
   transition: color 0.15s;
 }
 .work-stages ~ .log-link {
-  margin-left: 16px; /* on the stage names' edge */
+  margin-left: 24px; /* on the stage names' edge */
 }
 .log-link:hover {
   color: var(--text);
 }
 /* One action: one line, cut short with … (the full text on hover), its time on the right. */
 .step {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 26px;
   color: var(--muted);
   min-width: 0;
+}
+/* Under a stage, a step's problem dot sits in the stages' dot column, so the step's words stay on the indent. */
+.stage-body .step > .sm.problem {
+  position: absolute;
+  left: -16px;
 }
 .step .words {
   flex: 1;
@@ -973,9 +984,11 @@ button.file:hover {
 }
 .stage-head {
   display: grid;
-  grid-template-columns: 6px 112px minmax(0, 1fr) auto;
+  /* The conversation's grid: a 16px slot for the dot and 8px, so names start 24px in; names 112px and 8px, so the
+     summary starts 144px in. */
+  grid-template-columns: 16px 112px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 30px;
   width: calc(100% + 16px);
   margin: 0 -8px;
@@ -1014,7 +1027,7 @@ button.file:hover {
 }
 .stage-body {
   display: flex;
-  padding: 2px 0 8px 16px;
+  padding: 2px 0 8px 24px;
   flex-direction: column;
   gap: 4px;
 }
@@ -1027,31 +1040,8 @@ button.file:hover {
 .th-head {
   display: flex;
   align-items: center;
-  gap: 4px;
   min-height: 26px;
-  text-align: left;
-  color: var(--text);
-}
-.th-head svg {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  color: var(--muted);
-  transition: transform 0.15s var(--ease);
-}
-.thought.open .th-head svg {
-  transform: rotate(90deg);
-  transition-duration: 0.2s;
-}
-.th-text {
-  color: var(--muted);
-  padding: 2px 0 4px;
-  max-width: 62ch;
-}
-.th-text p + p {
-  margin-top: 8px;
-}
-.th-text .th-sub {
+  margin: 0;
   color: var(--text);
 }
 .acts {
@@ -1093,10 +1083,10 @@ button.file:hover {
   background: var(--panel);
   border-radius: 0 0 8px 8px;
   margin: 0 -8px 8px;
-  padding: 4px 16px 16px;
+  padding: 4px 8px 16px; /* sticks out 8px like the action above it, so its labels start where the action's words do */
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
-  gap: 16px 16px;
+  gap: 16px 8px; /* labels on the indent, values on the summary column (144px in), as in a stage's line */
   font-size: var(--fs-3);
 }
 .detail dt {
@@ -1187,6 +1177,10 @@ button.file:hover {
 .slide > div {
   min-height: 0;
   overflow: hidden;
+  /* Room for a row inside that sticks out 8px on each side (an opened or hovered action), so the fold that clips the
+     height as it slides does not also cut off that row's right-hand edge. */
+  margin: 0 -8px;
+  padding: 0 8px;
 }
 .open > .slide {
   grid-template-rows: 1fr;
@@ -1334,7 +1328,6 @@ button.file:hover {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 62ch;
 }
 .report h2 {
   text-wrap: pretty;
@@ -1357,7 +1350,7 @@ button.file:hover {
 }
 .report ul {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 24px; /* the bullet in the margin, the words on the conversation's indent */
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2206,7 +2199,7 @@ div.frow:has(> .fopen[aria-current='true']) {
   white-space: nowrap;
 }
 .list .inside {
-  padding-left: 16px;
+  padding-left: 24px; /* a folder's rows start where the file names above them do */
 }
 .frow > svg {
   width: 14px;

@@ -281,7 +281,7 @@ export function settingsPage() {
           onOff('proof', 'Show where each row came from') +
           onOff('look_before_finish', 'Agent checks its files before finishing') +
           choice('effort', 'Thinking depth', { low: 'Low', medium: 'Medium', high: 'High' }) +
-          choice('thinking_summaries', "Show the agent's thinking", { off: 'Off', short: 'Short', detailed: 'Detailed' }) +
+          onOff('thinking_summaries', "Show the agent's thinking") +
           steps('max_questions', 'Questions per run') +
           steps('runs_at_once', 'Runs at once') +
           choice('replay_tests', 'Test playbook changes on past corrections', { never: 'Never', large: 'Big changes', every: 'Every change' }),

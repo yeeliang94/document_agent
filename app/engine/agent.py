@@ -1584,7 +1584,8 @@ async def run_job(
     """Run one job. outputs, on_event and control let the app keep outputs in the job folder, show events and steer
     the run. resume, for a run that continues an earlier one in a fresh sandbox, replaces the opening prompt (with
     resume_images as its pictures, each {'name', 'data'}); the earlier outputs are uploaded so the agent can pick up from them.
-    thinking: 'off', 'short' or 'detailed', whether the lead asks for summaries of its thinking (plan.SUMMARY).
+    thinking: 'on' or 'off' ('short' or 'detailed' for a run begun before), whether the lead asks for summaries of
+        its thinking (plan.SUMMARY).
     plan: the agent's plan from the run this one continues, kept as it was (plan.py).
     rules_held_before: the rules (jobspec.rules_fingerprint) an earlier run of this job finished holding its work
     against; while they are still the rules, this run holds only what it changes (RULES_CHECK_AGAIN).

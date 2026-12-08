@@ -1,0 +1,194 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Run page clean-up: what a working run says to the person</title>
+<link rel="stylesheet" href="../web/styles.css">
+<style>
+  body { padding: 24px 32px; background: var(--bg); height: auto; }
+  .switcher { max-width: 1280px; margin: 0 auto 16px; display: flex; flex-direction: column; gap: 8px; }
+  .switcher .rowline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .switcher .rowline > span { color: var(--muted); width: 72px; }
+  .frame { max-width: 1280px; height: 820px; margin: 0 auto; box-shadow: var(--shadow); border-radius: 12px; overflow: hidden; }
+  .frame .work { height: 100%; }
+  .why { max-width: 1280px; margin: 24px auto 0; }
+  .why ol { margin: 8px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 80ch; }
+  .why b { font-weight: 600; }
+  /* Proposed: the stage going on now carries the live mark, so it stands out from the stages already done */
+  .stages .now.marked { display: inline-flex; align-items: center; gap: 8px; }
+  /* Proposed: a fold keeps 8px of room on each side, so a grey row that sticks out 8px is not cut off on the right */
+  .fixed .slide > div { margin: 0 -8px; padding: 0 8px; }
+</style>
+
+<div class="switcher">
+  <div class="rowline"><span>Version</span><div class="seg" id="versions"></div></div>
+  <div class="rowline"><span>Thinking</span><div class="seg" id="thinking"></div></div>
+</div>
+
+<div class="frame" id="frame">
+  <div class="work">
+    <section class="chat">
+      <header class="chat-head" id="head"></header>
+      <div class="stages" id="stages"></div>
+      <div class="plan-wrap" id="plan"></div>
+      <div class="scroll" id="scroll"><div class="thread" id="thread"></div></div>
+      <div class="composer" id="composer"></div>
+    </section>
+    <div class="grip"></div>
+    <aside class="files" id="files"></aside>
+  </div>
+</div>
+<div class="why" id="why"></div>
+
+<script>
+const ICON = { tick: 'M5 12.5l4.5 4.5L19 7', chev: 'M9 6l6 6-6 6', stop: 'M8 8h8v8H8z', pause: 'M9 6v12M15 6v12',
+  clip: 'M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7',
+  mic: 'M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4', send: 'M12 19V5M6 11l6-6 6 6',
+  file: 'M7 3h7l4 4v14H7zM14 3v4h4', full: 'M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6' };
+const svg = (n, fill) => `<svg viewBox="0 0 24 24" aria-hidden="true"${fill ? ' style="fill:currentColor;stroke:none"' : ''}><path d="${ICON[n]}"/></svg>`;
+const fold = (cls, html) => `<div class="slide"><div><div class="${cls}">${html}</div></div></div>`;
+
+// The same moment of the same run, as the app shows it today and as proposed.
+const V = {
+  before: {
+    label: 'Today',
+    pause: '<button class="btn text">Pause</button>',
+    marked: false,
+    plan: [
+      ['Review packet readings and prior listing conventions', '9 July vouchers; receipt reread'],
+      ['Inspect the template and required skill helpers', '6 history tabs; clone helper used'],
+      ['Classify invoices and reconcile amounts', '21 used; 1 draft excluded'],
+      ['Build July listing with opening balance and payment date', '9 vouchers; MYR37,193.88'],
+      ['Validate workbook, provenance, and deliverables', '34 formulas checked; visual reviewed'],
+    ],
+    thoughts: ['Evaluating financial labels', 'Considering invoice records'],
+    act: 'Record the user\'s MYR8.30 confirmation and add row-level support for balances carried by the payment formulas.',
+    saveThought: 'Saving outputs correctly',
+    saveText: 'I need to check if I should call to save outputs that have been deleted. It looks like the report for deleted entries was registered, but the previous save attempt failed. However, this latest save succeeded, even though it copies previous failures. On the next save, it seems that reports will no longer be included under outputs. I\'m wondering if `deleted` should be set to null before I call save again.',
+    save: 'Saved the work; 3 problems to fix',
+    saveFlag: false,
+    detail: [
+      ['Files', '<span class="faint">None</span>'],
+      ['What came back', `<ul class="back">
+        <li>provenance.json item 0 cites 'User confirmation: “Use MYR8.30”; value is the last available carryforward, also shown at May ’26!K48 in the supplied template.', which is not a file in the packet.</li>
+        <li>provenance.json item 14 cites 'Template labels retained; preparer and reviewer value cells are intentionally blank because no approval evidence was supplied.', which is not a file in the packet.</li>
+        <li>provenance.json gives no sources for ICMR - FY2026 Payment Listing temp_output.xlsx "Jul'26" rows 8-16.</li></ul>`],
+    ],
+    live: 'Considering invoice records',
+  },
+  after: {
+    label: 'Proposed',
+    pause: `<button class="btn quiet">${svg('pause')}Pause</button>`,
+    marked: true,
+    plan: [
+      ['Read the packet and last month\'s listing', '9 July vouchers, 1 receipt read again'],
+      ['Check the template', '6 monthly tabs'],
+      ['Match invoices to vouchers', '21 invoices used, 1 draft left out'],
+      ['Fill in the July listing', '9 vouchers, MYR 37,193.88'],
+      ['Check the workbook and its sources', ''],
+    ],
+    thoughts: ['Considering invoice records'],
+    act: 'Recorded your confirmation of MYR 8.30 and listed the source of each carried balance',
+    saveThought: '',
+    saveText: '',
+    save: 'Saved the workbook: 1 problem to fix',
+    saveFlag: true,
+    detail: [
+      ['Checks', `<ul class="back"><li>Rows 8 to 16 of Jul'26 do not name the files they came from.</li></ul>`],
+    ],
+    live: 'Adding the sources for rows 8 to 16',
+  },
+};
+
+const THINK = {
+  log: { label: 'Headings only (recommended)' },
+  open: { label: 'Text opens under its heading (today)' },
+};
+
+const WHY = {
+  before: 'The run as it is today, redrawn with the app\'s own styles from the photo you sent. Switch to Proposed to see the fixes.',
+  after: `<b>What changes</b><ol>
+    <li><b>Check results are written for you.</b> Today the checks' messages to the agent show word for word: "provenance.json item 0 cites…". Proposed: each problem says which rows and what is missing, in one sentence. The agent still gets the full message.</li>
+    <li><b>The check accepts your message and the template as sources.</b> Two of today's three problems were false alarms: your chat confirmation of MYR 8.30 and the template were rejected because they are not packet files. Once they count, only the real problem is left. This is a change to the check itself, not just to the screen.</li>
+    <li><b>A save that failed its checks gets the red problem mark</b> like any other action that hit a problem, and its count reads "1 problem to fix".</li>
+    <li><b>No empty "Files: None" row.</b> An action that touched no files leaves the row out. "What came back" becomes "Checks" for a save.</li>
+    <li><b>The agent's thinking stays a heading.</b> Today a heading opens into its working notes ("I'm wondering if \`deleted\` should be set to null…"). Proposed: headings only in the conversation; the notes stay in the Technical log. A heading with no action under it gives way to the next one, so "Evaluating financial labels" no longer stacks on "Considering invoice records". Use the switch above to compare.</li>
+    <li><b>Plan and actions read in business words.</b> The agent is told to name steps and results the way an accountant would: no "provenance", "deliverables" or "clone helper used"; commas, not semicolons; a space after the currency code. Its actions say what it did ("Recorded your confirmation…"), not an instruction to itself.</li>
+    <li><b>The step going on now shows no result yet.</b> Today step 5 already shows "34 formulas checked; visual reviewed", which reads as done.</li>
+    <li><b>The stage going on now is marked</b> with the same live dot as the work line, so "Checking" stands out from the stages already done.</li>
+    <li><b>Grey rows are no longer cut off on the right.</b> An opened or hovered action's grey fill sticks out 8px past the words on both sides, but the fold around it hid the right-hand 8px. The fold now leaves room for it.</li>
+    <li><b>Pause looks like a button,</b> the same as Stop. Today it looks like the playbook and Technical log links beside it, though it does something and they go somewhere.</li>
+  </ol>`,
+};
+
+let version = 'after', think = 'log';
+
+function seg(id, items, current, set) {
+  const el = document.getElementById(id);
+  el.innerHTML = Object.entries(items).map(([k, v]) => `<button class="${k === current ? 'on' : ''}" aria-pressed="${k === current}" data-k="${k}">${v.label}</button>`).join('');
+  el.onclick = (e) => { const k = e.target.closest('button')?.dataset.k; if (k) { set(k); draw(); } };
+}
+
+const fileRow = (name, ext, mark = '') => `<div class="frow"><button class="fopen">${svg('file')}<span class="name"><span class="typed"><span class="cut"><span class="start">${name}</span></span><span class="ext">${ext}</span></span></span></button>${mark ? `<span class="marks"><span class="meta">${mark}</span></span>` : ''}</div>`;
+const folder = (name, n, open, inner = '') => `<div class="fold-line"><button class="fold" aria-expanded="${open}"><span class="name">${name}</span>${svg('chev')}</button><span class="marks"><span class="count">${n}</span></span></div>${open ? `<div class="inside">${inner}</div>` : ''}`;
+
+function filesHtml() {
+  return `<div class="files-head"><h2>Files</h2><button class="icon-btn" aria-label="Full screen">${svg('full')}</button></div>
+  <div class="files-body">
+    <div class="list"><h3>Result</h3><p class="faint" style="color:var(--muted);margin:0">No result yet.</p></div>
+    <div class="list sources"><h3>Your files</h3>
+      ${fileRow('ICMR - FY2026 Payment Listing', '.xlsx', 'Template')}
+      ${fileRow('PV072601_PwC_5802610', '.pdf')}
+      ${fileRow('PV072601_PwC_5802711', '.pdf')}
+      ${fileRow('PV072602_Goodnews_1187', '.pdf')}
+      ${fileRow('PV072603_Boardroom_A', '.pdf')}
+      ${fileRow('PV072605_TIME Inv_3452', '.pdf')}
+      ${fileRow('PV072608_CP204_submission', '.pdf')}
+      ${folder('PV072604 Enfrasys_EC267001', 3, true, fileRow('20260529_Enfrasys_EC', '.pdf') + fileRow('20260720_Enfrasys_EC', '.pdf') + fileRow('Underpaid on SST amount', '.png'))}
+      ${folder('PV072607_Shea-Fee Claim', 4, false)}
+    </div>
+    <div class="list agent-notes">${folder("Agent's notes", 2, false)}</div>
+  </div>`;
+}
+
+function draw() {
+  seg('versions', { before: V.before, after: V.after }, version, (k) => { version = k; });
+  seg('thinking', THINK, think, (k) => { think = k; });
+  document.getElementById('thinking').parentElement.style.display = version === 'after' ? '' : 'none';
+  const v = V[version];
+  document.getElementById('frame').classList.toggle('fixed', version === 'after');
+  const showText = version === 'before' || think === 'open';
+
+  document.getElementById('head').innerHTML = `<h1>July 2026 accounts payable</h1><div class="controls">${v.pause}<button class="btn text">Accounts payable</button><span><button class="btn text">Technical log</button></span></div>`;
+
+  const names = ['Starting', 'Reading files', 'Filling in', 'Checking'];
+  document.getElementById('stages').innerHTML = names.map((n, i) => i < 3 ? `<span class="done">${n}</span>`
+    : `<span class="now ${v.marked ? 'marked' : ''}">${v.marked ? '<span class="sm now"></span>' : ''}${n}</span>`).join('<span>›</span>')
+    + '<span class="budget">Step 14 of 60, 8 of 30 min</span>';
+
+  const rows = v.plan.map(([what, result], i) => {
+    const done = i < 4;
+    return `<li class="${done ? 'done' : 'now'}"><div><div class="step-row"><span class="mark">${done ? svg('tick') : i + 1}</span><span class="what">${what}</span>${result ? `<span class="result" title="${result}">${result}</span>` : ''}</div></div></li>`;
+  }).join('');
+  document.getElementById('plan').innerHTML = `<section class="plan open"><button class="plan-head" aria-expanded="true"><h2>Plan</h2><span class="count">4 of 5 done</span>${svg('chev')}</button><ol>${rows}</ol></section>`;
+
+  const thought = (title, text) => `<div class="thought ${text ? 'open' : ''}"><button class="th-head" aria-expanded="${Boolean(text)}"><span>${title}</span>${svg('chev')}</button>${fold('th-text', text ? `<p>${text}</p>` : '')}</div>`;
+  const detail = `<dl class="detail">${v.detail.map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join('')}</dl>`;
+  const saveLine = `<button class="step act on" aria-expanded="true">${v.saveFlag ? '<span class="sm problem"></span>' : ''}<span class="words">${v.save}</span><time>2s</time></button>`;
+  const live = `<div class="live-line"><span class="sm now"></span><b>${v.live}</b><time>0:12</time></div>`;
+  const body = [
+    ...v.thoughts.map((t, i) => i < v.thoughts.length - 1 ? thought(t, '') : thought(t, '') + `<div class="acts under"><button class="step act"><span class="words">${v.act}</span><time>4s</time></button></div>`),
+    v.saveThought ? thought(v.saveThought, showText ? v.saveText : '') : (version === 'after' && think === 'open' ? thought('Saving outputs correctly', V.before.saveText) : ''),
+    `<div class="acts ${v.saveThought || think === 'open' ? 'under' : ''}">${saveLine}${detail}${live}</div>`,
+  ].join('');
+  const stage = `<div class="stage open"><button class="stage-head" aria-expanded="true"><span class="dot now"></span><span class="name">Checking${svg('chev')}</span><span class="sum">6 actions on 3 files</span><time>1m 12s</time></button>${fold('stage-body', body)}</div>`;
+  const earlier = ['Reading files', 'Filling in'].map((n, i) => `<div class="stage"><button class="stage-head" aria-expanded="false"><span class="dot"></span><span class="name">${n}${svg('chev')}</span><span class="sum">${version === 'after' ? V.after.plan[i * 2][0] + '.' : V.before.plan[i * 2][0] + '.'}</span><time>${i ? '3m 40s' : '2m 05s'}</time></button>${fold('stage-body', '')}</div>`).join('');
+  document.getElementById('thread').innerHTML = `<div class="me"><p>Prepare the July 2026 payment listing from these vouchers, in the same layout as June.</p></div>
+    <div class="worked open"><button class="work-head" aria-expanded="true"><span class="shine">Working</span>${svg('chev')}</button>${fold('work-body', `<div class="work-stages">${earlier}${stage}</div>`)}</div>`;
+
+  document.getElementById('composer').innerHTML = `<form><div class="line"><textarea rows="1" placeholder="Message the agent"></textarea><button type="button" class="icon-btn" aria-label="Add files">${svg('clip')}</button><button type="button" class="mic" aria-label="Speak">${svg('mic')}</button><button type="button" class="btn quiet">${svg('stop', true)}Stop</button><button class="send" disabled aria-label="Send">${svg('send')}</button></div></form>`;
+  document.getElementById('files').innerHTML = filesHtml();
+  document.getElementById('why').innerHTML = WHY[version];
+  const sc = document.getElementById('scroll');
+  sc.scrollTop = sc.scrollHeight;
+}
+draw();
+</script>

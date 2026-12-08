@@ -90,6 +90,7 @@ export function threadItems() {
   let worked = stepStages(); // the stage each plan step was worked on in, in the run going now
   const scripts = []; // every action that is a script, to tell each how many scripts its run kept
   const counts = {}; // scripts per run
+  const unfixed = {}; // per run, the saves whose checks found problems that no later save has passed
   const push = (item) => {
     group = null;
     items.push(item);
@@ -142,7 +143,7 @@ export function threadItems() {
     }
     if (['engine.stage.changed', 'engine.code.saved'].includes(e.name)) continue; // read above, and for `kept`
     if (e.name === 'engine.thinking') {
-      const thought = { seq: e.seq, parts: e.parts || [], detail: e.detail };
+      const thought = { seq: e.seq, parts: e.parts || [] };
       if (thought.parts.length) mark({ kind: 'thought', ...base, thought });
       continue;
     }
@@ -213,7 +214,15 @@ export function threadItems() {
       // Status lines ("Sandbox ready", "Using save_outputs") are housekeeping: the Technical log keeps them. A save
       // with its checks' answer, and anything that went wrong, stay in view.
       const quiet = !back && !isWarning(e);
-      if (!QUIET.has(e.name)) step({ ...base, verb: sentence(e.message), plain: true, flag: isWarning(e), problem, back, quiet });
+      // A save that failed its checks is marked as a problem until a later save in the same run passes them.
+      const failed = Boolean(back && !back.passed);
+      const verb = !back ? sentence(e.message) : back.passed ? 'Saved the work, and the checks passed' : `Saved the work: ${plural(back.issues.length, 'problem')} to fix`;
+      const s = { ...base, verb, plain: true, flag: isWarning(e), problem: problem || failed, back, quiet };
+      if (back) {
+        if (back.passed) for (const earlier of unfixed[run] || []) earlier.problem = false;
+        unfixed[run] = back.passed ? [] : [...(unfixed[run] || []), s];
+      }
+      if (!QUIET.has(e.name)) step(s);
     } else if (ENDINGS.includes(e.name)) {
       if (e.seq !== settled) push({ kind: e.name === 'job.failed' ? 'note' : 'say', ...base, text: e.message });
     } else if (e.seq === stoppedAt) continue;
@@ -260,14 +269,16 @@ function fileButton(path) {
 
 // One action: one line that opens to show it in full, with the files it named and what came back.
 function stepHtml(s) {
-  const on = state.act === s.seq;
+  // Opened, a step shows its detail; one with nothing to show (no file, answer or code) stays a plain row.
+  const detail = state.act === s.seq ? detailHtml(s) : '';
+  const on = Boolean(detail);
   const more = [s.more, s.times > 1 ? `${s.times} times` : ''].filter(Boolean).join(', ');
   const took = s.secs !== undefined && !(s.times > 1) ? `<time>${duration(s.secs * 1000)}</time>` : '';
   const code = s.code ? Object.entries({ run: s.code.run, name: s.code.name, index: s.code.index, of: s.code.of }).map(([k, v]) => `data-script-${k}="${esc(v)}"`).join(' ') : '';
   const words = said(s.verb) + (more ? `, ${more}` : '');
   const line = `<button class="step act ${s.flag ? 'flag' : ''} ${on ? 'on' : ''} ${fresh(s.seq)}" data-act="${s.seq}" aria-expanded="${on}" title="${esc(words)}" ${code}>
     ${actMark(s)}<span class="words">${esc(words)}</span>${took}</button>`;
-  return on ? line + detailHtml(s) : line;
+  return line + detail;
 }
 
 // Where an action's code is kept, as the key its fetched code is kept under (app.js fetches it on opening).
@@ -298,12 +309,13 @@ function detailHtml(s) {
   const back = cameBack(s);
   const got = s.code ? state.scripts[scriptKey(state.job.id, s.code)] : null;
   const code = !s.code || got?.code === undefined ? '' : state.actCode && got ? `<pre>${esc(got.code)}</pre>` : '<button class="code" data-act-code>Show the code</button>';
+  // An action that touched no file has no Files row; a save's answer is what its checks said.
   const rows = [
-    ['Files', names.length ? `<div class="chips">${names.map(chip).join('')}</div>` : '<span class="faint">None</span>'],
-    back ? ['What came back', back] : null,
+    names.length ? ['Files', `<div class="chips">${names.map(chip).join('')}</div>`] : null,
+    back ? [s.back ? 'Checks' : 'What came back', back] : null,
     code ? ['', code] : null,
   ].filter(Boolean);
-  return `<dl class="detail">${rows.map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join('')}</dl>`;
+  return rows.length ? `<dl class="detail">${rows.map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join('')}</dl>` : '';
 }
 
 // Repeats of the same plain step ("Made a note") fold into one line.
@@ -348,21 +360,13 @@ function groupHtml(g, live = '') {
 
 // --- Work folded by stage ------------------------------------------------------
 
-const thinkingShown = () => (state.settings?.values?.thinking_summaries ?? 'short') !== 'off';
+const thinkingShown = () => (state.settings?.values?.thinking_summaries ?? 'on') !== 'off';
 
-// A summary of the agent's thinking: its heading, and the text under it when opened. "Short" shows the first
-// paragraph of each part.
+// A summary of the agent's thinking, as its heading only. The text under it is the agent's own reasoning, which belongs
+// in the Technical log (each engine.thinking event keeps it), not in the conversation (DESIGN.md, Copy).
 function thoughtHtml(t) {
-  const id = -t.seq; // thinking notes are toggled by the negative of their event number, stages by the positive
-  const open = isOpen(id, false);
-  const clean = (text) => String(text || '').replace(/\*\*/g, '').trim();
-  const paras = t.parts.flatMap((p, i) => {
-    const text = clean(p.text).split(/\n\s*\n/).filter(Boolean);
-    const shown = (state.settings?.values?.thinking_summaries ?? t.detail) === 'short' ? text.slice(0, 1) : text;
-    return [...(i > 0 ? [`<p class="th-sub">${esc(clean(p.title))}</p>`] : []), ...shown.map((x) => `<p>${esc(x)}</p>`)];
-  });
-  return `<div class="thought ${open ? 'open' : ''} ${moving(id)} ${fresh(t.seq)}"><button class="th-head" data-group="${id}" aria-expanded="${open}"><span>${esc(clean(t.parts[0].title))}</span>${icon('chev')}</button>
-    ${fold('th-text', paras.join(''))}</div>`;
+  const title = String(t.parts[0].title || '').replace(/\*\*/g, '').trim();
+  return `<div class="thought ${fresh(t.seq)}"><p class="th-head">${esc(title)}</p></div>`;
 }
 
 function changeHtml(e) {
@@ -403,7 +407,9 @@ function sectionHtml(g, sec, live, last) {
       }
       flush();
       if (here && i === parts.length - 1) html.push(live);
-      if (!html.length && !p.thought) return '';
+      // A heading with nothing done under it gives way to the next one, so headings never stack up on their own.
+      // Only the part going on now keeps a heading alone: the agent is still at work under it.
+      if (!html.length && (!p.thought || i < parts.length - 1 || !here)) return '';
       return `${p.thought ? thoughtHtml(p.thought) : ''}<div class="acts ${p.thought ? 'under' : ''}">${html.join('')}</div>`;
     })
     .join('');
@@ -727,7 +733,7 @@ export function headHtml() {
   const playbook = playbooks().find((p) => p.id === (state.job.playbook?.id || state.job.module)); // one that still exists
   const controls = [
     status === 'ready' ? btn('start', 'Start run', 'primary', state.busy || !state.config?.configured) : '',
-    inGroup('pausable', status) ? btn('pause', 'Pause', 'text', state.busy) : '',
+    inGroup('pausable', status) ? btn('pause', 'Pause', 'quiet', state.busy, 'paused') : '', // an action: a button, like Stop
     ['paused', 'waiting'].includes(status) ? btn('cancel', 'Stop', 'text', state.busy) : '', // going: in the message box
     playbook ? `<button class="btn text hide-narrow" data-book="${esc(playbook.id)}">${esc(playbook.name)}</button>` : '',
     `<span class="hide-narrow">${btn('log', 'Technical log', 'text')}</span>`,
@@ -770,7 +776,8 @@ export function stagesHtml() {
   const names = ['Starting', 'Reading files', 'Filling in', 'Checking'];
   const said = starting ? '' : budget(progress); // an earlier run's steps and minutes are not this run's
   return (
-    names.map((n, i) => `<span class="${i < at ? 'done' : i === at ? 'now' : ''}">${n}</span>`).join('<span>›</span>') +
+    // The stage the run is in carries the live mark while it works, so it stands out from the stages done.
+    names.map((n, i) => `<span class="${i < at ? 'done' : i === at ? 'now' : ''}">${i === at && ['running', 'pausing'].includes(jobStatus()) ? '<span class="sm now"></span>' : ''}${n}</span>`).join('<span>›</span>') +
     (said ? `<span class="budget">${esc(said)}</span>` : '')
   );
 }
