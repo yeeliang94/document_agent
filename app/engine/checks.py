@@ -134,6 +134,7 @@ class Alignment:
     missing: list[int]  # template rows that are no longer in the output as they were
     before: dict  # filled_rows of the template sheet
     after: dict  # filled_rows of the output sheet
+    cleared: set[int] = field(default_factory=set)  # output rows that are a template row with values taken out only
 
     def __post_init__(self):
         self._anchors = sorted(self.rows.items())
@@ -210,7 +211,44 @@ def align(template_sheet, output_sheet) -> Alignment:
     written = {n for n in after if n not in kept}
     written |= {o for t, o in rows.items() if any(c not in before[t] for c in after[o])}
     missing = [n for n in sorted(before) if n not in rows]
-    return Alignment(rows, written, missing, before, after)
+    alignment = Alignment(rows, written, missing, before, after)
+    alignment.cleared = _cleared(alignment)
+    alignment.written -= alignment.cleared
+    return alignment
+
+
+def _sourced(alignment: Alignment) -> set[int]:
+    """The written rows that need sources: all but rows of formulas only (a total, a balance carried down), which are
+    worked out from other rows rather than taken from a document."""
+    return {o for o in alignment.written if not all(_formula(v) for v in alignment.after[o].values())}
+
+
+def _label(value) -> bool:
+    """Whether a cell is structure rather than a figure: a formula, or text that is not a number or a date."""
+    if _formula(value):
+        return True
+    return isinstance(value, str) and not re.fullmatch(r'[\s\d.,()/:+-]*', value)
+
+
+def _cleared(alignment: Alignment) -> set[int]:
+    """Output rows that are a template row with some of its values taken out, nothing put in, and only labels left,
+    such as a copied "Prepared by:" row whose old name and date were cleared. Clearing writes nothing, so these rows
+    need no sources and are not records; that the template row is no longer as it was is still listed as a template
+    change. A row that keeps a figure (an amount, a date) is a record, and stays a row the agent wrote."""
+    found, pointer = set(), 0
+    candidates = sorted(o for o in alignment.written if all(_label(v) for v in alignment.after[o].values()))
+    for t in alignment.missing:
+        low, high = alignment.window(t)
+        cells = alignment.before[t]
+        for o in candidates[bisect_left(candidates, max(low, pointer + 1)) :]:
+            if o > high:
+                break
+            now = alignment.after[o]
+            if len(now) < len(cells) and _matches(now, cells):
+                found.add(o)
+                pointer = o
+                break
+    return found
 
 
 def _shown(cells: dict) -> str:
@@ -514,9 +552,18 @@ def check_template(out, template: Path) -> TemplateCheck:
         # heading row with it: the rows that are not as they were on that sheet are the rows it wrote, which need
         # their sources. A sheet like none in the template (workings, notes), or one sharing only a title, is the
         # agent's own and is not held to row sources. Either way the job's rules still read every row of it.
-        best = max((align(sheet, target) for sheet in tpl.worksheets), key=lambda a: len(a.rows))
-        if best.written and any(len(best.before[t]) >= TABLE_HEADING for t in best.rows):
-            added[target.title] = best.written
+        # The sheet it copies is the one whose rows it keeps most of, cleared sign-off rows included; on a tie, the
+        # one next to it in the workbook, as a new month sits beside the last whichever way the tabs run.
+        place = {title: i for i, title in enumerate(out.sheetnames)}
+        best = max(
+            ((sheet, align(sheet, target)) for sheet in tpl.worksheets),
+            key=lambda p: (
+                len(p[1].rows) + len(p[1].cleared),
+                -abs(place.get(p[0].title, MAX_ROW) - place[target.title]),
+            ),
+        )[1]
+        if (rows := _sourced(best)) and any(len(best.before[t]) >= TABLE_HEADING for t in best.rows):
+            added[target.title] = rows
     return TemplateCheck(issues, changes, alignments, gaps, duplicates, added)
 
 
@@ -549,10 +596,10 @@ def check_deliverable(outputs: Path, deliverable: Deliverable, job_rules) -> Del
     if deliverable.template:
         template = check_template(wb, deliverable.template)
         issues, changes, alignments = template.issues, template.changes, template.alignments
-        written = {title: a.written for title, a in alignments.items() if a.written} | template.added
+        written = {title: rows for title, a in alignments.items() if (rows := _sourced(a))} | template.added
         # The template's own rows (instructions, labels, totals) are not records, so the job's rules skip them, and a
         # rule's header row is wherever the template's header row now sits.
-        skip = {title: set(a.rows.values()) - a.written for title, a in alignments.items()}
+        skip = {title: (set(a.rows.values()) | a.cleared) - a.written for title, a in alignments.items()}
         rules = [
             {**r, 'header_row': alignments[r['sheet']].start(r.get('header_row', 1))} if r.get('sheet') in alignments
             else r
@@ -779,15 +826,54 @@ def check_figures(packet: Path, files: list[dict], claims: list[tuple[str, int, 
     return result
 
 
+def _same_name(a: str, b: str) -> bool:
+    """Whether two file names are the same file: the sandbox may write spaces and dashes in a name as underscores."""
+
+    def norm(name: str) -> str:
+        return re.sub(r'[\s_-]+', '_', name.rsplit('/', 1)[-1].strip().casefold())
+
+    return norm(a) == norm(b)
+
+
+class _TemplateRows:
+    """The templates a row may cite, each read once: a citation names the template, its sheet and a filled row."""
+
+    def __init__(self, templates: list[Path]):
+        self.templates, self._filled = templates, {}
+
+    def named(self, source: str) -> Path | None:
+        return next((t for t in self.templates if _same_name(source, t.name)), None)
+
+    def problem(self, template: Path, given) -> str | None:
+        sheet, row = (given.get('sheet'), given.get('row')) if isinstance(given, dict) else (None, None)
+        if not isinstance(sheet, str) or isinstance(row, bool) or not isinstance(row, int):
+            return (
+                f'cites the template {template.name} without its place: give it as {{"file": "{template.name}", '
+                '"sheet": ..., "row": n}, the template row the figure or label comes from.'
+            )
+        if template not in self._filled:
+            self._filled[template] = {ws.title: filled_rows(ws) for ws in load_workbook(template).worksheets}
+        sheets = self._filled[template]
+        if sheet not in sheets:
+            return f'cites sheet {sheet!r} of the template {template.name}, which has no such sheet.'
+        if row not in sheets[sheet]:
+            return f'cites row {row} of "{sheet}" in the template {template.name}, which is empty there.'
+        return None
+
+
 def check_provenance(
     outputs: Path,
     written: dict[tuple[str, str], set[int]],
     files: list[dict],
     entries: dict[str, dict] | None,
     packet: Path | None = None,
+    templates: list[Path] | None = None,
+    answers: int = 0,
 ) -> tuple[list[str], dict]:
-    """Problems with the row sources, and how many written rows have valid sources: every cited file is in the
-    packet and marked used or reference. With the packet, also how many figures cited on a PDF page are there."""
+    """Problems with the row sources, and how many written rows have valid sources. A source is a packet file marked
+    used or reference; a row of the template a deliverable was filled from, as {"file", "sheet", "row"} (a figure
+    carried over from an earlier period, a label it holds); or the user's answer to a question the agent asked, as
+    {"question": n}, n as ask_user gave it. With the packet, also how many figures cited on a PDF page are there."""
     counts = {'written': sum(len(rows) for rows in written.values()), 'sourced': 0}
     path = outputs / PROVENANCE
     if not path.exists():
@@ -799,6 +885,7 @@ def check_provenance(
         return [f'{PROVENANCE} must be a JSON list of {{"file", "sheet", "rows", "sources"}} objects.'], counts
     issues, covered_rows, cited, claims = [], {}, set(), []
     paths = {f['path'] for f in files}
+    template_rows = _TemplateRows(templates or [])
     last = max((max(rows) for rows in written.values()), default=0)  # rows past the last written one prove nothing
     for number, record in enumerate(records):
         try:
@@ -813,10 +900,28 @@ def check_provenance(
         if not sources:
             issues.append(f'{PROVENANCE} item {number} ({key[0]} {key[1]} rows {record["rows"]}) names no sources.')
         for source, given in zip(sources, raw, strict=True):
+            if isinstance(given, dict) and 'question' in given:
+                asked = given['question']
+                if isinstance(asked, bool) or not (isinstance(asked, int) and 1 <= asked <= answers):
+                    valid = False
+                    issues.append(
+                        f'{PROVENANCE} item {number} cites question {asked!r}, but the user has answered '
+                        f'{answers} question{"" if answers == 1 else "s"}: give its number, counting from 1.'
+                    )
+                continue
             match = packet_path(source, paths)
+            if match is None and (template := template_rows.named(source)):
+                if problem := template_rows.problem(template, given):
+                    valid = False
+                    issues.append(f'{PROVENANCE} item {number} {problem}')
+                continue
             if match is None:
                 valid = False
-                issues.append(f'{PROVENANCE} item {number} cites {source!r}, which is not a file in the packet.')
+                also = ''.join(f', the template {t.name} (with "sheet" and "row")' for t in templates or ())
+                issues.append(
+                    f'{PROVENANCE} item {number} cites {source!r}, which is not a file in the packet{also}, '
+                    'or {"question": n} for an answer the user gave.'
+                )
                 continue
             matched.append(match)
             if (page := source_page(given)) and (values := source_values(given)):
@@ -883,8 +988,9 @@ def free_form_file(path: Path) -> tuple[str | None, dict[str, set[int]]]:
     return None, {}
 
 
-def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row') -> dict:
-    """Every check, plus a summary per area for people: deliverable problems, files decided, rows with sources."""
+def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row', answers: int = 0) -> dict:
+    """Every check, plus a summary per area for people: deliverable problems, files decided, rows with sources.
+    answers: how many questions the user has answered in this job, which rows may cite as their source."""
     deliverable_issues, changes, written, gaps, duplicates = [], [], {}, [], []
     # The workbooks whose totals and look are checked: (name, path, template, format)
     books = [(d.name, outputs / d.name, d.template, d.format) for d in job.deliverables]
@@ -943,7 +1049,8 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
     }
     provenance_issues, used_not_cited, uncited_more, figures = [], [], 0, {}
     if proof == 'row':
-        provenance_issues, counts = check_provenance(outputs, written, files, entries, job.zip)
+        templates = [d.template for d in job.deliverables if d.template]
+        provenance_issues, counts = check_provenance(outputs, written, files, entries, job.zip, templates, answers)
         summary |= {'rows_sourced': counts['sourced'], 'rows_written': counts['written']}
         figures = counts.get('figures') or {}
         if figures.get('checked'):

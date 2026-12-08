@@ -168,6 +168,10 @@ def adhoc_job(zip_path: Path, template: Path, goal: str, module: str = 'payroll'
     )
 
 
+class NotAnswered(str):
+    """A reply to ask_user that is not the user's answer: no one to ask, the question timed out, the job stopped."""
+
+
 @dataclass
 class Answerer:
     """Replies to ask_user. Tests use scripted answers matched by keywords; otherwise a callback (a person)."""
@@ -184,10 +188,16 @@ class Answerer:
             text = question.casefold()
             reply = next(
                 (a['answer'] for a in self.scripted if any(str(k).casefold() in text for k in a.get('keywords', []))),
-                DEFAULT_ANSWER,
+                NotAnswered(DEFAULT_ANSWER),
             )
-        self.log.append({'question': question, 'answer': reply})
+        entry = {'question': question, 'answer': str(reply)}
+        self.log.append(entry | {'unanswered': True} if isinstance(reply, NotAnswered) else entry)
         return reply
+
+    @property
+    def answered(self) -> list[dict]:
+        """The questions the user answered, earlier runs' included, in order: a row may cite one by its number."""
+        return [q for q in self.log if not q.get('unanswered')]
 
 
 def rules_fingerprint(spec: JobSpec) -> str:

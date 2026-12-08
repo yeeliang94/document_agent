@@ -615,7 +615,7 @@ def test_a_resumed_run_reads_an_answer_with_the_choices_and_evidence_it_was_aske
     run.mkdir(parents=True)
     (run / 'run.json').write_text(json.dumps({'status': 'waiting'}), encoding='utf-8')
     card = resume_card(store, store.get(job['id']))
-    assert '- Q: Which month?' in card and 'Evidence: 1 Nov (finance.txt)' in card
+    assert '- Q1: Which month?' in card and 'Evidence: 1 Nov (finance.txt)' in card
     assert 'Choice: November (you suggested this) - Later approval' in card and 'A: You decide.' in card
 
 

@@ -57,7 +57,7 @@ from .control import texts as _texts
 from .control import with_message as _with_message
 from .endpoint import Settings
 from .goal import goal_card
-from .jobspec import Answerer, JobSpec, rules_fingerprint
+from .jobspec import Answerer, JobSpec, NotAnswered, rules_fingerprint
 from .looking import before_finish, look
 from .model_input import is_sandbox_step, model_input, refused_item
 from .pastruns import open_run
@@ -766,7 +766,12 @@ async def ask_user(ctx: RunContextWrapper[Job], question: str, choices: list[Cho
         evidence: Up to three facts behind the question, each a value in a few words with the file it comes from,
             e.g. "17 Nov 2026" from staff.xlsx. The user reads them at a glance, so no sentences.
     """
-    return await ask(ctx.context, question, choices, evidence)
+    job = ctx.context
+    answer = await ask(job, question, choices, evidence)
+    if job.proof == 'row' and not isinstance(answer, NotAnswered):
+        n = len(job.answerer.answered)
+        return f'{answer}\n(Answer {n}. A row that rests on it cites {{"question": {n}}} in provenance.json.)'
+    return answer
 
 
 async def ask(job: Job, question: str, choices=(), evidence=()) -> str:
@@ -859,7 +864,7 @@ async def sync_outputs(box: Sandbox, store: RunStore, deleted: set | None = None
 
 def _check(job: Job) -> dict:
     try:
-        return run_checks(job.store.outputs, job.spec, job.files, job.proof)
+        return run_checks(job.store.outputs, job.spec, job.files, job.proof, len(job.answerer.answered))
     except Exception as error:  # noqa: BLE001 - a fault in the checks must reach the agent and the record, not end the run
         job.store.event('check.crashed', error=f'{type(error).__name__}: {error}')
         problem = (
@@ -1768,15 +1773,18 @@ async def run_job(
                     scout_line=SCOUT_LINE if max_scouts > 0 else '',
                     scan_line=SCAN_LINE_READ.format(readings=remote['readings.zip']) if found else SCAN_LINE_LOOK,
                     provenance_line=(
-                        '- provenance.json: a list of {"file", "sheet", "rows", "sources"} objects naming the packet '
-                        'files behind every row you wrote, e.g. {"file": "out.xlsx", "sheet": "Employees", "rows": '
+                        '- provenance.json: a list of {"file", "sheet", "rows", "sources"} objects naming the '
+                        'sources behind every row you wrote, e.g. {"file": "out.xlsx", "sheet": "Employees", "rows": '
                         '"2-40, 45", "sources": ["Region_A/payroll.xlsx"]}. Rows you wrote are rows where you put a '
                         'value into a blank template cell, or every data row of a workbook you built. Where you read a '
                         'row\'s figures on a page of a PDF, scan or picture, give that source as {"file", "page", '
                         '"values"} with the figures exactly as written there, e.g. {"file": "Claims/taxi_receipt.jpeg", '
                         '"page": 1, "values": ["86.40", "14/07/2026"]}: the person is taken to that page, and a scan '
                         'or photo cannot be searched for them. Name a file once per page it was read from, and give a record '
-                        'only the figures of its own rows.\n'
+                        'only the figures of its own rows. A row that comes from the template itself, such as a '
+                        'balance carried over from its last period, cites the template row as {"file", "sheet", '
+                        '"row"}. A row that rests on an answer the user gave you cites {"question": n}, with the '
+                        'number ask_user gave that answer. A row of formulas only needs no sources.\n'
                         if proof == 'row'
                         else ''
                     ),

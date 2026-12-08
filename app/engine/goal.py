@@ -124,7 +124,10 @@ def goal_card(job: JobSpec, remote: dict[str, str], proof: str) -> str:
             'explained in notes.md.'
         )
     if proof == 'row':
-        done.append('provenance.json names the packet files behind every row you wrote.')
+        done.append(
+            "provenance.json names the sources behind every row you wrote: packet files, the template, or the user's "
+            'answers.'
+        )
     done.append('notes.md records conflicts and how you settled them, assumptions, and anything still open.')
     parts.append('# Done means\n' + '\n'.join(f'- {line}' for line in done))
     return '\n\n'.join(parts)
