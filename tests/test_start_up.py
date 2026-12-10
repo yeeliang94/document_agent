@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_skill_engine import FakeBox, events, spec_with_skills
@@ -255,3 +256,46 @@ def test_a_pause_while_a_kept_workspace_is_checked_leaves_it_kept():
         return kept
 
     assert asyncio.run(go())
+
+
+def test_a_kept_workspace_is_sent_the_kit_only_when_it_changed_and_told_which_file_did(monkeypatch, tmp_path):
+    """The job's small files go up as one zip. A follow-up in the same workspace sends it again only when one of them
+    changed, and names that file, so the agent knows what to read again."""
+    FakeBox.made = {}
+    monkeypatch.setattr(engine, 'Sandbox', FakeBox)
+    prompts = []
+
+    async def drive(agent, prompt, job, store, echo, control):
+        prompts.append(prompt)
+        output = SimpleNamespace(status='partial', model_dump=lambda: {'status': 'partial', 'summary': '', 'open_questions': []})
+        return SimpleNamespace(final_output=output, to_input_list=lambda: [])
+
+    monkeypatch.setattr(engine, '_drive', drive)
+    spec = spec_with_skills(tmp_path)
+    resume = f'{engine.FRESH_LINE} Continue from where the work stands.'
+
+    async def go():
+        sent = []
+        original = FakeBox.upload_bytes
+
+        async def upload(self, filename, data):
+            sent.append(filename)
+            return await original(self, filename, data)
+
+        monkeypatch.setattr(FakeBox, 'upload_bytes', upload)
+        options = dict(echo=lambda _: None, warm_key='job', reuse_warm=True)
+        await engine.run_job(spec, Endpoint(api_key='unused'), tmp_path / 'runs', **options)
+        first = list(sent)
+        sent.clear()
+        await engine.run_job(spec, Endpoint(api_key='unused'), tmp_path / 'runs2', resume=resume, **options)
+        same = list(sent)
+        sent.clear()
+        spec.inputs[0].write_bytes(spec.inputs[0].read_bytes() + b' ')  # the template was replaced
+        await engine.run_job(spec, Endpoint(api_key='unused'), tmp_path / 'runs3', resume=resume, **options)
+        await warm.close_all()
+        return first, same, list(sent)
+
+    first, same, changed = asyncio.run(go())
+    assert first == ['packet.zip', 'kit.zip'] and same == [] and changed == ['kit.zip']
+    assert 'These inputs changed' not in prompts[1]
+    assert 'kit.zip at /mnt/data/kit.zip (changed in it: t.xlsx)' in prompts[2]

@@ -145,6 +145,12 @@ class FakeBox:
         return 'running'
 
 
+def kit(box) -> dict:
+    """The files of the kit a run uploaded: its templates, skills, house style and file list, in one zip."""
+    with zipfile.ZipFile(io.BytesIO(box.uploads['kit.zip'])) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
 def run_with_fake_sandbox(monkeypatch, spec, tmp_path, **options):
     """Run the real run_job with a pretend sandbox and a pretend lead agent that reads one skill and stops."""
     FakeBox.made = {}
@@ -170,13 +176,19 @@ def run_with_fake_sandbox(monkeypatch, spec, tmp_path, **options):
 def test_a_run_uploads_its_skills_offers_the_tool_and_records_what_was_read(tmp_path, monkeypatch):
     spec = spec_with_skills(tmp_path)
     store, seen, box = run_with_fake_sandbox(monkeypatch, spec, tmp_path)
-    with zipfile.ZipFile(io.BytesIO(box.uploads['skills.zip'])) as archive:
+    # One upload beside the packet: every other file the agent needs rides in the kit, at the paths it is given.
+    assert sorted(box.uploads) == ['kit.zip', 'packet.zip'] and sorted(kit(box)) == ['packet_files.json', 'skills.zip', 't.xlsx']
+    told = seen['agent'].instructions
+    assert 'Extract it into /mnt/data/kit in your first script, unless it is already there' in told and '/mnt/data/kit.zip' in told
+    assert all(f'/mnt/data/kit/{name}' in told for name in kit(box))
+    with zipfile.ZipFile(io.BytesIO(kit(box)['skills.zip'])) as archive:
         assert sorted(archive.namelist()) == [
             'bank-checks/SKILL.md', 'bank-checks/reference/rates.csv',
             'payroll-proration/SKILL.md', 'payroll-proration/reference/rates.csv',
         ]  # fmt: skip
-    assert (store.dir / 'input' / 'skills.zip').read_bytes() == box.uploads['skills.zip']
-    assert '# Skills' in box.uploads['goal_card.md'].decode() and '# Skills' in seen['agent'].instructions
+    assert (store.dir / 'input' / 'skills.zip').read_bytes() == kit(box)['skills.zip']
+    assert '# Skills' in seen['agent'].instructions  # the goal card is in the briefing, not a file of its own
+    assert engine.pack_kit(kit(box)) == box.uploads['kit.zip']  # the same files pack the same, so a kept sandbox is not sent them again
     assert 'read_skill' in [getattr(t, 'name', '') for t in seen['agent'].tools]
     record = store.record
     assert record['playbook'] == {'id': 'payroll', 'name': 'Payroll', 'version': 2}
@@ -189,7 +201,7 @@ def test_a_run_uploads_its_skills_offers_the_tool_and_records_what_was_read(tmp_
 
 def test_a_run_without_skills_uploads_none_and_has_no_skill_tool(tmp_path, monkeypatch):
     store, seen, box = run_with_fake_sandbox(monkeypatch, spec_with_skills(tmp_path, skills=()), tmp_path)
-    assert 'skills.zip' not in box.uploads
+    assert 'skills.zip' not in kit(box)
     assert 'read_skill' not in [getattr(t, 'name', '') for t in seen['agent'].tools]
     assert 'Skills' not in seen['agent'].instructions and 'read_skill' not in seen['agent'].instructions
     assert (store.record['skills'], store.record['skills_read']) == ([], {})
@@ -215,6 +227,7 @@ def review_with_fake_sandbox(monkeypatch, spec, tmp_path):
     job = SimpleNamespace(
         store=store, settings=Endpoint(api_key='unused'), spec=spec, zip_parts=[spec.zip], files=[], effort='low', condense_at=0,
         card=goal_card(spec, REMOTE, 'row'), answerer=SimpleNamespace(log=[]), review_usage=[], skills_read={}, added=[],
+        proof='row',
         skills_packed=engine_skills.load_skills(spec) if spec.skills else b'',
     )  # fmt: skip
     asyncio.run(engine.review(job, 1, []))
@@ -228,6 +241,10 @@ def test_the_reviewer_gets_the_skills_too(tmp_path, monkeypatch):
     assert 'read_skill' in [getattr(t, 'name', '') for t in seen['agent'].tools]
     assert "The user's skills on the goal card apply to the deliverables" in seen['agent'].instructions
     assert 'a skill that was not followed' in seen['agent'].instructions and seen['max_turns'] == 22
+    # Its goal card names the files where its own sandbox has them, not where the lead's kit put them.
+    told = seen['agent'].instructions
+    assert '/mnt/data/skills.zip holds' in told and '/mnt/data/blank__t.xlsx' in told and '/mnt/data/kit' not in told
+    assert engine_skills.load_skills(job.spec) == job.skills_packed  # the same skills pack the same, run after run
     seen, box, _ = review_with_fake_sandbox(monkeypatch, spec_with_skills(tmp_path, skills=()), tmp_path)
     assert 'skills.zip' not in box.uploads
     assert 'read_skill' not in [getattr(t, 'name', '') for t in seen['agent'].tools]
@@ -423,6 +440,7 @@ def test_once_the_checks_pass_the_agent_holds_its_work_against_the_house_rules_o
 
     spec = spec_with_skills(tmp_path, skills=())  # it has house rules: context='House rules text'
     store, prompts = run(spec, tmp_path)
+    # This pretend agent finishes without a save of its own, so it is told after it finished (see the next test).
     assert len(prompts) == 2 and prompts[1][-1]['content'] == engine.RULES_CHECK
     assert store.record['status'] == 'complete' and [e['event'] for e in events(store)].count('rules.held') == 1
     assert 'match the example' in engine.RULES_CHECK
@@ -450,6 +468,89 @@ def test_once_the_checks_pass_the_agent_holds_its_work_against_the_house_rules_o
     store, prompts = run(bare, tmp_path / 'plain')
     assert len(prompts) == 1 and 'rules.held' not in [e['event'] for e in events(store)]
     assert service.MESSAGES['rules.held']({}) == 'The checks passed; now checking the result against your house rules'
+
+
+def test_the_house_rules_come_with_the_first_save_that_passes_and_unchanged_outputs_are_not_copied_again(tmp_path, monkeypatch):
+    """Told only after it had finished, the agent was restarted for the rules and its outputs copied back three more
+    times: about a quarter of a run's wait."""
+    copies, prompts, replies = [], [], []
+
+    class Box(FakeBox):
+        async def list_files(self):
+            copies.append(1)
+            return []
+
+    async def save(agent, job):
+        tool = next(t for t in agent.tools if getattr(t, 'name', '') == 'save_outputs')
+        return await tool.on_invoke_tool(ToolContext(job, tool_name='save_outputs', tool_call_id='1', tool_arguments='{}'), '{}')
+
+    async def drive(agent, prompt, job, store, echo, control):
+        prompts.append(prompt)
+        replies.append(json.loads(await save(agent, job)))
+        replies.append(json.loads(await save(agent, job)))  # a second save: the rules are not given twice
+        output = SimpleNamespace(
+            status='complete', model_dump=lambda: {'status': 'complete', 'summary': '', 'open_questions': []}
+        )
+        return SimpleNamespace(final_output=output, to_input_list=lambda: [])
+
+    passed = {'passed': True, 'issues': [], 'template_changes': [], 'empty_rows': [], 'summary': {}}
+    Box.made = {}
+    monkeypatch.setattr(engine, 'Sandbox', Box)
+    monkeypatch.setattr(engine, '_drive', drive)
+    monkeypatch.setattr(engine, '_check', lambda job: passed)
+    spec = spec_with_skills(tmp_path, skills=())
+    store = asyncio.run(
+        engine.run_job(spec, Endpoint(api_key='unused'), tmp_path / 'runs', echo=lambda _: None, look_before_finish=False)
+    )
+    assert replies[0]['before_you_finish'] == engine.RULES_CHECK and 'before_you_finish' not in replies[1]
+    assert len(prompts) == 1 and store.record['status'] == 'complete'  # no restart for the rules
+    names = [e['event'] for e in events(store)]
+    assert names.count('rules.held') == 1 and names.index('rules.held') < names.index('rules.done')
+    assert [e['rules'] for e in events(store) if e['event'] == 'rules.done'] == [rules_fingerprint(spec)]
+    assert len(copies) == 2  # the agent's two saves; finishing copied nothing again, as no script ran since
+
+    # Rules that change after they were given (a client attached mid-run) are given again, with the next save.
+    job = SimpleNamespace(spec=spec, rules_given=rules_fingerprint(spec), rules_held_before=None, max_tokens=10**9,
+                          usage=[], scout_usage=[], review_usage=[], reader_usage=[], store=store)  # fmt: skip
+    assert engine._rules_to_hold(job) == ''
+    job.spec = JobSpec(**{**spec.__dict__, 'client_notes': 'Acme wants X.'})
+    assert engine._rules_to_hold(job) == engine.RULES_CHECK and job.rules_given == rules_fingerprint(job.spec)
+
+    # A script that runs after the save may have changed the outputs, so they are copied again when the run finishes.
+    job = SimpleNamespace(outputs_copied=True, wait={})
+    started = SimpleNamespace(type='raw_response_event', data=SimpleNamespace(type='response.code_interpreter_call.in_progress', item_id='ci_1'))
+    engine._log_stream(started, store, lambda _: None, job=job)
+    assert job.outputs_copied is False
+
+
+def test_a_stop_that_cuts_a_running_script_copies_nothing_back(tmp_path, monkeypatch):
+    """The script may have left an output half written; what was last saved stands."""
+    copies = []
+
+    class Box(FakeBox):
+        async def list_files(self):
+            copies.append(1)
+            return []
+
+    def run(torn, folder):
+        async def drive(agent, prompt, job, store, echo, control):
+            raise engine.RunStopped('cancelled', None, torn=torn)
+
+        Box.made = {}
+        copies.clear()
+        monkeypatch.setattr(engine, 'Sandbox', Box)
+        monkeypatch.setattr(engine, '_drive', drive)
+        folder.mkdir()
+        spec = spec_with_skills(folder, skills=())
+        return asyncio.run(engine.run_job(spec, Endpoint(api_key='unused'), folder / 'runs', echo=lambda _: None))
+
+    assert run(True, tmp_path / 'torn').record['status'] == 'cancelled' and copies == []
+    run(False, tmp_path / 'whole')
+    assert copies  # stopped between scripts: what the sandbox holds is whole, and is copied as before
+    # Only a script that was running counts: one still being written has changed nothing.
+    assert not engine._script_running({'ci_1': {'code': 'import os', 'said': True}})
+    assert engine._script_running({'ci_1': {'code': 'import os', 'running': True}})
+    assert not engine._script_running({'ci_1': {'code': 'import os', 'running': True, 'shown': True}, 'thought:rs_1': {'text': ''}})
 
 
 def test_the_briefing_names_scouts_only_when_the_run_has_them(tmp_path, monkeypatch):

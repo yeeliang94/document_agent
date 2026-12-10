@@ -56,7 +56,9 @@ def load_skills(spec) -> bytes:
             for path, content in files.items():
                 if path in programs(files):  # checked above as uploaded; the sandbox's copy notes when it starts
                     content = instrument(name, path, content)
-                archive.writestr(f'{name}/{path}', content)
+                # A fixed date, so the same skills make the same zip and a kept sandbox is not sent them again.
+                entry = zipfile.ZipInfo(f'{name}/{path}', date_time=(1980, 1, 1, 0, 0, 0))
+                archive.writestr(entry, content, zipfile.ZIP_DEFLATED)
     return buffer.getvalue()
 
 

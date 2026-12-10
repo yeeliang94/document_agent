@@ -165,19 +165,19 @@ def test_the_helper_needs_nothing_but_openpyxl_in_the_sandbox():
 
 
 def test_a_run_uploads_the_helper_and_offers_look_at_file_unless_it_fills_a_template(tmp_path, monkeypatch):
-    from test_skill_engine import run_with_fake_sandbox, spec_with_skills
+    from test_skill_engine import kit, run_with_fake_sandbox, spec_with_skills
 
     (tmp_path / 'a').mkdir()
     templated = spec_with_skills(tmp_path / 'a', skills=())
     _, seen, box = run_with_fake_sandbox(monkeypatch, templated, tmp_path / 'a')
-    assert 'house_style.py' not in box.uploads
+    assert 'house_style.py' not in kit(box)
     assert 'look_at_file' in [getattr(t, 'name', '') for t in seen['agent'].tools]
     assert 'look_at_file' in seen['agent'].instructions and 'matplotlib' not in seen['agent'].instructions
     (tmp_path / 'b').mkdir()
     built_spec = JobSpec(**{**templated.__dict__, 'deliverables': ()})
     _, seen, box = run_with_fake_sandbox(monkeypatch, built_spec, tmp_path / 'b')
-    assert box.uploads['house_style.py'] == (Path(__file__).parent.parent / 'app/engine/house_style.py').read_bytes()
-    assert 'from house_style import apply' in seen['agent'].instructions
+    assert kit(box)['house_style.py'] == (Path(__file__).parent.parent / 'app/engine/house_style.py').read_bytes()
+    assert "sys.path.insert(0, '/mnt/data/kit'); from house_style import apply" in seen['agent'].instructions
 
 
 def test_the_helper_formats_a_column_that_ends_in_a_total_and_keeps_formats_the_agent_chose(tmp_path):

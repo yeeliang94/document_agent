@@ -177,6 +177,11 @@ class Job:
     max_tokens: int = 3_000_000
     turns_used: int = 0
     saved: bool = False  # save_outputs ran in this run, so the sandbox holds this run's outputs
+    # The run folder matches the sandbox's outputs: no script has run there since the last copy. A copy costs about
+    # ten seconds whatever it holds, so one that would change nothing is skipped (see _copy_outputs).
+    outputs_copied: bool = False
+    rules_held_before: str | None = None  # the rules an earlier run finished holding this job's work against
+    rules_given: str = ''  # the rules (their fingerprint) this run's agent was told to hold its work against
     skills_read: dict = field(default_factory=dict)  # who ('main', 'review') -> the skills they read, in order
     skills_run: list = field(default_factory=list)  # the skills' programs the lead's scripts used, as skill/path
     control: Control = field(default_factory=lambda: Control())
@@ -213,8 +218,8 @@ COORDINATOR = """You are a document-processing agent with a Python sandbox (the 
 
 Inputs in your sandbox:
 - the packet: {zip_path}
+- the job's own files, as one zip: {kit_path}. Extract it into {kit_dir} in your first script, unless it is already there; the paths below and on the goal card are where its files are once extracted.
 - the official list of packet files (JSON, each file's "path" relative to the packet's top folder): {inventory_path}
-- this goal card: {card_path}
 {input_lines}
 
 Besides the deliverables, save under {out}/:
@@ -223,7 +228,7 @@ Besides the deliverables, save under {out}/:
 
 How to work:
 - Start from the goal: work out what the deliverables need, then which files can supply it.
-- Once you have had a first look at the files, write your plan with update_plan: three to eight steps in plain words, each a piece of work the person would recognise ("Match each employee to the bank file"), not a single script. As you go, tick each step done and mark the one you are on, and give each step done or under way its result in a count or a few words ("48 staff", "12 of 18 files"), so the person sees what each step came to. Each update takes a step, so update it when a step of the plan finishes or the plan changes, ticking several at once when you can, not after every script. When the plan changes, send the new plan and say why in a sentence. The person sees the plan at the top of the run, and it is kept with the run: after the conversation is condensed, or when a run continues later, you are given it back.
+- Once you have had a first look at the files, write your plan with update_plan: three to eight steps in plain words, each a piece of work the person would recognise ("Match each employee to the bank file"), not a single script. As you go, tick each step done and mark the one you are on, and give each step done or under way its result in a count or a few words ("48 staff", "12 of 18 files"), so the person sees what each step came to. After the first plan, an update sent alone costs the person a wait of its own: send it in the same step as your next piece of work (the next script or tool call), when a step of the plan finishes or the plan changes, ticking several at once when you can, not after every script. The step you are on when you finish is ticked for you, so never send an update only to tick the last step: give its result in your report. When the plan changes, send the new plan and say why in a sentence. The person sees the plan at the top of the run, and it is kept with the run: after the conversation is condensed, or when a run continues later, you are given it back.
 - Keep notes.md from the start, not only at the end: write each finding there in a line when you reach it, before your first save (which file wins where two compete, where each output column comes from, what you excluded and why, each open doubt). Keep it short: a person should read it in a minute, and the time goes into the work, not the notes. In a long run the older part of this conversation is condensed and keeps only the gist, and a run that stops early continues in a fresh sandbox; your notes keep every word for both. When you are told the conversation was condensed, re-read notes.md before you carry on.
 - Read the real files before you decide anything. Extract the packet zip (every part, if it comes in parts) into /mnt/data/packet and explore with code: walk the tree, open workbooks with openpyxl (hidden sheets too) and pandas, read documents (python-docx, pypdf), open nested zips, and print compact summaries. Never print whole large sheets. {scan_line} Work with what the sandbox already has: check once for a library you want, and if it is missing take another route rather than search for or install it. Cover a lot of ground per call; one script can profile many files. Open each script with a one-line comment that says in plain words what it is for; the user sees that line as your progress.
 - Read each template the same way before you fill it: where its instructions, tables, totals and lookup lists sit, and what is example or leftover content. Templates vary and can be messy; decide from what you see.
@@ -439,6 +444,20 @@ def _tool_error(ctx: RunContextWrapper[Job], error: Exception) -> str:
 
 HOUSE_STYLE = (Path(__file__).parent / 'house_style.py').read_bytes()  # copied into the sandbox as it is
 UPLOAD_LIMIT = 45 * 1024**2  # OpenAI sandboxes refuse files over 50 MB; leave room
+# Every upload into a sandbox takes about 3.5 seconds whatever its size, and two at once are refused. So the job's own
+# small files (templates, formats, skills, house style, file list, readings) go up as one zip, the kit, which the
+# agent extracts here: one upload where there were four to seven.
+KIT_DIR = '/mnt/data/kit'
+
+
+def pack_kit(members: dict[str, bytes]) -> bytes:
+    """The kit as one zip. The same files always give the same bytes, so a sandbox kept from the last run is not sent
+    a kit it already holds."""
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for name in sorted(members):
+            archive.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), members[name], zipfile.ZIP_DEFLATED)
+    return packed.getvalue()
 
 
 def split_zip(path: Path, limit: int = UPLOAD_LIMIT) -> list[Path]:
@@ -663,8 +682,9 @@ class PlanStep(BaseModel):
 @function_tool(failure_error_function=_tool_error)
 async def update_plan(ctx: RunContextWrapper[Job], steps: list[PlanStep], why: str = '') -> str:
     """Write your plan as a short checklist, or update it: tick steps done, mark the step you are on, or change the
-    steps. Send the whole plan each time. The person sees it at the top of the run. Each call takes a step, so call it
-    when a step finishes or the plan changes, not after every script.
+    steps. Send the whole plan each time. The person sees it at the top of the run. After the first plan, send
+    an update in the same step as your next script or tool call, never alone, when a step finishes or the plan changes.
+    The step you are on when you finish the job is ticked for you.
 
     Args:
         steps: The whole plan in order, three to eight steps, each a short line the person reads at a glance: "done", "in_progress"
@@ -862,6 +882,27 @@ async def sync_outputs(box: Sandbox, store: RunStore, deleted: set | None = None
         raise
 
 
+async def _copy_outputs(job: Job) -> None:
+    """Bring the run folder up to date with the sandbox's outputs, unless no script has run since the last copy."""
+    if not job.outputs_copied:
+        await sync_outputs(job.main, job.store, job.deleted)
+        job.outputs_copied = True
+
+
+def _rules_to_hold(job: Job) -> str:
+    """What the agent is told the first time this run's work passes its checks: hold it against the user's own rules,
+    one time. '' when it was told already, the job has no rules of the user's own, or the tokens are used up. The
+    automatic checks know the template and the files, not those rules. Rules that changed since it was told (a client
+    attached mid-run) are given again."""
+    own = job.spec.context.strip() or job.spec.client_notes.strip() or job.spec.skills
+    rules = rules_fingerprint(job.spec)
+    if job.rules_given == rules or not own or _out_of_tokens(job):
+        return ''
+    job.rules_given = rules
+    job.store.event('rules.held')
+    return RULES_CHECK_AGAIN if job.rules_held_before == rules else RULES_CHECK
+
+
 def _check(job: Job) -> dict:
     try:
         return run_checks(job.store.outputs, job.spec, job.files, job.proof, len(job.answerer.answered))
@@ -907,7 +948,7 @@ async def save_outputs(
     job = ctx.context
     job.deleted = {*job.deleted, *(deleted or ())}  # kept for the run's own saves when it finishes, too
     saved = await sync_outputs(job.main, job.store, job.deleted)
-    job.saved = True
+    job.saved = job.outputs_copied = True
     await note_programs(job)
     check = await asyncio.to_thread(_check, job)
     job.store.event('outputs.saved', files=saved, passed=check['passed'], issues=check['issues'][:20])
@@ -938,6 +979,10 @@ async def save_outputs(
         job.store.event('outputs.compared', **extra)
     if answered.get('not_kept'):
         extra = {**extra, 'answers_not_kept': answered['not_kept']}
+    # The house rules are held in the same stretch of work as the save that passed. Asked for only after the agent
+    # had finished, they cost a restart, a second report and another copy of the outputs: 16 to 76 s (Dec 2026).
+    if check['passed'] and (rules := _rules_to_hold(job)):
+        extra = {**extra, 'before_you_finish': rules}
     reply = json.dumps({'saved_to_run_folder': saved, **{k: v for k, v in check.items() if k != 'main_sheets'}, **extra})
     try:
         pictures = await before_finish(job, check)
@@ -985,9 +1030,12 @@ async def _watch_quiet(job: Job, store: RunStore):
 
 
 class RunStopped(Exception):
-    def __init__(self, status: str, result):
+    """torn: the run was stopped while a script was still running in the sandbox, so the outputs there may be half
+    written and are not copied; what was last copied stands."""
+
+    def __init__(self, status: str, result, torn: bool = False):
         super().__init__(status)
-        self.status, self.result = status, result
+        self.status, self.result, self.torn = status, result, torn
 
 
 def _continue(result, content) -> list:
@@ -1098,12 +1146,19 @@ def _history(result, prompt) -> list:
 
 
 async def _watch_for_interrupt(result, job: Job, control: Control, fired: list) -> None:
-    """Stop the turn at once when the user asks for their message to be read now, unless one of the agent's own tools
-    is at work: then as soon as it has finished. Watched apart from the stream, because a long script in the sandbox
-    sends nothing for minutes."""
+    """Stop the turn at once when the user asks for their message to be read now, or stops the run, unless one of the
+    agent's own tools is at work: then as soon as it has finished, so a save is never cut in half. Watched apart from
+    the stream, because a long script in the sandbox sends nothing for minutes. A pause still ends with its turn: the
+    run carries on from there later."""
     while True:
         await asyncio.sleep(INTERRUPT_POLL_SECONDS)
-        if not job.tools_running and control.interrupt_requested():
+        if job.tools_running:
+            continue
+        if control.stop_requested() == 'cancelled':
+            fired.append('cancelled')
+            result.cancel(mode='immediate')
+            return
+        if control.interrupt_requested():
             fired.append(True)
             result.cancel(mode='immediate')
             return
@@ -1292,6 +1347,9 @@ async def _drive(agent: Agent, prompt, job: Job, store: RunStore, echo, control:
             job.calls = 0
         if stop == 'limit':
             raise LimitReached(f'Reached the token limit of {job.max_tokens:,}.', 'tokens')
+        if 'cancelled' in interrupted:
+            # Stopped where it was. A script cut off part way may have left an output half written.
+            raise RunStopped('cancelled', result, torn=_script_running(live))
         # A cancel always wins; a pause that arrives as the agent finishes lets the finished result stand.
         if stop == 'cancelled' or (stop and result.final_output is None):
             raise RunStopped(stop, result)
@@ -1383,9 +1441,10 @@ async def review(job: Job, round_number: int, changes: list[str]) -> dict:
         inventory_path = await box.upload_bytes('packet_files.json', json.dumps(listing, indent=1).encode())
         outputs_dir = await _upload_outputs(box, store.outputs)
         templates = [await box.upload_file(path, f'blank__{path.name}') for path in job.spec.inputs]
+        own = {path.name: there for path, there in zip(job.spec.inputs, templates, strict=True)}
         skills = ''
         if job.spec.skills:
-            await box.upload_bytes('skills.zip', job.skills_packed)
+            own['skills.zip'] = await box.upload_bytes('skills.zip', job.skills_packed)
             skills = (
                 ". The user's skills on the goal card apply to the deliverables: read each one that bears on them "
                 'with read_skill, and report a skill that was not followed as you would any other problem'
@@ -1394,7 +1453,7 @@ async def review(job: Job, round_number: int, changes: list[str]) -> dict:
             name='reviewer',
             model=job.settings.model_for(),
             instructions=REVIEWER.format(
-                card=job.card,
+                card=goal_card(job.spec, own, job.proof),  # the lead's card names the files where its sandbox has them
                 zip_path=zip_path,
                 inventory_path=inventory_path,
                 outputs_dir=outputs_dir,
@@ -1689,25 +1748,37 @@ async def run_job(
                     if done < size:
                         store.event('files.uploading', files=len(files), size=size, done=done)
                 remote = {'packet.zip': paths[0] if len(paths) == 1 else f'{len(paths)} zip parts: ' + ', '.join(paths)}
-                for path in local_inputs:
-                    remote[path.name] = await put(path.name, await asyncio.to_thread(path.read_bytes))
+                kit = {path.name: await asyncio.to_thread(path.read_bytes) for path in local_inputs}
                 if spec.skills:
-                    remote['skills.zip'] = await put('skills.zip', packed)
+                    kit['skills.zip'] = packed
                 if not any(d.template for d in spec.deliverables):  # a filled template keeps its own look
-                    remote['house_style.py'] = await put('house_style.py', HOUSE_STYLE)
+                    kit['house_style.py'] = HOUSE_STYLE
                 listing = [{'path': f['path'], 'bytes': f['bytes'], 'type': f['type']} for f in files]
-                inventory_path = await put('packet_files.json', json.dumps(listing, indent=1).encode())
+                kit['packet_files.json'] = json.dumps(listing, indent=1).encode()
                 store.event('files.uploaded', count=len(sent), size=sum(sent), reused=bool(earlier))
                 found = await reading
                 if found:
-                    bundled = await asyncio.to_thread(reader.bundle, found)
-                    await asyncio.to_thread((store.dir / 'input' / 'readings.zip').write_bytes, bundled)
-                    remote['readings.zip'] = await put('readings.zip', bundled)
+                    kit['readings.zip'] = await asyncio.to_thread(reader.bundle, found)
+                    await asyncio.to_thread((store.dir / 'input' / 'readings.zip').write_bytes, kit['readings.zip'])
                     store.save_record(readings=reader.summary(found))
+                bundle = await asyncio.to_thread(pack_kit, kit)
+                if len(bundle) > UPLOAD_LIMIT:
+                    raise ValueError(
+                        f"The job's templates, skills and page readings are larger than {UPLOAD_LIMIT // 1024**2} MB packed."
+                    )
+                told = len(keep.changed)
+                kit_path = await put('kit.zip', bundle)
+                # A kept sandbox sent a new kit is told which of its files changed, not only that the kit did.
+                marks = {name: warm.fingerprint(data) for name, data in kit.items()}
+                differ = sorted(n for n, mark in marks.items() if keep.uploads.get(f'kit/{n}', ('',))[0] != mark)
+                if len(keep.changed) > told and differ:
+                    keep.changed[-1] += f' (changed in it: {", ".join(differ)})'
+                keep.uploads |= {f'kit/{name}': (mark, f'{KIT_DIR}/{name}') for name, mark in marks.items()}
+                remote |= {name: f'{KIT_DIR}/{name}' for name in kit}
+                inventory_path = remote['packet_files.json']
                 card = goal_card(spec, remote, proof)
                 store.write_json('goal_card.json', {'card': card})
-                card_path = await put('goal_card.md', card.encode())
-                store.event('sandbox.ready', container=main.id, inputs=remote)
+                store.event('sandbox.ready', container=main.id, inputs=remote | {'kit.zip': kit_path})
             job = Job(
                 settings=settings,
                 store=store,
@@ -1732,6 +1803,7 @@ async def run_job(
                 max_questions=max_questions,
                 skills_packed=packed,
                 control=control,
+                rules_held_before=rules_held_before,
                 plan=list(plan or []),
                 readings=found,
                 reader_usage=list(found.usage) if found else [],
@@ -1766,8 +1838,9 @@ async def run_job(
                 instructions=COORDINATOR.format(
                     card=card,
                     zip_path=remote['packet.zip'],
+                    kit_path=kit_path,
+                    kit_dir=KIT_DIR,
                     inventory_path=inventory_path,
-                    card_path=card_path,
                     input_lines=inputs_text,
                     out=OUTPUT_DIR,
                     scout_line=SCOUT_LINE if max_scouts > 0 else '',
@@ -1808,11 +1881,13 @@ async def run_job(
                 resume = resume.replace(FRESH_LINE, SAME_LINE)
                 if keep.changed:
                     resume += ('\n\nThese inputs changed since the earlier run and were uploaded again: '
-                               + '; '.join(keep.changed) + '. Extract them again where they replace what you extracted.')  # fmt: skip
+                               + '; '.join(keep.changed) + '. Extract them again where they replace what you extracted'
+                               + f' (kit.zip into {KIT_DIR}, over what is there, and any zip inside it that changed).')  # fmt: skip
             keep.changed, keep.worked = [], True
             keepalive = asyncio.create_task(_keepalive(main, store))
             watch_quiet = asyncio.create_task(_watch_quiet(job, store))
             passed = False  # the work passed its checks; what follows (house rules, review) only improves it
+            torn = False  # stopped with a script still running: see RunStopped
             try:
                 async with asyncio.timeout_at(deadline) as clock:  # the time setting up took counts too
                     job.clock, job.time_limit = clock, timeout_seconds
@@ -1838,9 +1913,9 @@ async def run_job(
                     first = _with_message([], user_content(opening, resume_images)) if resume_images else opening
                     result = await _drive(lead, first, job, store, echo, control)
                     fixes_left, rounds = 1, 0
-                    rules_held = False  # see below: read from job.spec, which a client attached mid-run changes
+                    rules_done = ''  # the rules this run's finished work was last held against
                     while result.final_output.status == 'complete' and not control.stop_requested():
-                        await sync_outputs(main, store, job.deleted)
+                        await _copy_outputs(job)
                         job.saved = True
                         check = await asyncio.to_thread(_check, job)
                         if not check['passed']:
@@ -1854,19 +1929,15 @@ async def run_job(
                                                   job, store, echo, control)  # fmt: skip
                             continue
                         passed = True
-                        own = job.spec.context.strip() or job.spec.client_notes.strip() or job.spec.skills
-                        if not rules_held and own and not _out_of_tokens(job):
-                            # The automatic checks know the template and the files, not the user's own rules. So
-                            # once they pass, the agent holds its saved work against those rules, one time.
-                            rules_held = True
-                            store.event('rules.held')
+                        if rules := _rules_to_hold(job):
+                            # The agent is normally told with its first save that passes (save_outputs). It is told
+                            # here only when it finished without one, such as work an earlier run saved.
                             echo('  the checks passed; the lead agent is holding the result against the house rules')
-                            held = rules_fingerprint(job.spec)
-                            rules = RULES_CHECK_AGAIN if rules_held_before == held else RULES_CHECK
                             result = await _drive(lead, _continue(result, rules), job, store, echo, control)
-                            if result.final_output.status == 'complete':  # kept only once the whole pass is done
-                                store.event('rules.done', rules=held)
                             continue
+                        if job.rules_given and rules_done != job.rules_given:  # kept once the work held to them is finished
+                            rules_done = job.rules_given
+                            store.event('rules.done', rules=job.rules_given)
                         if not review_on or rounds >= review_rounds:
                             break
                         if _out_of_tokens(job):
@@ -1893,7 +1964,7 @@ async def run_job(
                         result = await _drive(lead, _continue(result, follow_up), job, store, echo, control)
                 status = 'complete' if result.final_output.status == 'complete' else 'partial'
             except RunStopped as stopped:
-                status, result = stopped.status, stopped.result
+                status, result, torn = stopped.status, stopped.result, stopped.torn
                 error = None
             except LimitReached as limit:
                 status, error, cut_short = 'stopped', str(limit), limit.what
@@ -1921,12 +1992,14 @@ async def run_job(
                 # sandbox since that save are not taken.
                 store.event('limit.after_pass', what=cut_short, error=error)
                 status, error, cut_short = 'complete', None, None
+            if status == 'complete':
+                plans.finish(job)
             try:
                 # A resumed run that never saved still holds the earlier outputs only under their upload names;
                 # syncing would replace the user's saved work with an empty folder.
-                synced = (job.saved or not restoring) and not kept
+                synced = (job.saved or not restoring) and not kept and not torn
                 if synced:
-                    await sync_outputs(main, store, job.deleted)
+                    await _copy_outputs(job)
                 await note_programs(job)
                 # Kept open for the job's next run. Its outputs folder matches the saved work only once synced; when not
                 # (half-made changes left unsaved), no fingerprint, so the next run puts the saved files back first.
@@ -2008,6 +2081,15 @@ def _first_line_done(code: str) -> bool:
     return any(line.strip() and not line.strip().startswith('#!') for line in written.splitlines())
 
 
+def _script_running(live: dict) -> bool:
+    """A script was running in the sandbox when the stream was cut: one still being written has changed nothing."""
+    return any(s.get('running') and not s.get('shown') for s in live.values())
+
+
+def _is_script(data) -> bool:
+    return getattr(getattr(data, 'item', None), 'type', '') == 'code_interpreter_call'
+
+
 def _log_stream(event, store: RunStore, echo, files=(), live: dict | None = None, job: Job | None = None):
     """live holds what is known about each script while it streams, keyed by its item id; one dict per streamed run
     (many model turns), started afresh on a retry."""
@@ -2026,6 +2108,8 @@ def _log_stream(event, store: RunStore, echo, files=(), live: dict | None = None
             if kind.startswith('response.code_interpreter_call')
             else {}
         )
+        if job is not None and (kind.startswith('response.code_interpreter_call') or _is_script(data)):
+            job.outputs_copied = False  # a script may have changed the outputs since they were last copied
         if kind == 'response.completed' and getattr(data.response, 'usage', None) is not None:
             # One line per model call, so the run record shows which calls reused OpenAI's prompt cache.
             store.event('model.usage', who='main', **_call_usage(data.response.usage))
@@ -2043,6 +2127,7 @@ def _log_stream(event, store: RunStore, echo, files=(), live: dict | None = None
                     store.event('code.writing', summary=summary)
         elif kind == 'response.code_interpreter_call_code.done':
             script['code'] = data.code or script['code']
+            script['running'] = True  # written in full: the sandbox runs it from here until its item is done
             if job is not None and OUTPUT_DIR in script['code']:
                 _set_stage(job, 'filling')
             script['said'] = True
@@ -2052,12 +2137,23 @@ def _log_stream(event, store: RunStore, echo, files=(), live: dict | None = None
             code = data.item.code or ''
             live.setdefault(data.item.id, {})['shown'] = True
             store.event('code.finished', summary=code_summary(code), files=code_files(code, files), item=data.item.id)
+        elif kind in ('response.reasoning_summary_text.delta', 'response.reasoning_summary_text.done'):
+            # The whole summary only arrives when the thinking ends, which can take a minute. Its first heading is
+            # written near the start, so the screen is given that as soon as it is whole.
+            thought = live.setdefault(f'thought:{getattr(data, "item_id", "")}', {'text': '', 'said': False})
+            if not thought['said'] and not getattr(data, 'summary_index', 0):
+                thought['text'] = data.text if kind.endswith('.done') else thought['text'] + (data.delta or '')
+                if early := plans.first_heading(thought['text'], whole=kind.endswith('.done')):
+                    thought['said'] = True
+                    store.event('thinking', parts=[early])
         elif kind == 'response.output_item.done' and getattr(data.item, 'type', '') == 'reasoning':
             # A summary of the model's thinking, when one was asked for and the service sends it. It ends before
-            # the work it led to starts, so the screen puts it above that work.
+            # the work it led to starts, so the screen puts it above that work. When its heading was already shown
+            # as it was written, this is the rest of it, for the Technical log (more).
             parts = plans.thought_parts(data.item)
             if parts:
-                store.event('thinking', parts=parts)
+                said = live.get(f'thought:{getattr(data.item, "id", "")}', {}).get('said')
+                store.event('thinking', parts=parts, **({'more': True} if said else {}))
         return
     if event.type != 'run_item_stream_event':
         return
@@ -2066,6 +2162,8 @@ def _log_stream(event, store: RunStore, echo, files=(), live: dict | None = None
     if event.name == 'tool_called':
         name = _record_code(store, 'main', raw)
         if name:
+            if job is not None:
+                job.outputs_copied = False
             first = next((ln for ln in (raw.code or '').splitlines() if ln.strip() and not ln.startswith('#')), '')
             store.event(
                 'code.ran',

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
+from types import SimpleNamespace
 
 STATUSES = ('pending', 'in_progress', 'done')
 SIMILAR = 0.5  # how alike a step's old and new wording must be to count as the same step reworded
@@ -92,15 +93,28 @@ def keep(job, steps: list[dict], why: str = '') -> str:
     if new == old:
         return f'No change: the plan is as it was ({counted(new)}).'
     moved = changes(old, new) if old else {'added': [], 'changed': [], 'removed': []}
-    job.plan = new
-    job.store.event('plan.updated', steps=new, why=why, first=not old, **moved)
-    job.store.write_json('plan.json', {'steps': new, 'why': why})
+    _record(job, new, why, first=not old, **moved)
     said = f'Plan kept ({counted(new)}). The person sees it at the top of the run.'
     if sum(s['status'] == 'in_progress' for s in new) > 1:
         said += ' More than one step is marked in_progress; mark only the step you are on.'
     if any(moved.values()) and not why:
         said += ' You changed the steps without saying why; when you change them, say why in one sentence in "why".'
     return said
+
+
+def finish(job) -> None:
+    """Tick the step the agent was on when it finished the job. It is told this is done for it: an update sent only
+    to tick the last step cost the person a wait of about ten seconds before the report (Dec 2026)."""
+    old = list(getattr(job, 'plan', None) or [])
+    new = [{**s, 'status': 'done'} if s['status'] == 'in_progress' else s for s in old]
+    if new != old:
+        _record(job, new, '', first=False, added=[], changed=[], removed=[])
+
+
+def _record(job, steps: list[dict], why: str, **moved) -> None:
+    job.plan = steps
+    job.store.event('plan.updated', steps=steps, why=why, **moved)
+    job.store.write_json('plan.json', {'steps': steps, 'why': why})
 
 
 def reminder(job) -> str:
@@ -136,6 +150,14 @@ def thought_parts(item) -> list[dict]:
             title = title[: TITLE_CHARS - 1].rstrip() + '…'
         parts.append({'title': title, 'text': body})
     return parts
+
+
+def first_heading(text: str, whole: bool = False) -> dict | None:
+    """The heading of a summary still being written, once it is all there: its bold opening, or, for a part that is
+    whole and has none, its first sentence. None until then."""
+    if HEADING.match(text) or (whole and text.strip()):
+        return {'title': thought_parts(SimpleNamespace(summary=[SimpleNamespace(text=text)]))[0]['title'], 'text': ''}
+    return None
 
 
 def summary_refused(error: Exception) -> bool:

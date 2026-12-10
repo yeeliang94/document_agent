@@ -140,3 +140,34 @@ def test_a_file_the_workspace_still_lists_but_no_longer_holds_never_fails_the_sa
 
     # Said as a missing file, not as a missing workspace (which points at regions and aliases).
     assert explain('NotFoundError: Error code: 404 - Container file not found').message.startswith('A file in')
+
+
+def test_stop_ends_the_step_at_once_but_never_in_the_middle_of_a_save(monkeypatch):
+    """Stop used to wait for the step under way to finish, which can be minutes of a script the person no longer wants."""
+    from app.engine import agent as engine
+
+    monkeypatch.setattr(engine, 'INTERRUPT_POLL_SECONDS', 0)
+    cancelled, fired = [], []
+    result = SimpleNamespace(cancel=lambda mode: cancelled.append(mode))
+    job = SimpleNamespace(tools_running=['save_outputs'])
+    asked = {'stop': 'cancelled'}
+    control = SimpleNamespace(stop_requested=lambda: asked['stop'], interrupt_requested=lambda: False)
+
+    async def watch(ticks):
+        task = asyncio.create_task(engine._watch_for_interrupt(result, job, control, fired))
+        for _ in range(ticks):
+            await asyncio.sleep(0)
+        task.cancel()
+
+    asyncio.run(watch(5))
+    assert cancelled == []  # the agent's own tool (a save) is at work: it is let finish
+    job.tools_running.clear()
+    asyncio.run(watch(5))
+    assert cancelled == ['immediate'] and fired == ['cancelled']
+    # A pause still ends with its step, so the run carries on from a whole one.
+    cancelled.clear()
+    asked['stop'] = 'paused'
+    asyncio.run(watch(5))
+    assert cancelled == []
+    # A script cut off part way may have left an output half written: the run is told, and copies nothing back.
+    assert engine.RunStopped('cancelled', None, torn=True).torn and not engine.RunStopped('paused', None).torn

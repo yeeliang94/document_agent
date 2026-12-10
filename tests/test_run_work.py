@@ -196,6 +196,23 @@ def test_a_summary_of_the_thinking_is_shown_by_its_heading(tmp_path, monkeypatch
     done = SimpleNamespace(type='raw_response_event', data=SimpleNamespace(type='response.output_item.done', item=item))
     _log_stream(done, store, lambda *_: None)
     assert recorded == [('thinking', {'parts': plans.thought_parts(item)})]
+    # The heading is shown as soon as it is written, long before the thinking ends; the whole note then follows for
+    # the Technical log, marked so the screen does not show the heading twice.
+    recorded.clear()
+    live = {}
+    said = lambda kind, **data: _log_stream(  # noqa: E731
+        SimpleNamespace(type='raw_response_event', data=SimpleNamespace(type=kind, item_id='rs_1', summary_index=0, **data)),
+        store, lambda *_: None, live=live)  # fmt: skip
+    said('response.reasoning_summary_text.delta', delta='**Matching the')
+    assert recorded == []  # not until the heading is whole
+    said('response.reasoning_summary_text.delta', delta=' staff** I will')
+    said('response.reasoning_summary_text.delta', delta=' compare both lists.')
+    assert recorded == [('thinking', {'parts': [{'title': 'Matching the staff', 'text': ''}]})]  # no half-written text
+    whole = SimpleNamespace(type='reasoning', id='rs_1', summary=[SimpleNamespace(text='**Matching the staff** I will compare both lists.')])
+    _log_stream(SimpleNamespace(type='raw_response_event', data=SimpleNamespace(type='response.output_item.done', item=whole)),
+                store, lambda *_: None, live=live)  # fmt: skip
+    assert recorded[1] == ('thinking', {'parts': plans.thought_parts(whole), 'more': True})
+    assert plans.first_heading('No bold heading yet') is None and plans.first_heading('One. Two.', whole=True)['title'] == 'One.'
     recorded.clear()  # a reply with no summary (the setting off, or a service that sends none) shows nothing
     _log_stream(SimpleNamespace(type='raw_response_event', data=SimpleNamespace(
         type='response.output_item.done', item=SimpleNamespace(type='reasoning', summary=None))), store, print)  # fmt: skip
@@ -522,3 +539,21 @@ console.log(JSON.stringify({ before, after: saves(), emptyBox: plain.includes('<
     assert not got['emptyBox']
     # The start-up line is drawn like a stage, its steps with no marks, and a run that kept no file count says none.
     assert got['started'] and got['ticks'] == 0 and got['noCount']
+
+
+def test_the_step_the_agent_was_on_is_ticked_when_it_finishes(tmp_path):
+    """So the agent need not spend a step, and the person a wait, on ticking the last one before its report."""
+    recorded = []
+    store = SimpleNamespace(event=lambda name, **data: recorded.append((name, data)), write_json=lambda *a: None)
+    steps = [
+        {'step': 'Read the files', 'status': 'done', 'result': '12 files'},
+        {'step': 'Check the totals', 'status': 'in_progress', 'result': '3 of 4'},
+        {'step': 'Left for later', 'status': 'pending', 'result': ''},
+    ]
+    job = SimpleNamespace(plan=steps, store=store)
+    plans.finish(job)
+    assert [s['status'] for s in job.plan] == ['done', 'done', 'pending']  # a step never started is not claimed
+    assert job.plan[1]['result'] == '3 of 4' and recorded[0][0] == 'plan.updated' and recorded[0][1]['steps'] == job.plan
+    recorded.clear()
+    plans.finish(job)  # nothing under way: nothing changes and nothing is said
+    assert recorded == []

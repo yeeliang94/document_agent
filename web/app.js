@@ -1425,7 +1425,8 @@ async function poll() {
   } finally {
     pollBusy = false;
   }
-  const idle = isActive() || (jobStatus() === 'waiting' && state.job?.answer) || state.book?.tests?.running ? 3000 : 8000;
+  // While a run works the screen asks every 1.5 seconds: each ask reads one job row and only the events since the last.
+  const idle = isActive() || (jobStatus() === 'waiting' && state.job?.answer) || state.book?.tests?.running ? 1500 : 8000;
   pollTimer = setTimeout(poll, pollAgain ? 1500 : idle);
   pollAgain = false;
 }
