@@ -682,8 +682,9 @@ class SandboxEngine:
                 return
             if name == 'thinking':
                 parts = data.get('parts') or []
+                # more: the whole of a summary whose heading the screen was already given as it was written.
                 store.event(job_id, 'engine.thinking', parts[0]['title'] if parts else '', type='engine', run=attempt,
-                            parts=parts, detail=options['thinking_summaries'])  # fmt: skip
+                            parts=parts, detail=options['thinking_summaries'], **({'more': True} if data.get('more') else {}))  # fmt: skip
                 return
             if name == 'code.ran' and data.get('shown'):
                 # The script is already in the feed: this says only where its code and output are kept.

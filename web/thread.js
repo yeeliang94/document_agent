@@ -144,7 +144,8 @@ export function threadItems() {
     if (['engine.stage.changed', 'engine.code.saved'].includes(e.name)) continue; // read above, and for `kept`
     if (e.name === 'engine.thinking') {
       const thought = { seq: e.seq, parts: e.parts || [] };
-      if (thought.parts.length) mark({ kind: 'thought', ...base, thought });
+      // e.more: the whole of a note whose heading was shown as it was written; kept for the Technical log only.
+      if (thought.parts.length && !e.more) mark({ kind: 'thought', ...base, thought });
       continue;
     }
     if (e.name === 'engine.plan.updated') {

@@ -444,6 +444,22 @@ Ideas taken from beautifului.dev as patterns only (no code copied, nothing insta
   - **Verify:** tests for step results and report sources; a separate agent drives a live run and a run that asks a question in a browser, at 1440 and 1024 wide, and checks every state.
   - **Result (2026-11-30):** built on `run-screen-polish`. Tests for step results (cut at a whole word) and report sources; 523 pass. A separate agent watched five live sample runs in Chrome at 1024 and 1440 (with and without a file open), including two that asked a question. It found a plan that broke in a narrow column, long results naming tools, and source rows that hid the file name; all fixed and re-checked. Not seen live: a question with no suggested choice, an action that hit a problem, a plan that changed mid-run, and a real playbook rewrite.
 
+### Phase 20: Less waiting in a run (asked 2026-12-10)
+
+Asked 10 Dec 2026: cut the wait from upload to answer without lowering answer quality. A study of the records (147 past runs) and the code found that most of the avoidable wait was repeat copying and re-checking, not thinking depth. There is no fast mode on the enterprise service, so the savings come from the app's own steps.
+
+- [x] 🟩 **Step 71: Outputs are copied back only when a script has run since the last copy.** Each copy took about 10 seconds whatever it held, and a run made about five.
+- [x] 🟩 **Step 72: The house-rules check comes with the first save that passes,** not as a restart after the agent has finished. Rules that change mid-run (a client attached) are given again.
+- [x] 🟩 **Step 73: The job's small files go up as one zip, the kit** (templates, formats, skills, house style, file list, page readings). Every upload takes about 3.5 seconds whatever its size. The goal card is no longer uploaded: it is in the briefing. A kept workspace is sent the kit only when a file in it changed, and is told which.
+- [x] 🟩 **Step 74: Plan ticks ride with other work,** and the step the agent is on when it finishes is ticked by the app.
+- [x] 🟩 **Step 75: The screen asks every 1.5 seconds while a run works** (was 3), and a thinking heading shows as soon as it is written, not when the thought ends.
+- [x] 🟩 **Step 76: Stop acts within a second or two.** It waits only for one of the agent's own tools (a save, a look, a helper agent) to finish. If a script was running, the half-made changes are not copied: what was last saved stands. Pause still ends with its step. The independent review, off by default, still cannot be stopped part way.
+  - **Verify:** tests for each step; live runs of three test packets on the old and the new code at medium thinking.
+  - **Result (2026-12-10):** 621 tests pass. Live, one run each: payment journal 289 s before, 214 s after; payroll skill rule 235 s before, 165 s after; payroll consolidation 431 s before, 338 s after (measured before the review fixes). Scores stayed at 100% on rows and cells. Start-up fell from 15 to 20 s to about 8 s. Single runs, so the figures are a guide, not a guarantee. Not checked: a live run in the app's own screen, a follow-up in a kept workspace against the real service, and the gateway.
+- [x] 🟩 **Step 77: Thinking depth stays at medium.** Tried live at low on the same three packets: 25 to 45% faster, but the payment journal missed rows (81% of rows found, against 100%) and the consolidation got a third of its file decisions wrong. One run each.
+
+Not done, for the owner to decide: sending the files to the workspace while the goal is still being typed (saves most of the remaining start-up wait; costs a workspace for each draft that is abandoned, and reads scans before Start is pressed). Needs a prototype.
+
 ## Risks
 
 - **Compaction may not trigger** with our settings or through the gateway (one user has reported this). Step 6 finds out first.
@@ -469,7 +485,6 @@ Found in the audit but not agreed. Say if you want any added:
 
 - Resetting the count of dropped connections after a good step (a small fix; I'd add it first)
 - A ready-made tool for inserting rows into a template
-- A faster Stop
 - Removing repeated guidance from the agent's briefing
 - The same error code and wording for the same problem across the API
 - Using the server's live feed in place of asking every 1.5 seconds
