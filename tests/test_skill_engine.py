@@ -14,7 +14,7 @@ from test_skills import SKILL, named, skill_zip
 
 from app.config import Settings
 from app.engine import agent as engine
-from app.engine import service
+from app.engine import service, warm
 from app.engine import skills as engine_skills
 from app.engine.endpoint import Settings as Endpoint
 from app.engine.goal import goal_card
@@ -523,6 +523,33 @@ def test_the_house_rules_come_with_the_first_save_that_passes_and_unchanged_outp
     assert job.outputs_copied is False
 
 
+def test_the_last_plan_step_is_ticked_only_when_the_final_files_pass(tmp_path, monkeypatch):
+    """A run the final check marks partly done must not show a finished plan beside unfinished work."""
+
+    async def drive(agent, prompt, job, store, echo, control):
+        job.plan = [{'step': 'Check the totals', 'status': 'in_progress', 'result': ''}]
+        output = SimpleNamespace(
+            status='complete', model_dump=lambda: {'status': 'complete', 'summary': '', 'open_questions': []}
+        )
+        return SimpleNamespace(final_output=output, to_input_list=lambda: [])
+
+    def run(passes, folder):
+        FakeBox.made = {}
+        monkeypatch.setattr(engine, 'Sandbox', FakeBox)
+        monkeypatch.setattr(engine, '_drive', drive)
+        check = {'passed': passes, 'issues': [], 'template_changes': [], 'empty_rows': [], 'summary': {}}
+        monkeypatch.setattr(engine, '_check', lambda job: check)
+        folder.mkdir()
+        spec = spec_with_skills(folder, skills=())
+        store = asyncio.run(engine.run_job(spec, Endpoint(api_key='unused'), folder / 'runs', echo=lambda _: None,
+                                           look_before_finish=False))  # fmt: skip
+        ticks = [e['steps'][0]['status'] for e in events(store) if e['event'] == 'plan.updated']
+        return store.record['status'], ticks
+
+    assert run(False, tmp_path / 'failing') == ('partial', [])
+    assert run(True, tmp_path / 'passing') == ('complete', ['done'])
+
+
 def test_a_stop_that_cuts_a_running_script_copies_nothing_back(tmp_path, monkeypatch):
     """The script may have left an output half written; what was last saved stands."""
     copies = []
@@ -542,11 +569,22 @@ def test_a_stop_that_cuts_a_running_script_copies_nothing_back(tmp_path, monkeyp
         monkeypatch.setattr(engine, '_drive', drive)
         folder.mkdir()
         spec = spec_with_skills(folder, skills=())
-        return asyncio.run(engine.run_job(spec, Endpoint(api_key='unused'), folder / 'runs', echo=lambda _: None))
 
-    assert run(True, tmp_path / 'torn').record['status'] == 'cancelled' and copies == []
-    run(False, tmp_path / 'whole')
-    assert copies  # stopped between scripts: what the sandbox holds is whole, and is copied as before
+        async def go():
+            store = await engine.run_job(spec, Endpoint(api_key='unused'), folder / 'runs', echo=lambda _: None,
+                                         warm_key='job')  # fmt: skip
+            parked = warm.is_parked('job')
+            await warm.close_all()
+            return store, parked
+
+        return asyncio.run(go())
+
+    store, parked = run(True, tmp_path / 'torn')
+    assert store.record['status'] == 'cancelled' and copies == []
+    # Its sandbox is not kept either: Continue would find the half-written outputs there with nothing to clear them.
+    assert not parked
+    _, parked = run(False, tmp_path / 'whole')
+    assert copies and parked  # stopped between scripts: what the sandbox holds is whole, copied and kept as before
     # Only a script that was running counts: one still being written has changed nothing.
     assert not engine._script_running({'ci_1': {'code': 'import os', 'said': True}})
     assert engine._script_running({'ci_1': {'code': 'import os', 'running': True}})

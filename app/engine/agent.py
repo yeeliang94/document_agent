@@ -1992,8 +1992,6 @@ async def run_job(
                 # sandbox since that save are not taken.
                 store.event('limit.after_pass', what=cut_short, error=error)
                 status, error, cut_short = 'complete', None, None
-            if status == 'complete':
-                plans.finish(job)
             try:
                 # A resumed run that never saved still holds the earlier outputs only under their upload names;
                 # syncing would replace the user's saved work with an empty folder.
@@ -2003,7 +2001,9 @@ async def run_job(
                 await note_programs(job)
                 # Kept open for the job's next run. Its outputs folder matches the saved work only once synced; when not
                 # (half-made changes left unsaved), no fingerprint, so the next run puts the saved files back first.
-                keep.wanted = status != 'failed'
+                # A script cut off by Stop may have left outputs half written there. With saved work, the next run is
+                # told to empty them and copy that back; with none, nothing would clear them, so a fresh sandbox starts.
+                keep.wanted = status != 'failed' and not (torn and not any(store.outputs.iterdir()))
                 keep.outputs = await asyncio.to_thread(warm.outputs_fingerprint, store.outputs) if synced else ''
             except Exception as exc:  # noqa: BLE001 - recorded; a run without its final files cannot be complete
                 error = (error + ' ' if error else '') + f'Final download failed: {type(exc).__name__}: {exc}'
@@ -2022,6 +2022,11 @@ async def run_job(
             final_check = await asyncio.to_thread(_check, job)
             if status == 'complete' and not final_check['passed']:
                 status = 'partial'
+            if status == 'complete':
+                try:  # only once the final files are in and pass, so a ticked plan means finished work
+                    plans.finish(job)
+                except Exception as exc:  # noqa: BLE001 - a plan that could not be ticked must not lose the run record
+                    store.event('plan.failed', error=repr(exc))
         if result is not None:
             try:
                 store.write_json('transcript.json', without_pictures(result.to_input_list()))
