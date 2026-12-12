@@ -148,13 +148,14 @@ MESSAGES = {
     ),
     # Kept in the Technical log: the run is the same, only the prompt cache is kept less often.
     'cache_key.refused': lambda d: 'The AI service refused a request; asking again without the cache key',
+    'condense.refused': lambda d: 'The AI service does not support condensing earlier history; carrying on without it',
     'outputs.pictured': lambda d: (
         f'Showed the agent {count(d.get("pictures"), "picture")} of its files before it finishes '
         f'(about {d.get("tokens") or 0:,} tokens)'
     ),
 }
 WARNINGS = {'limit.near', 'tool.failed', 'scans.failed', 'scout.failed', 'sandbox.keepalive_failed', 'model.unavailable',
-            'thinking.refused', 'model.no_answer'}  # fmt: skip
+            'thinking.refused', 'condense.refused', 'model.no_answer'}  # fmt: skip
 # Tools whose work the feed already says in its own words (a save, a look at a file, the plan), so "Using ..." is not.
 OWN_LINE = {'update_plan', 'save_outputs', 'look_at_file', 'look_at_output', 'ask_about_page'}
 STAGE_NAMES = {'reading': 'Reading files', 'filling': 'Filling in', 'checking': 'Checking'}
