@@ -876,9 +876,13 @@ async def sync_outputs(
             except NotFoundError:
                 results[index] = (name, None)  # listed, but not there to copy: deleted, replaced, or gone
 
-    async with asyncio.TaskGroup() as group:
-        for index, (name, file_id) in enumerate(wanted):
-            group.create_task(fetch(index, name, file_id))
+    try:
+        async with asyncio.TaskGroup() as group:
+            for index, (name, file_id) in enumerate(wanted):
+                group.create_task(fetch(index, name, file_id))
+    except ExceptionGroup as group_error:
+        # Preserve TaskGroup's sibling cancellation while unwrapping the real error for _tool_error and except APIError.
+        raise group_error.exceptions[0] from None
     files, missing = {}, []
     for name, data in results:
         if data is None:
@@ -929,12 +933,12 @@ def _rules_to_hold(job: Job) -> str:
 
 
 def _check(job: Job) -> dict:
-    answered = len(getattr(getattr(job, 'answerer', None), 'answered', ()))
-    key = (warm.outputs_fingerprint(job.store.outputs), job.proof, answered, len(job.files))
-    cached = getattr(job, 'last_check', None)
-    if cached is not None and cached[0] == key:
-        return cached[1]
     try:
+        answered = len(getattr(getattr(job, 'answerer', None), 'answered', ()))
+        key = (warm.outputs_fingerprint(job.store.outputs), job.proof, answered, len(job.files))
+        cached = getattr(job, 'last_check', None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
         result = run_checks(job.store.outputs, job.spec, job.files, job.proof, answered)
         job.last_check = (key, result)
         return result
@@ -1440,21 +1444,28 @@ async def _carry_on(job: Job, store: RunStore, echo, base, messages: list, warni
     return _with_message(prompt, warning) if warning else prompt
 
 
-def _pack_outputs(outputs: Path) -> bytes:
-    """Pack saved outputs into one deterministic zip (one upload instead of one per file)."""
-    members = {
-        path.relative_to(outputs).as_posix(): path.read_bytes()
-        for path in sorted(outputs.rglob('*'))
-        if path.is_file()
-    }
-    return pack_kit(members) if members else b''
+def _pack_outputs(outputs: Path, limit: int = UPLOAD_LIMIT) -> bytes | None:
+    """Pack saved outputs into one deterministic zip, stopping early if it exceeds limit so large folders stay bounded
+    in memory. Returns b'' when outputs has no files, or None when the zip would exceed limit."""
+    paths = [path for path in sorted(outputs.rglob('*')) if path.is_file()]
+    if not paths:
+        return b''
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for path in paths:
+            name = path.relative_to(outputs).as_posix()
+            archive.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), path.read_bytes(), zipfile.ZIP_DEFLATED)
+            if packed.tell() > limit:
+                return None
+    data = packed.getvalue()
+    return data if len(data) <= limit else None
 
 
 async def _upload_outputs(box: Sandbox, outputs: Path) -> tuple[str, bool]:
     """Copy saved outputs into a sandbox as one zip when they fit UPLOAD_LIMIT, else one file at a time.
     Returns (remote_path_or_dir, as_zip)."""
-    packed = await asyncio.to_thread(_pack_outputs, outputs)
-    if packed and len(packed) <= UPLOAD_LIMIT:
+    packed = await asyncio.to_thread(_pack_outputs, outputs, UPLOAD_LIMIT)
+    if packed:
         return await box.upload_bytes('outputs.zip', packed), True
     folder = None
     for path in sorted(outputs.rglob('*')):

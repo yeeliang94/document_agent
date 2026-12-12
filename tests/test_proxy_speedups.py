@@ -464,3 +464,48 @@ def test_reader_call_retries_408_and_409(monkeypatch):
     res = asyncio.run(reader._call(client, 'gpt-test', 'read', b'\xff\xd8\xff', asyncio.Semaphore(1)))
     assert attempts == 3 and 'high' in res.output_text
 
+
+def test_sync_outputs_unwraps_api_error_and_cancels_siblings(tmp_path):
+    cancelled = False
+
+    class FailingBox:
+        async def list_files(self):
+            return [
+                {'id': 'bad', 'path': '/mnt/data/outputs/a.txt'},
+                {'id': 'slow', 'path': '/mnt/data/outputs/b.txt'},
+            ]
+
+        async def download_id(self, file_id):
+            nonlocal cancelled
+            if file_id == 'bad':
+                await asyncio.sleep(0.01)
+                resp = httpx.Response(503, request=httpx.Request('GET', 'https://gw.example/v1/containers/c/files/bad'))
+                raise APIStatusError('service unavailable', response=resp, body=None)
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+
+    import pytest
+
+    store = RunStore(tmp_path / 'runs')
+    with pytest.raises(APIStatusError):  # unwrapped, not ExceptionGroup
+        asyncio.run(engine.sync_outputs(FailingBox(), store))
+    assert cancelled is True
+
+
+def test_check_catches_outputs_fingerprint_error_as_crashed(tmp_path, monkeypatch):
+    def locked(_folder):
+        raise PermissionError('locked by Excel')
+
+    monkeypatch.setattr(engine.warm, 'outputs_fingerprint', locked)
+    store = RunStore(tmp_path / 'runs')
+    job = SimpleNamespace(
+        store=store, spec=SimpleNamespace(), files=[], proof='none', answerer=SimpleNamespace(answered=[])
+    )
+    res = engine._check(job)
+    assert res['passed'] is False and res.get('crashed') is True
+    assert 'locked by Excel' in res['issues'][0]
+
+
