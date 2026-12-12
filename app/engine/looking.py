@@ -107,6 +107,23 @@ def _from_packet(job, path: str) -> bytes | None:
         return None
 
 
+def _from_outputs(job, path: str) -> bytes | None:
+    """An output file's bytes from this machine when no script has run since the last copy, saving a sandbox download."""
+    if not getattr(job, 'outputs_copied', False) or not path.startswith(OUTPUT_DIR + '/'):
+        return None
+    store = getattr(job, 'store', None)
+    if store is None:
+        return None
+    root = store.outputs.resolve()
+    local = (root / path.removeprefix(OUTPUT_DIR + '/')).resolve()
+    if root not in local.parents or not local.is_file():
+        return None
+    try:
+        return local.read_bytes()
+    except OSError:
+        return None
+
+
 async def look(job, file: str, sheet: str = '', part: str = '', detail: str = 'normal') -> list:
     """Pictures of one file as it is now in the sandbox, for the look_at_file tool."""
     path = _sandbox_path(file)
@@ -120,6 +137,8 @@ async def look(job, file: str, sheet: str = '', part: str = '', detail: str = 'n
                                     'Word documents and picture files. Read this one with code.')]  # fmt: skip
     try:
         data = await asyncio.to_thread(_from_packet, job, path)
+        if data is None:
+            data = await asyncio.to_thread(_from_outputs, job, path)
         if data is None:
             data = await job.main.download(path)
     except FileNotFoundError:

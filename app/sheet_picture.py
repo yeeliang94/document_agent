@@ -234,6 +234,30 @@ def draw(path: Path, sheet: str | None = None, cells: str | None = None, max_til
     return picture
 
 
+def _few_colours(image: Image.Image) -> bool:
+    """True when the sheet uses few distinct colours (ignoring anti-aliased text shades), so a 256-colour palette
+    keeps every highlight, border and text colour faithful."""
+    found = image.getcolors(maxcolors=4096)
+    if found is None:
+        return False
+    return len({(r >> 5, g >> 5, b >> 5) for _, (r, g, b) in found}) <= 48
+
+
+def _encode_png(image: Image.Image) -> bytes:
+    """Save a sheet picture as a 256-colour palette PNG when it uses few distinct colours (~64% smaller), and keep
+    full RGB on colourful sheets so rare borders or highlights are never shifted."""
+    out = io.BytesIO()
+    if image.mode == 'P':
+        image.save(out, 'PNG', optimize=True)
+    elif _few_colours(image):
+        image.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(
+            out, 'PNG', optimize=True
+        )
+    else:
+        image.save(out, 'PNG', optimize=True)
+    return out.getvalue()
+
+
 def _enlarge(png: bytes) -> tuple[bytes, int]:
     """A small close-up made bigger by a whole number of times, up to one tile. The model shrinks large pictures
     before it reads them, which can blur a thin border to a faint grey; enlarged pixel for pixel (no smoothing),
@@ -244,9 +268,7 @@ def _enlarge(png: bytes) -> tuple[bytes, int]:
         zoom = min(MAX_ZOOM, TILE_WIDTH // w, TILE_HEIGHT // h, MODEL_SHORT_SIDE // min(w, h))
         if zoom < 2:
             return png, 1
-        out = io.BytesIO()
-        image.resize((w * zoom, h * zoom), Image.NEAREST).save(out, 'PNG', optimize=True)
-    return out.getvalue(), zoom
+        return _encode_png(image.resize((w * zoom, h * zoom), Image.NEAREST)), zoom
 
 
 def _tiles(rows, cols, max_tiles: int, picture: Picture):
@@ -406,9 +428,7 @@ def _paint(ws, cells: _Cells, rows, cols) -> bytes:
             pen.line((head_w, ys[fr - 1][1], x, ys[fr - 1][1]), fill='#6b7280', width=2)
         if fc > 1 and fc - 1 in xs:
             pen.line((xs[fc - 1][1], head_h, xs[fc - 1][1], y), fill='#6b7280', width=2)
-    out = io.BytesIO()
-    image.save(out, 'PNG', optimize=True)
-    return out.getvalue()
+    return _encode_png(image)
 
 
 def _text(image, pen, ws, area, place, text, look, number, around) -> str:

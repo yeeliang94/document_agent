@@ -67,6 +67,7 @@ from .skills import RUN_LOG, load_skills, record_runs, skill_text
 from .text import brief
 
 OUTPUT_DIR = '/mnt/data/outputs'
+DOWNLOAD_CONCURRENCY = 4
 KEEPALIVE_SECONDS = 240
 QUIET_CHECK_SECONDS = 10  # how often a silent model call is looked at; each whole minute of silence is logged
 SCOUT_CONCURRENCY = 4
@@ -180,6 +181,7 @@ class Job:
     # The run folder matches the sandbox's outputs: no script has run there since the last copy. A copy costs about
     # ten seconds whatever it holds, so one that would change nothing is skipped (see _copy_outputs).
     outputs_copied: bool = False
+    last_check: tuple | None = None  # (fingerprint key, check result) so unchanged outputs are not checked three times
     rules_held_before: str | None = None  # the rules an earlier run finished holding this job's work against
     rules_given: str = ''  # the rules (their fingerprint) this run's agent was told to hold its work against
     skills_read: dict = field(default_factory=dict)  # who ('main', 'review') -> the skills they read, in order
@@ -312,7 +314,7 @@ REVIEWER = """You are an independent reviewer. Another agent prepared the delive
 
 {card}
 
-In your sandbox: the packet {zip_path}, the official file list {inventory_path}, the blank templates and formats the deliverables started from ({templates}), and the other agent's outputs under {outputs_dir} (the deliverables, document_map.json, notes.md and, if present, provenance.json){skills}. Extract the packet and check with code. Sample the sources behind the output, recount groups and totals, and look at the files marked not_relevant to be sure they are.
+In your sandbox: the packet {zip_path}, the official file list {inventory_path}, the blank templates and formats the deliverables started from ({templates}), and the other agent's outputs {outputs_where} (the deliverables, document_map.json, notes.md and, if present, provenance.json){skills}. Extract the packet and check with code. Sample the sources behind the output, recount groups and totals, and look at the files marked not_relevant to be sure they are.
 
 Compare each filled template with its blank one as the person receiving it would: every record inside the table it belongs to, totals covering them, nothing stranded below the template's notes, instructions and labels intact. Template content that moved or is no longer there as it was: {changes}. Moves from inserted rows are expected; any other change needs a sound reason in notes.md. You see any image your code shows, so you can draw the parts of a sheet that matter with matplotlib and plt.show() them.
 
@@ -833,13 +835,14 @@ def _restart_clock(job: Job) -> None:
         progress(job)
 
 
-async def note_programs(job: Job) -> None:
+async def note_programs(job: Job, listed: list[dict] | None = None) -> None:
     """Read the sandbox's note of the skill programs that started into the run record. Best effort: the note is
     evidence for the record, never a reason for a save or a run to fail."""
     if not any(skill.get('programs') for skill in job.spec.skills):
         return
     try:
-        for item in await job.main.list_files():
+        entries = listed if listed is not None else await job.main.list_files()
+        for item in entries:
             if item['path'] == RUN_LOG:
                 log = (await job.main.download_id(item['id'])).decode('utf-8', errors='replace')
                 await asyncio.to_thread(record_runs, job, log)
@@ -847,19 +850,41 @@ async def note_programs(job: Job) -> None:
         job.store.event('skill.run_log_failed', error=f'{type(error).__name__}: {error}')
 
 
-async def sync_outputs(box: Sandbox, store: RunStore, deleted: set | None = None) -> list[str]:
+async def sync_outputs(
+    box: Sandbox, store: RunStore, deleted: set | None = None, listed: list[dict] | None = None
+) -> list[str]:
     """Make the run's outputs folder match everything under /mnt/data/outputs/ in the sandbox. deleted names files the
     agent says it removed on purpose: the sandbox's file list can go on naming a file after a script deleted it. A
     name copied again is taken off it, so a file written anew is never let go on an old word."""
     deleted = set() if deleted is None else deleted
-    files, missing = {}, []
-    for item in await box.list_files():
-        if item['path'].startswith(OUTPUT_DIR + '/'):
-            name = item['path'][len(OUTPUT_DIR) + 1 :]
+    entries = listed if listed is not None else await box.list_files()
+    wanted = [
+        (item['path'][len(OUTPUT_DIR) + 1 :], item['id'])
+        for item in entries
+        if item['path'].startswith(OUTPUT_DIR + '/')
+    ]
+    gate = asyncio.Semaphore(DOWNLOAD_CONCURRENCY)
+
+    # Preserve list order so a repeated filename keeps the later entry, as sequential downloads did.
+    # TaskGroup cancels any remaining in-flight downloads if one fails unexpectedly.
+    results: list[tuple[str, bytes | None] | None] = [None] * len(wanted)
+
+    async def fetch(index: int, name: str, file_id: str) -> None:
+        async with gate:
             try:
-                files[name] = await box.download_id(item['id'])
+                results[index] = (name, await box.download_id(file_id))
             except NotFoundError:
-                missing.append(name)  # listed, but not there to copy: deleted, replaced, or the sandbox is gone
+                results[index] = (name, None)  # listed, but not there to copy: deleted, replaced, or gone
+
+    async with asyncio.TaskGroup() as group:
+        for index, (name, file_id) in enumerate(wanted):
+            group.create_task(fetch(index, name, file_id))
+    files, missing = {}, []
+    for name, data in results:
+        if data is None:
+            missing.append(name)
+        else:
+            files[name] = data
     # A name another copy of was copied is only an old entry for it. Any other file that cannot be copied fails the
     # save, so the saved work stays exactly as it was, unless the agent has said it deleted that file on purpose.
     missing = [name for name in dict.fromkeys(missing) if name not in files]
@@ -904,8 +929,15 @@ def _rules_to_hold(job: Job) -> str:
 
 
 def _check(job: Job) -> dict:
+    answered = len(getattr(getattr(job, 'answerer', None), 'answered', ()))
+    key = (warm.outputs_fingerprint(job.store.outputs), job.proof, answered, len(job.files))
+    cached = getattr(job, 'last_check', None)
+    if cached is not None and cached[0] == key:
+        return cached[1]
     try:
-        return run_checks(job.store.outputs, job.spec, job.files, job.proof, len(job.answerer.answered))
+        result = run_checks(job.store.outputs, job.spec, job.files, job.proof, answered)
+        job.last_check = (key, result)
+        return result
     except Exception as error:  # noqa: BLE001 - a fault in the checks must reach the agent and the record, not end the run
         job.store.event('check.crashed', error=f'{type(error).__name__}: {error}')
         problem = (
@@ -947,9 +979,10 @@ async def save_outputs(
     """
     job = ctx.context
     job.deleted = {*job.deleted, *(deleted or ())}  # kept for the run's own saves when it finishes, too
-    saved = await sync_outputs(job.main, job.store, job.deleted)
+    listed = await job.main.list_files()
+    saved = await sync_outputs(job.main, job.store, job.deleted, listed=listed)
     job.saved = job.outputs_copied = True
-    await note_programs(job)
+    await note_programs(job, listed=listed)
     check = await asyncio.to_thread(_check, job)
     job.store.event('outputs.saved', files=saved, passed=check['passed'], issues=check['issues'][:20])
     _set_stage(job, 'checking' if check['passed'] else 'filling')
@@ -1307,7 +1340,13 @@ async def _drive(agent: Agent, prompt, job: Job, store: RunStore, echo, control:
             # run; a request it refuses outright (400, 401, 403, 404) is not worth retrying.
             item = refused_item(error)
             sent = result.to_input_list() if result.new_items else prompt
-            if _cache_key_refused(agent, job.settings, error):
+            if _condense_refused(agent, job.settings, error):
+                # Some gateways reject context_management (compaction); carry on without it without losing cache key
+                # or thinking summaries first. Only fires on gateways when the refusal names compaction/context_management.
+                agent.model_settings = replace(agent.model_settings, context_management=None)
+                store.event('condense.refused', error=f'{type(error).__name__}: {error}'[:300])
+                echo('  the AI service does not support condensing; carrying on without it')
+            elif _cache_key_refused(agent, job.settings, error):
                 # A gateway that may not take the cache key: ask again without it. The run carries on as before,
                 # only with the cache kept less often; a refusal about something else comes back and is met below.
                 extra = {k: v for k, v in agent.model_settings.extra_args.items() if k != 'prompt_cache_key'}
@@ -1325,9 +1364,11 @@ async def _drive(agent: Agent, prompt, job: Job, store: RunStore, echo, control:
                 job.refused.add(item)
                 store.event('model.item_refused', item=item, error=f'{type(error).__name__}: {error}'[:300])
                 echo(f'  OpenAI could not find an earlier step ({item}); sending it as a note and carrying on')
-            elif failures >= len(RETRY_WAITS) or getattr(error, 'status_code', None) in REFUSED:
+            elif (0 if result.new_items else failures) >= len(RETRY_WAITS) or getattr(error, 'status_code', None) in REFUSED:
                 raise
             else:
+                if result.new_items:  # the stream made progress before dropping, so start the retry count afresh
+                    failures = 0
                 wait = RETRY_WAITS[failures]
                 failures += 1
                 store.event('model.retry', error=f'{type(error).__name__}: {error}'[:300], wait=wait)
@@ -1370,12 +1411,23 @@ async def _drive(agent: Agent, prompt, job: Job, store: RunStore, echo, control:
         if not messages and (not warning or result.final_output is not None):
             job.condensed_unsaid = False  # a finished pass has nothing left to re-read its notes for
             return result  # finished; a warning that came as it finished has nothing left to warn about
+        failures = 0  # a clean turn completed; earlier transient drops no longer count against later ones
         prompt = await _carry_on(job, store, echo, result.to_input_list(), messages, warning)
 
 
 def _asked_for_summary(agent) -> bool:
     reasoning = getattr(getattr(agent, 'model_settings', None), 'reasoning', None)
     return bool(getattr(reasoning, 'summary', None))
+
+
+def _condense_refused(agent, settings: Settings, error: Exception) -> bool:
+    if not getattr(getattr(agent, 'model_settings', None), 'context_management', None):
+        return False
+    return (
+        not is_official_openai_base_url(settings.base_url)
+        and plans.summary_refused(error)
+        and bool(re.search(r'context_management|compact', str(error), re.I))
+    )
 
 
 async def _carry_on(job: Job, store: RunStore, echo, base, messages: list, warning: str, **cut) -> list:
@@ -1388,14 +1440,28 @@ async def _carry_on(job: Job, store: RunStore, echo, base, messages: list, warni
     return _with_message(prompt, warning) if warning else prompt
 
 
-async def _upload_outputs(box: Sandbox, outputs: Path) -> str:
-    """Copy the saved outputs into a reviewer's sandbox; returns the folder they land in."""
+def _pack_outputs(outputs: Path) -> bytes:
+    """Pack saved outputs into one deterministic zip (one upload instead of one per file)."""
+    members = {
+        path.relative_to(outputs).as_posix(): path.read_bytes()
+        for path in sorted(outputs.rglob('*'))
+        if path.is_file()
+    }
+    return pack_kit(members) if members else b''
+
+
+async def _upload_outputs(box: Sandbox, outputs: Path) -> tuple[str, bool]:
+    """Copy saved outputs into a sandbox as one zip when they fit UPLOAD_LIMIT, else one file at a time.
+    Returns (remote_path_or_dir, as_zip)."""
+    packed = await asyncio.to_thread(_pack_outputs, outputs)
+    if packed and len(packed) <= UPLOAD_LIMIT:
+        return await box.upload_bytes('outputs.zip', packed), True
     folder = None
     for path in sorted(outputs.rglob('*')):
         if path.is_file():
             remote = await box.upload_bytes(path.relative_to(outputs).as_posix().replace('/', '__'), path.read_bytes())
             folder = remote.rsplit('/', 1)[0]
-    return folder or '/mnt/data'
+    return folder or '/mnt/data', False
 
 
 def fix_pass_follow_up(check: dict) -> str:
@@ -1439,7 +1505,12 @@ async def review(job: Job, round_number: int, changes: list[str]) -> dict:
             zip_path += ', and files the user added later: ' + ', '.join(added)
         listing = [{'path': f['path'], 'bytes': f['bytes'], 'type': f['type']} for f in job.files]
         inventory_path = await box.upload_bytes('packet_files.json', json.dumps(listing, indent=1).encode())
-        outputs_dir = await _upload_outputs(box, store.outputs)
+        outputs_path, outputs_zipped = await _upload_outputs(box, store.outputs)
+        outputs_where = (
+            f'as one zip at {outputs_path} (extract it to /mnt/data/review_outputs)'
+            if outputs_zipped
+            else f'under {outputs_path}'
+        )
         templates = [await box.upload_file(path, f'blank__{path.name}') for path in job.spec.inputs]
         own = {path.name: there for path, there in zip(job.spec.inputs, templates, strict=True)}
         skills = ''
@@ -1456,7 +1527,7 @@ async def review(job: Job, round_number: int, changes: list[str]) -> dict:
                 card=goal_card(job.spec, own, job.proof),  # the lead's card names the files where its sandbox has them
                 zip_path=zip_path,
                 inventory_path=inventory_path,
-                outputs_dir=outputs_dir,
+                outputs_where=outputs_where,
                 templates=', '.join(templates) or 'none',
                 skills=skills,
                 changes='\n'.join(f'- {line}' for line in changes) if changes else 'none',
@@ -1897,15 +1968,23 @@ async def run_job(
                     opening = 'Start the job.'
                     if restoring:
                         store.event('outputs.restoring')
-                        restored = await _upload_outputs(main, store.outputs)
+                        restored, as_zip = await _upload_outputs(main, store.outputs)
                         store.event('outputs.restored')
-                        opening = (
-                            f'{resume}\n\nYour earlier outputs were uploaded to {restored} with "/" in their names '
-                            'replaced by "__". '
-                            + ('They changed since the earlier run, so empty /mnt/data/outputs/ and copy them in '
-                               'before you continue.' if earlier else
-                               'Copy them back into /mnt/data/outputs/ before you continue.')
-                        )  # fmt: skip
+                        if as_zip:
+                            opening = (
+                                f'{resume}\n\nYour earlier outputs are in {restored}, a zip. '
+                                + ('They changed since the earlier run, so empty /mnt/data/outputs/ and extract it '
+                                   'there before you continue.' if earlier else
+                                   'Extract it into /mnt/data/outputs/ before you continue.')
+                            )  # fmt: skip
+                        else:
+                            opening = (
+                                f'{resume}\n\nYour earlier outputs were uploaded to {restored} with "/" in their names '
+                                'replaced by "__". '
+                                + ('They changed since the earlier run, so empty /mnt/data/outputs/ and copy them in '
+                                   'before you continue.' if earlier else
+                                   'Copy them back into /mnt/data/outputs/ before you continue.')
+                            )  # fmt: skip
                     elif resume:
                         opening = resume
                     # With pictures the opening is a full user message; a bare list would be read as a list of

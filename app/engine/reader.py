@@ -276,20 +276,29 @@ async def _call(client, model: str, prompt: str, picture: bytes | list[bytes], g
     content = [{'type': 'input_text', 'text': prompt}] + [
         {'type': 'input_image', 'image_url': u, 'detail': 'high'} for u in urls
     ]
+    # _call owns the retry schedule (WAITS); disable the SDK's own retries so a busy gateway is not retried 4x4 times.
+    call_client = client.with_options(max_retries=0) if hasattr(client, 'with_options') else client
     for wait in (*WAITS, None):
         try:
             async with gate:
                 if check:
                     check()
-                return await client.responses.create(
+                return await call_client.responses.create(
                     model=model, store=False, reasoning={'effort': EFFORT},
                     input=[{'role': 'user', 'content': content}],
                 )  # fmt: skip
         except (APIConnectionError, APIStatusError) as error:
             status = getattr(error, 'status_code', None)
-            if wait is None or (status is not None and status != 429 and status < 500):
+            retryable = status is None or status in (408, 409, 429) or status >= 500
+            if wait is None or not retryable:
                 raise
-            await asyncio.sleep(wait)
+            # Honour Retry-After when the gateway sends a numeric delay, capped at 60 s.
+            after = getattr(getattr(error, 'response', None), 'headers', {}).get('retry-after')
+            try:
+                delay = min(60.0, max(0.0, float(after))) if after is not None else wait
+            except ValueError:
+                delay = wait
+            await asyncio.sleep(delay)
     raise AssertionError('unreachable')
 
 
