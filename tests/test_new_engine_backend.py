@@ -391,6 +391,18 @@ def test_intake_nested_zip_enforces_aggregate_limits():
     assert res_files['summary']['limit_issues'] >= 1
     assert res_files['total_files'] <= 3
 
+    # Top-level loose file after a ZIP must also respect the remaining expanded byte budget
+    zip800 = io.BytesIO()
+    with zipfile.ZipFile(zip800, 'w') as zf:
+        zf.writestr('big.txt', b'a' * 800)
+    res_mixed = intake.inspect_uploads(
+        [('part.zip', zip800.getvalue()), ('extra.txt', b'b' * 500)],
+        max_files=10,
+        max_bytes=1000,
+    )
+    assert res_mixed['summary']['limit_issues'] == 1
+    assert res_mixed['total_bytes'] == 800
+
 
 def test_shared_document_exception_stays_open_while_any_linked_record_active(tmp_path: Path):
     client = _make_client(tmp_path)

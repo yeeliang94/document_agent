@@ -284,6 +284,9 @@ def inspect_uploads(items: list[tuple[str, bytes]], max_files: int = 2000, max_b
         if len(records) >= max_files:
             issues.append({'path': clean_name, 'kind': 'limit', 'reason': f'Upload exceeds the {max_files}-file limit.'})
             continue
+        if used_bytes + len(data) > max_bytes:
+            issues.append({'path': clean_name, 'kind': 'limit', 'reason': 'Upload exceeds the expanded upload size limit.'})
+            continue
         used_bytes += len(data)
         checked = _check_bytes(clean_name, data)
         records.append(
