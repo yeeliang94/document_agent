@@ -101,6 +101,12 @@ def _sheet(path: Path, wanted: str | None, start_row: int = 1, max_rows: int = M
             else next((s['name'] for s in names if not s['hidden']), names[0]['name'])
         )
         total_rows = values[title].max_row or 0
+        headers: list = []
+        if first > 1:
+            first_row = next(values[title].iter_rows(min_row=1, max_row=1, max_col=MAX_COLUMNS, values_only=True), ())
+            headers = [_cell(v) for v in first_row]
+            while headers and headers[-1] in (None, ''):
+                headers.pop()
         box = {'min_row': first, 'max_row': first + limit, 'max_col': MAX_COLUMNS}
         theme = cell_format.theme_colours(values.loaded_theme)
         rows, looks, styles = [], [], cell_format.Styles(theme)
@@ -134,6 +140,7 @@ def _sheet(path: Path, wanted: str | None, start_row: int = 1, max_rows: int = M
         'more': more,
         'start_row': first,
         'total_rows': max(total_rows, first + len(rows) - 1 if rows else total_rows),
+        'headers': headers if first > 1 else (rows[0] if rows else []),
         **_columns(rows),
     }
 
@@ -171,22 +178,26 @@ def _csv(path: Path, start_row: int = 1, max_rows: int = MAX_ROWS) -> dict:
     first = max(1, int(start_row))
     limit = max(1, min(int(max_rows), MAX_ROWS))
     rows: list[list] = []
+    headers: list = []
     more = False
     total = 0
     with open(path, encoding='utf-8-sig', errors='replace', newline='') as handle:
         reader = csv.reader(handle)
         for idx, row in enumerate(reader, 1):
             total = idx
+            if idx == 1:
+                headers = row[:MAX_COLUMNS]
             if idx < first:
                 continue
             if len(rows) < limit:
                 rows.append(row[:MAX_COLUMNS])
             else:
                 more = True
+                break
     rows = _trim(rows)
     return {
         'kind': 'sheet', 'sheets': [], 'sheet': None, 'rows': rows, 'more': more,
-        'start_row': first, 'total_rows': total, **_columns(rows),
+        'start_row': first, 'total_rows': None if more else total, 'headers': headers, **_columns(rows),
     }
 
 

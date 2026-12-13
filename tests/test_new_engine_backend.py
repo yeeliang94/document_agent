@@ -91,6 +91,7 @@ def test_preview_pagination_and_provenance_past_500_rows(tmp_path: Path):
     assert page2['start_row'] == 501
     assert len(page2['rows']) == 150
     assert page2['more'] is False
+    assert page2['headers'] == ['Ref', 'Amount']
     assert page2['rows'][0][0] == 'PV0500'
     assert '600' in page2['row_sources']
     assert page2['row_sources']['600'][0]['path'] == 'inputs/invoices/INV-600.pdf'
@@ -110,13 +111,15 @@ def test_csv_pagination_past_500_rows(tmp_path: Path):
     first = preview.preview(tmp_path, 'inputs/big.csv')
     assert len(first['rows']) == 500
     assert first['more'] is True
-    assert first['total_rows'] == 560
+    assert first['total_rows'] is None  # stops early without scanning large CSV to EOF
+    assert first['headers'] == ['id', 'val']
 
     second = preview.preview(tmp_path, 'inputs/big.csv', start_row=501, max_rows=100)
     assert second['start_row'] == 501
     assert len(second['rows']) == 60
     assert second['more'] is False
     assert second['total_rows'] == 560
+    assert second['headers'] == ['id', 'val']
     assert second['rows'][0][0] == '500'
 
 
@@ -365,3 +368,62 @@ def test_doc_index_build_and_queries():
     exported = json.loads(idx.to_json_bytes().decode('utf-8'))
     assert exported['total_documents'] == 3
     assert exported['documents_with_doubts'] == 1
+
+
+def test_intake_nested_zip_enforces_aggregate_limits():
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, 'w') as zf:
+        zf.writestr('a.txt', b'x' * 600)
+        zf.writestr('b.txt', b'y' * 600)
+    outer = io.BytesIO()
+    with zipfile.ZipFile(outer, 'w') as zf:
+        zf.writestr('nested.zip', inner.getvalue())
+        zf.writestr('c.txt', b'z' * 550)
+        zf.writestr('d.txt', b'w' * 100)
+
+    # Byte limit check: nested expanded bytes + siblings must not exceed 1000
+    res_bytes = intake.inspect_uploads([('outer.zip', outer.getvalue())], max_files=10, max_bytes=1000)
+    assert res_bytes['summary']['limit_issues'] >= 1
+    assert res_bytes['total_bytes'] <= 1000
+
+    # File limit check: nested files + siblings must not exceed 3
+    res_files = intake.inspect_uploads([('outer.zip', outer.getvalue())], max_files=3, max_bytes=100_000)
+    assert res_files['summary']['limit_issues'] >= 1
+    assert res_files['total_files'] <= 3
+
+
+def test_shared_document_exception_stays_open_while_any_linked_record_active(tmp_path: Path):
+    client = _make_client(tmp_path)
+    store = client.app.state.store
+    job = store.create('general', '2026-10', 'Test', 'Context', {'id': 'general', 'name': 'General', 'version': 1})
+    jid = job['id']
+    root = store.path(jid)
+    (root / 'outputs').mkdir(parents=True, exist_ok=True)
+    store.update(
+        jid,
+        files=[{'path': 'inputs/bank/statement.pdf', 'size': 200, 'sha256': 's1', 'role': 'inputs', 'supported': True}],
+        status='completed',
+    )
+    (root / 'outputs' / 'document_map.json').write_text(
+        json.dumps(
+            {
+                'item_kind': 'payment',
+                'files': [
+                    {'path': 'bank/statement.pdf', 'decision': 'unclear', 'reason': 'Blurred line', 'item': ['PV1', 'PV2']},
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
+    ws0 = client.get(f'/api/jobs/{jid}/workspace').json()
+    assert ws0['progress']['exceptions_open'] == 1
+    assert ws0['exceptions'][0]['record_ids'] == ['record:PV1', 'record:PV2']
+
+    # Excluding PV1 alone MUST keep the shared exception open for PV2
+    ws1 = client.post(f'/api/jobs/{jid}/workspace/decision', json={'target_id': 'record:PV1', 'action': 'exclude'}).json()
+    assert ws1['progress']['exceptions_open'] == 1
+
+    # Excluding PV2 as well means no active record needs it
+    ws2 = client.post(f'/api/jobs/{jid}/workspace/decision', json={'target_id': 'record:PV2', 'action': 'exclude'}).json()
+    assert ws2['progress']['exceptions_open'] == 0
+

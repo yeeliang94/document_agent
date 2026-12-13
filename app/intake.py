@@ -136,7 +136,14 @@ def _expand_zip(
         prefix = PurePosixPath(name).with_suffix('')
         for info in entries:
             member_path = (prefix / info.filename.replace('\\', '/')).as_posix()
+            if len(out) >= max_files:
+                issues.append({'path': name, 'kind': 'limit', 'reason': f'Archive exceeds the {max_files}-file upload limit.'})
+                break
             if info.flag_bits & 0x1:
+                if added_bytes + info.file_size > remaining_bytes:
+                    issues.append({'path': name, 'kind': 'limit', 'reason': 'Archive exceeds the expanded upload size limit.'})
+                    break
+                added_bytes += info.file_size
                 out.append(
                     {
                         'path': member_path,
@@ -165,6 +172,12 @@ def _expand_zip(
                     member_path, payload, out, issues, max_files, max(0, remaining_bytes - added_bytes), depth + 1
                 )
             else:
+                if added_bytes + len(payload) > remaining_bytes:
+                    issues.append({'path': name, 'kind': 'limit', 'reason': 'Archive exceeds the expanded upload size limit.'})
+                    break
+                if len(out) >= max_files:
+                    issues.append({'path': name, 'kind': 'limit', 'reason': f'Archive exceeds the {max_files}-file upload limit.'})
+                    break
                 added_bytes += len(payload)
                 checked = _check_bytes(member_path, payload)
                 out.append(
@@ -178,6 +191,9 @@ def _expand_zip(
                         **checked,
                     }
                 )
+            if len(out) > max_files or added_bytes > remaining_bytes:
+                issues.append({'path': name, 'kind': 'limit', 'reason': 'A ZIP inside the upload holds more than a run can take.'})
+                break
     return added_bytes
 
 

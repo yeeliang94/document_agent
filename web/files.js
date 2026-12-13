@@ -72,7 +72,7 @@ export async function loadWorkspace(force = false) {
   }
   const saved = job.artifacts?.find((a) => a.name === 'document_map.json');
   const proof = job.artifacts?.find((a) => a.name === 'provenance.json');
-  const key = `${job.id}:${job.status}:${saved?.size ?? 0}:${saved?.modified ?? ''}:${proof?.size ?? 0}:${(job.files || []).length}`;
+  const key = `${job.id}:${job.status}:${saved?.size ?? 0}:${saved?.modified ?? ''}:${proof?.size ?? 0}:${proof?.modified ?? ''}:${(job.files || []).length}`;
   if (!force && key === state.workspaceKey) return false;
   state.workspaceKey = key;
   const seq = ++workspaceSeq;
@@ -289,12 +289,18 @@ function itemsHtml(all, shown, fileRow, forced, kind) {
     const used = pick.filter((f) => state.map?.[f.path]?.decision === 'used');
     return (used.length ? used : pick).map((f) => f.path);
   };
+  const wsByAi = new Map((state.workspace?.records || []).map((r) => [r.ai_name, r]));
   const group = (key, name, files) => {
     const mine = files.filter((f) => visible.has(f.path));
     if (!mine.length) return '';
+    const rec = key !== 'item:' ? wsByAi.get(name) : null;
+    const displayName = rec?.name || name;
     const open = isOpen(key, false, forced(mine));
     const unclear = files.filter((f) => decisionOf(f.path)?.tone === 'warn');
     const warn = !open && unclear.length ? status('warn', `Unclear: ${unclear.map((f) => baseName(f.path)).join(', ')}`) : '';
+    const renameBtn = rec
+      ? `<button type="button" class="btn text small" data-ws-rename="${esc(rec.id)}" data-ws-label="${esc(displayName)}" title="Rename ${esc(displayName)}">Rename</button>`
+      : '';
     let body = '';
     if (open) {
       const partOf = (f) => state.map?.[f.path]?.part || '';
@@ -310,7 +316,7 @@ function itemsHtml(all, shown, fileRow, forced, kind) {
         }).join('');
       }
     }
-    return foldRow(key, name, open, warn + toOutput(usedFirst(files)) + count(files.length)) + inside(body);
+    return foldRow(key, displayName, open, warn + renameBtn + toOutput(usedFirst(files)) + count(files.length)) + inside(body);
   };
   const names = [...items.keys()].sort(byName);
   return names.map((name) => group(`item:${name}`, name, items.get(name))).join('') + (loose.length ? group('item:', `Not in ${article(kind)} ${kind}`, loose) : '');
@@ -351,11 +357,15 @@ function attentionHtml(query) {
           return `<button type="button" class="file" data-open="${esc(p)}"${spot} title="${esc(p)}">${esc(baseName(p))}${pageNum ? ` (p. ${pageNum})` : ''}</button>`;
         })
         .join(', ');
+      const undoBtn =
+        e.decision !== 'open'
+          ? `<button type="button" class="btn text small" data-ws-decide="undo" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Undo</button>`
+          : '';
       const actions = e.is_open
         ? `<button type="button" class="btn quiet small" data-ws-decide="approve" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Approve</button>
            <button type="button" class="btn ${e.decision === 'hold' ? 'primary' : 'quiet'} small" data-ws-decide="hold" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Hold</button>
-           <button type="button" class="btn text small" data-ws-decide="dismiss" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Dismiss</button>`
-        : `<button type="button" class="btn text small" data-ws-decide="undo" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Undo</button>`;
+           <button type="button" class="btn text small" data-ws-decide="dismiss" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Dismiss</button>${undoBtn}`
+        : undoBtn;
       return `<div class="exc-item ${e.is_open ? '' : 'resolved'}">
         <div class="exc-head">${status(tone, kindLabel)}<span class="exc-kind">${esc(kindLabel + conf)}</span>${stateTag}</div>
         <div class="exc-reason">${esc(e.reason)}</div>

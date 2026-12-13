@@ -295,7 +295,8 @@ def build(root: Path, job: dict) -> dict:
             user_dec = decisions.get(exc_id)
             action = user_dec['action'] if user_dec else 'open'
             is_open = action not in CLOSING_ACTIONS
-            primary_rec = f'record:{rec_names[0]}' if rec_names else None
+            linked_recs = [f'record:{r}' for r in rec_names]
+            primary_rec = linked_recs[0] if linked_recs else None
             exc = {
                 'id': exc_id,
                 'kind': 'ocr_doubt',
@@ -303,6 +304,7 @@ def build(root: Path, job: dict) -> dict:
                 'confidence': d.get('confidence') or 'uncertain',
                 'reason': d.get('unsure') or 'Reader marked this page uncertain.',
                 'record_id': primary_rec,
+                'record_ids': linked_recs,
                 'files': [stored],
                 'page': d.get('page'),
                 'workbook_rows': wb_rows,
@@ -320,7 +322,8 @@ def build(root: Path, job: dict) -> dict:
             user_dec = decisions.get(exc_id)
             action = user_dec['action'] if user_dec else 'open'
             is_open = action not in CLOSING_ACTIONS
-            primary_rec = f'record:{rec_names[0]}' if rec_names else None
+            linked_recs = [f'record:{r}' for r in rec_names]
+            primary_rec = linked_recs[0] if linked_recs else None
             exc = {
                 'id': exc_id,
                 'kind': 'document_issue',
@@ -328,6 +331,7 @@ def build(root: Path, job: dict) -> dict:
                 'confidence': 'agent',
                 'reason': doc_reason or f'Document marked "{doc_decision}" by the agent.',
                 'record_id': primary_rec,
+                'record_ids': linked_recs,
                 'files': [stored],
                 'page': None,
                 'workbook_rows': wb_rows,
@@ -345,7 +349,8 @@ def build(root: Path, job: dict) -> dict:
             user_dec = decisions.get(exc_id)
             action = user_dec['action'] if user_dec else 'open'
             is_open = action not in CLOSING_ACTIONS
-            primary_rec = f'record:{rec_names[0]}' if rec_names else None
+            linked_recs = [f'record:{r}' for r in rec_names]
+            primary_rec = linked_recs[0] if linked_recs else None
             exc = {
                 'id': exc_id,
                 'kind': 'duplicate',
@@ -353,6 +358,7 @@ def build(root: Path, job: dict) -> dict:
                 'confidence': 'exact',
                 'reason': f'Identical copy of {entry["duplicate_of"]}.',
                 'record_id': primary_rec,
+                'record_ids': linked_recs,
                 'files': [entry['duplicate_of'], stored],
                 'page': None,
                 'workbook_rows': wb_rows,
@@ -414,9 +420,14 @@ def build(root: Path, job: dict) -> dict:
         records.append(rec)
 
     excluded_record_ids = {r['id'] for r in records if r['status'] == 'excluded'}
+
+    def _exc_excluded(exc: dict) -> bool:
+        rids = exc.get('record_ids') or ([exc['record_id']] if exc.get('record_id') else [])
+        return bool(rids) and all(rid in excluded_record_ids for rid in rids)
+
     # Substantiated progress counts only.
     docs_read = sum(1 for d in documents if d['decision'] or d['path'] in files_read_set)
-    open_exceptions = sum(1 for e in exceptions if e['is_open'] and e.get('record_id') not in excluded_record_ids)
+    open_exceptions = sum(1 for e in exceptions if e['is_open'] and not _exc_excluded(e))
     resolved_exceptions = len(exceptions) - open_exceptions
     held_records = sum(1 for r in records if r['status'] == 'held')
     needs_attention_records = sum(1 for r in records if r['status'] in ('needs_attention', 'held'))

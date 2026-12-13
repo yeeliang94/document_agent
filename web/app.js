@@ -30,7 +30,7 @@ import {
 } from './playbooks.js'; // prettier-ignore
 import { askPermission, clearMark, noticeRuns, tabTitle } from './alerts.js';
 import { pageAddress, parseAddress } from './routes.js';
-import { confirmStartOver, deleteRun, renameRun, runItems, submitRun } from './runs.js';
+import { confirmStartOver, deleteRun, renameRecord, renameRun, runItems, submitRun } from './runs.js';
 import { composerHtml, headHtml, nearLimits, planHtml, scriptKey, stagesHtml, threadHtml } from './thread.js';
 import { continueFrom, loadVersions } from './versions.js';
 import { dismissVoiceNote, initVoice, rememberCaret, syncVoice, toggleVoice } from './voice.js';
@@ -958,6 +958,8 @@ document.addEventListener('click', async (e) => {
         back: state.preview?.back,
         version: state.preview?.version,
       });
+    } else if ((el = target('[data-ws-rename]'))) {
+      renameRecord(el.dataset.wsRename, el.dataset.wsLabel);
     } else if ((el = target('[data-ws-decide]'))) {
       if (state.wsBusy) return;
       state.wsBusy = el.dataset.wsTarget;
@@ -1340,6 +1342,12 @@ document.addEventListener('submit', async (e) => {
   try {
     if (form === 'composer') return await sendText();
     if (form === 'run-form') {
+      if (e.target.dataset.does === 'rename-record') {
+        const label = e.target.elements.name.value.trim();
+        await decideWorkspace(e.target.dataset.id, 'rename', { label });
+        document.getElementById('run-dialog')?.close();
+        return render();
+      }
       const starting = e.target.dataset.does === 'start-over';
       if ((await submitRun(e.target)) === state.job?.id) {
         newRun(); // the run on show was deleted: New run takes its place in history, so Back does not reach it
@@ -1455,7 +1463,7 @@ async function fetchJob() {
   state.events.push(...fresh);
   // The agent added a lesson to the playbook: its new version is needed at once, to offer Undo beside the lesson.
   if (fresh.some((ev) => ev.name === 'lesson.saved')) [state.config] = await Promise.all([api('/api/config'), refreshClients()]);
-  await Promise.all([loadMap(), loadWorkspace(), loadRounds(), loadVersions()]);
+  await Promise.all([loadMap(), loadWorkspace(true), loadRounds(), loadVersions()]);
   await freshenOpenFile(render); // a file on show follows the run's newest save
   if (statusChanged) state.jobs = await api('/api/jobs');
 }

@@ -359,7 +359,8 @@ const MAX_SOURCES = 8; // sources looked up for one row
 
 // The values of a row as the preview shows them, and as stored, for looking them up in a source.
 export function rowValues(data, row) {
-  const cells = data?.rows?.[row - 1] || [];
+  const idx = row - (data?.start_row || 1);
+  const cells = idx >= 0 ? data?.rows?.[idx] || [] : [];
   const values = [];
   cells.forEach((value, c) => {
     const text = data.formats?.[`${data.columns[c]}${row}`]?.text;
@@ -492,8 +493,9 @@ const lower = (label) =>
 
 // The row's filled cells: the heading over each (row 1 of the sheet), what it shows, and its formula if any.
 export function rowFields(data, row) {
-  const cells = data?.rows?.[row - 1] || [];
-  const heads = row > 1 ? data.rows[0] || [] : [];
+  const idx = row - (data?.start_row || 1);
+  const cells = idx >= 0 ? data?.rows?.[idx] || [] : [];
+  const heads = row > 1 ? data?.headers || ((data?.start_row || 1) === 1 ? data.rows?.[0] || [] : []) : [];
   const fields = [];
   cells.forEach((value, c) => {
     if (value === null || value === undefined || value === "") return;
