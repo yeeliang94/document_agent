@@ -199,11 +199,20 @@ class Store:
             logging.exception('JSONL mirror unavailable; authoritative events remain in SQLite')
         return event
 
-    def events(self, job_id, after=0):
+    def events(self, job_id, after=0, before=None, limit=500):
+        cap = max(1, min(int(limit), 500))
         with self.connect() as c:
-            rows = c.execute(
-                'SELECT seq,data FROM events WHERE job_id=? AND seq>? ORDER BY seq LIMIT 500', (job_id, after)
-            ).fetchall()
+            if before is not None:
+                rows = c.execute(
+                    'SELECT seq,data FROM events WHERE job_id=? AND seq>? AND seq<? ORDER BY seq DESC LIMIT ?',
+                    (job_id, after, before, cap),
+                ).fetchall()
+                rows.reverse()
+            else:
+                rows = c.execute(
+                    'SELECT seq,data FROM events WHERE job_id=? AND seq>? ORDER BY seq LIMIT ?',
+                    (job_id, after, cap),
+                ).fetchall()
         return [{**json.loads(data), 'seq': seq} for seq, data in rows]
 
     def add_spend(self, tokens: int):

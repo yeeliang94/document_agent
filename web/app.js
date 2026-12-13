@@ -14,7 +14,9 @@ import {
   openClient, refreshClients,
   submitClientDialog, suggestClient, syncClient, typeNotes,
 } from './clients.js'; // prettier-ignore
-import { backFile, closeFile, filesHtml, freshenOpenFile, loadMap, openFile, openSpot, proofHtml, railHtml, turnPage } from './files.js';
+import {
+  backFile, closeFile, decideWorkspace, filesHtml, freshenOpenFile, loadMap, loadWorkspace, openFile, openSpot, proofHtml, railHtml, turnPage,
+} from './files.js';
 import { loadLinks } from './links.js';
 import './tips.js';
 import { applyWidths, foldComments } from './panels.js';
@@ -64,7 +66,7 @@ function sideHtml() {
   const here = listView();
   const link = (view, label) => `<button class="item ${here === view ? 'on' : ''}" data-view="${view}"><span>${label}</span></button>`;
   return `
-    <div class="brand">Document Intelligence</div>
+    <div class="brand-row"><div class="brand">${icon('layers')}<span>Document Intelligence</span></div><button class="side-fold" id="side-hide" type="button" aria-label="Hide run list" title="Hide run list">${icon('back')}</button></div>
     ${btn('new', 'New run', 'quiet add', false, 'plus')}
     <nav class="runs" aria-label="Runs">${runItems().join('') || '<p class="empty item">No runs yet.</p>'}</nav>
     <div class="foot">${link('clients', 'Clients')}${link('playbooks', 'Playbooks')}${link('settings', 'Settings')}</div>`;
@@ -82,7 +84,7 @@ function topnavHtml() {
   const runs = state.jobs.map((j) =>
     option('job:' + j.id, `${jobTitle(j)}, ${when[j.id] || dateText(j.created_at)}`),
   );
-  return `<div class="brand">Document Intelligence</div>
+  return `<div class="brand">${icon('layers')}<span>Document Intelligence</span></div>
     <select aria-label="Go to" data-nav>${SELECT_BUTTON}${option('new', 'New run')}${runs.join('')}${state.job ? option('log', 'Technical log') : ''}${option('clients', 'Clients')}${option('playbooks', 'Playbooks')}${option('settings', 'Settings')}</select>`;
 }
 
@@ -283,7 +285,7 @@ async function refreshConfig() {
 
 function leaveRun() {
   closeFile();
-  Object.assign(state, { events: [], seen: 0, map: null, mapKey: '', itemKind: '', provenance: null, previewRows: Infinity, showFiles: false, search: '', filter: 'all' });
+  Object.assign(state, { events: [], seen: 0, map: null, mapKey: '', itemKind: '', provenance: null, previewRows: Infinity, workspace: null, workspaceKey: '', wsBusy: '', showFiles: false, search: '', filter: 'all' });
   Object.assign(state, { fileQuery: '', openFolders: new Set(), sourceGroup: null, checksOpen: false });
   Object.assign(state, { commentDraft: null, rounds: [], roundsKey: '', versions: [], versionsKey: '', showVersions: false });
   Object.assign(state, { reply: null, activeComment: '', showResolved: false, menu: null });
@@ -306,7 +308,7 @@ async function loadJob(id) {
     leaveRun();
     Object.assign(state, { job, events, view: 'run', notice: '' });
     state.seen = events.at(-1)?.seq || 0; // an opened run appears whole, without animating in
-    await Promise.all([loadMap(), loadRounds(), loadVersions()]);
+    await Promise.all([loadMap(), loadWorkspace(), loadRounds(), loadVersions()]);
     return true;
   } finally {
     if (ticket === loads) state.loading = false;
@@ -344,14 +346,41 @@ async function reuseRun(id) {
   }
 }
 
+let intakeAbort = null;
+async function inspectIntake(files, seq) {
+  if (intakeAbort) intakeAbort.abort();
+  intakeAbort = null;
+  state.intake = null;
+  state.intakeError = '';
+  state.intakeBusy = Boolean(files.length);
+  if (!files.length) return;
+  const controller = new AbortController();
+  intakeAbort = controller;
+  try {
+    const form = new FormData();
+    for (const f of files) form.append('files', f, f.webkitRelativePath || f.name);
+    const data = await api('/api/intake/inspect', { method: 'POST', body: form, signal: controller.signal });
+    if (seq !== choices) return;
+    state.intake = data;
+  } catch (err) {
+    if (seq !== choices || err?.name === 'AbortError') return;
+    state.intake = null;
+    state.intakeError = err?.message || 'Could not inspect selected files.';
+  } finally {
+    if (seq === choices) state.intakeBusy = false;
+  }
+}
+
 // The source files for the next run, from the folder or file pickers, a drop or a Remove; the client suggestion
-// follows the files.
+// and local intake check follow the files.
 async function chooseSourceFiles(files) {
-  choices++; // a drop still being read loses to this choice
+  const seq = ++choices; // a drop still being read loses to this choice
   state.files = files;
+  state.intakeQuery = '';
+  state.intakeFolders = new Set();
   render();
-  await suggestClient(state.files);
-  render();
+  await Promise.all([suggestClient(state.files), inspectIntake(state.files, seq)]);
+  if (seq === choices) render();
 }
 
 // The files under a dropped folder, each keeping its path inside the folder as a chosen folder's files do.
@@ -922,6 +951,27 @@ document.addEventListener('click', async (e) => {
       const name = el.dataset.fold;
       state.openFolders.has(name) ? state.openFolders.delete(name) : state.openFolders.add(name);
       render();
+    } else if ((el = target('[data-preview-row]'))) {
+      await openFile(state.open, render, {
+        sheet: state.preview?.data?.sheet || null,
+        startRow: Number(el.dataset.previewRow),
+        back: state.preview?.back,
+        version: state.preview?.version,
+      });
+    } else if ((el = target('[data-ws-decide]'))) {
+      if (state.wsBusy) return;
+      state.wsBusy = el.dataset.wsTarget;
+      render();
+      try {
+        await decideWorkspace(el.dataset.wsTarget, el.dataset.wsDecide);
+      } finally {
+        state.wsBusy = '';
+        render();
+      }
+    } else if ((el = target('[data-intake-folder]'))) {
+      const name = el.dataset.intakeFolder;
+      state.intakeFolders.has(name) ? state.intakeFolders.delete(name) : state.intakeFolders.add(name);
+      render();
     } else if ((el = target('[data-source-group]'))) {
       state.sourceGroup = el.dataset.sourceGroup;
       render();
@@ -975,6 +1025,10 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape' && e.target?.id === 'files-q' && state.fileQuery) {
     state.fileQuery = ''; // Esc in the find box clears it first
+    return render();
+  }
+  if (e.key === 'Escape' && e.target?.id === 'intake-q' && state.intakeQuery) {
+    state.intakeQuery = '';
     return render();
   }
   if (e.key === 'Escape' && state.full && state.view === 'run' && !document.querySelector('dialog[open]')) {
@@ -1180,6 +1234,11 @@ document.addEventListener('input', (e) => {
   if (id === 'files-q') {
     state.fileQuery = value;
     // As in the log search, the list is filtered once typing pauses, not redrawn on every key.
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(render, 150);
+  }
+  if (id === 'intake-q') {
+    state.intakeQuery = value;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(render, 150);
   }
@@ -1396,7 +1455,7 @@ async function fetchJob() {
   state.events.push(...fresh);
   // The agent added a lesson to the playbook: its new version is needed at once, to offer Undo beside the lesson.
   if (fresh.some((ev) => ev.name === 'lesson.saved')) [state.config] = await Promise.all([api('/api/config'), refreshClients()]);
-  await Promise.all([loadMap(), loadRounds(), loadVersions()]);
+  await Promise.all([loadMap(), loadWorkspace(), loadRounds(), loadVersions()]);
   await freshenOpenFile(render); // a file on show follows the run's newest save
   if (statusChanged) state.jobs = await api('/api/jobs');
 }

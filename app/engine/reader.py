@@ -39,6 +39,7 @@ from .endpoint import Settings
 from .pictures import MAX_URL, smaller
 
 AT_ONCE = 8  # pages read at the same time in one run; a busy gateway is waited for and tried again (see _call)
+BATCH_SIZE = 24  # pages drawn and held in RAM at once during batched reading
 WAITS = (2, 10, 30)  # seconds before each retry of a busy or failed call
 DRAW_SIDE = 3200  # pixels along a page's longer side when drawn, before its margins are cut off
 SEND_SIDE = 2048  # the model shrinks a picture's longer side to this, so no larger is sent
@@ -91,17 +92,44 @@ Question: {question}"""
 class Page:
     file: str  # the packet path, as packet_files.json gives it
     number: int  # from 1
-    picture: bytes  # JPEG
+    picture: bytes  # JPEG (may be released after reading to keep peak memory low)
     text: str = ''  # the page's text layer, if it has one
     what: str = 'page'  # 'page', or 'picture' for a picture inside a Word file
+    zip_path: Path | None = None  # source archive, used to redraw lazily if picture was released
+    member: str = ''  # zip member path for lazy redraw
+    _key: str = field(default='', repr=False, compare=False)
 
     @property
     def key(self) -> str:
         """The page's fingerprint: what it shows, its text and how it is read."""
-        digest = hashlib.sha256(f'{VERSION}|{PROMPT}|{EFFORT}'.encode())
-        digest.update(self.picture)
-        digest.update(self.text.encode())
-        return digest.hexdigest()
+        if not self._key:
+            digest = hashlib.sha256(f'{VERSION}|{PROMPT}|{EFFORT}'.encode())
+            digest.update(self.picture)
+            digest.update(self.text.encode())
+            self._key = digest.hexdigest()
+        return self._key
+
+    def release(self) -> None:
+        """Compute and cache the page's fingerprint, then drop its JPEG bytes to free memory."""
+        _ = self.key
+        self.picture = b''
+
+    def load_picture(self) -> bytes:
+        """Return JPEG bytes, redrawing only this single page lazily from zip_path if previously released."""
+        if self.picture:
+            return self.picture
+        if self.zip_path and self.member:
+            with zipfile.ZipFile(self.zip_path) as archive:
+                raw = archive.read(self.member)
+            suffix = PurePosixPath(self.file).suffix.lower()
+            if suffix == '.pdf':
+                redrawn = _draw_one_pdf_page(self.file, raw, self.number)
+                return redrawn.picture if redrawn is not None else b''
+            redrawn_list = draw(self.file, raw)
+            match = next((p for p in redrawn_list if p.number == self.number and p.what == self.what), None)
+            if match is not None:
+                return match.picture
+        return self.picture
 
     @property
     def label(self) -> str:
@@ -169,11 +197,36 @@ def _quarters(picture: bytes) -> list[bytes]:
     return out
 
 
-def _pdf_pages(name: str, data: bytes) -> list[Page]:
+def _draw_one_pdf_page(name: str, data: bytes, page_number: int) -> Page | None:
+    """Draw a single 1-based page from a PDF without rendering any other page."""
     import pypdfium2 as pdfium
 
-    pages = []
-    with PDF_LOCK:  # PDFium is taken one page at a time, so the person's own page previews never wait long
+    with PDF_LOCK:
+        document = pdfium.PdfDocument(data)
+        try:
+            idx = page_number - 1
+            if idx < 0 or idx >= len(document):
+                return None
+            page = document[idx]
+            try:
+                textpage = page.get_textpage()
+                text = textpage.get_text_range().strip()
+                textpage.close()
+                bitmap = page.render(scale=DRAW_SIDE / max(page.get_size()))
+                picture = bitmap.to_pil().convert('RGB')
+                bitmap.close()
+            finally:
+                page.close()
+        finally:
+            document.close()
+    return Page(name, page_number, _trimmed(picture), text[:TEXT_LIMIT])
+
+
+def _iter_pdf_pages(name: str, data: bytes):
+    """Yield pages of a PDF one at a time so a large PDF never sits in memory in full."""
+    import pypdfium2 as pdfium
+
+    with PDF_LOCK:
         document = pdfium.PdfDocument(data)
         count = len(document)
     try:
@@ -189,11 +242,14 @@ def _pdf_pages(name: str, data: bytes) -> list[Page]:
                     bitmap.close()
                 finally:
                     page.close()
-            pages.append(Page(name, index + 1, _trimmed(picture), text[:TEXT_LIMIT]))
+            yield Page(name, index + 1, _trimmed(picture), text[:TEXT_LIMIT])
     finally:
         with PDF_LOCK:
             document.close()
-    return pages
+
+
+def _pdf_pages(name: str, data: bytes) -> list[Page]:
+    return list(_iter_pdf_pages(name, data))
 
 
 def _image_pages(name: str, data: bytes) -> list[Page]:
@@ -431,13 +487,226 @@ def _write(path: Path, record: dict) -> None:
     partial.replace(path)
 
 
+def _count_document_pages(zip_path: Path, files: list[dict]) -> int:
+    """Fast page count across packet documents without rendering bitmaps, for accurate progress totals."""
+    import pypdfium2 as pdfium
+
+    total = 0
+    with zipfile.ZipFile(zip_path) as archive:
+        for entry in files:
+            if entry.get('junk'):
+                continue
+            suffix = PurePosixPath(entry['path']).suffix.lower()
+            if suffix not in DOCUMENTS:
+                continue
+            try:
+                raw = archive.read(entry['member'])
+                if suffix == '.pdf':
+                    with PDF_LOCK:
+                        doc = pdfium.PdfDocument(raw)
+                        try:
+                            total += len(doc)
+                        finally:
+                            doc.close()
+                elif suffix in page_picture.IMAGES:
+                    with Image.open(io.BytesIO(raw)) as img:
+                        total += getattr(img, 'n_frames', 1)
+                elif suffix in ('.docx', '.docm'):
+                    with zipfile.ZipFile(io.BytesIO(raw)) as docx_zip:
+                        total += sum(1 for n in docx_zip.namelist() if n.startswith('word/media/'))
+            except Exception:  # noqa: BLE001 - corrupt file will be recorded in skipped during draw
+                continue
+    return total
+
+
+def _iter_entry_pages(zip_path: Path, entry: dict, skipped: list[str]):
+    """Yield pages for one packet entry one at a time, tagging zip_path/member for lazy redraw."""
+    name = entry['path']
+    suffix = PurePosixPath(name).suffix.lower()
+    with zipfile.ZipFile(zip_path) as archive:
+        raw = archive.read(entry['member'])
+    source = _iter_pdf_pages(name, raw) if suffix == '.pdf' else iter(draw(name, raw, skipped))
+    for page in source:
+        page.zip_path = zip_path
+        page.member = entry['member']
+        yield page
+
+
+async def read_batched(
+    settings: Settings,
+    zip_path: Path,
+    files: list[dict],
+    keep: Path,
+    on_progress=None,
+    budget: int | None = None,
+    spent_log=None,
+    batch_size: int = BATCH_SIZE,
+) -> tuple[list[Page], dict[str, Reading], list[str]]:
+    """Stream packet pages through a bounded queue into AT_ONCE concurrent readers, releasing each page's JPEG
+    bytes as soon as it is read. Overlaps drawing with reading and keeps memory bounded even on large PDFs."""
+    loop = asyncio.get_running_loop()
+    total_est = await asyncio.to_thread(_count_document_pages, zip_path, files)
+    all_pages: list[Page] = []
+    all_readings: dict[str, Reading] = {}
+    skipped: list[str] = []
+    in_flight: dict[str, asyncio.Event] = {}
+    spent = 0
+    done = 0
+    before = 0
+    queue: asyncio.Queue[Page | None] = asyncio.Queue(maxsize=max(1, batch_size))
+    gate = asyncio.Semaphore(AT_ONCE)
+    client = settings.client()
+
+    if on_progress and total_est:
+        on_progress(0, total_est, 0)
+
+    def within_budget():
+        if budget is not None and spent >= budget:
+            raise Spent()
+
+    def paid(usage: dict) -> None:
+        nonlocal spent
+        spent += usage['input_tokens'] + usage['output_tokens']
+        if spent_log is not None:
+            spent_log.append(usage)
+
+    def report() -> None:
+        if on_progress:
+            to_read = max(done, total_est - before)
+            on_progress(done, to_read, before)
+
+    async def process_page(page: Page) -> None:
+        nonlocal done, before
+        key = page.key
+        if key in all_readings:
+            page.release()
+            return
+        waiter = in_flight.get(key)
+        if waiter is not None:
+            page.release()
+            await waiter.wait()
+            return
+        kept = _kept(keep, settings.model, key)
+        if kept.exists():
+            all_readings[key] = Reading(**{**json.loads(kept.read_text(encoding='utf-8')), 'usage': {}})
+            before += 1
+            page.release()
+            return
+
+        done_evt = asyncio.Event()
+        in_flight[key] = done_evt
+        try:
+            prompt = PROMPT + (WITH_TEXT.format(text=page.text) if page.text else '')
+            try:
+                response = await _call(client, settings.model, prompt, page.picture, gate, within_budget)
+                reading = _parse(response.output_text or '')
+                reading.usage = _usage(response)
+                paid(reading.usage)
+            except Spent:
+                reading = Reading(
+                    '', 'not read', f"Reading stopped at its share of the run's token limit before this {page.what}."
+                )
+            except Exception as error:  # noqa: BLE001
+                reading = Reading('', 'not read', f'The reader could not read this {page.what}: {type(error).__name__}.')
+
+            if reading.confidence != 'not read':
+                whole = True
+                if _doubt(reading):
+                    try:
+                        quarters = await loop.run_in_executor(None, _quarters, page.picture)
+                        again = await _call(client, settings.model, QUARTERS + prompt, quarters, gate, within_budget)
+                        extra = _usage(again)
+                        paid(extra)
+                        reading = _compare(reading, again.output_text or '')
+                        reading.usage = {k: v + extra[k] for k, v in reading.usage.items()}
+                    except Spent:
+                        whole = False
+                        reading.unsure = (
+                            f"{reading.unsure} Not read a second time: reading's share of the token limit was used.".strip()
+                        )
+                    except Exception as error:  # noqa: BLE001
+                        whole = False
+                        reading.unsure = f'{reading.unsure} A second reading failed ({type(error).__name__}).'.strip()
+                if whole:
+                    record = {'text': reading.text, 'confidence': reading.confidence, 'unsure': reading.unsure}
+                    with contextlib.suppress(OSError):
+                        await loop.run_in_executor(None, _write, _kept(keep, settings.model, key), record)
+            all_readings[key] = reading
+            done += 1
+            report()
+        finally:
+            page.release()
+            done_evt.set()
+            in_flight.pop(key, None)
+
+    stop_flag = False
+
+    def producer_sync() -> None:
+        for entry in files:
+            if stop_flag:
+                return
+            suffix = PurePosixPath(entry['path']).suffix.lower()
+            if not entry.get('junk') and suffix in OTHERS:
+                skipped.append(f'{entry["path"]} ({OTHERS[suffix]})')
+            if entry.get('junk') or suffix not in DOCUMENTS:
+                continue
+            try:
+                for page in _iter_entry_pages(zip_path, entry, skipped):
+                    if stop_flag:
+                        page.release()
+                        return
+                    all_pages.append(page)
+                    fut = asyncio.run_coroutine_threadsafe(queue.put(page), loop)
+                    while not stop_flag:
+                        try:
+                            fut.result(timeout=0.1)
+                            break
+                        except TimeoutError:
+                            continue
+                    if stop_flag:
+                        fut.cancel()
+                        page.release()
+                        return
+            except Exception as error:  # noqa: BLE001
+                skipped.append(f'{entry["path"]} ({type(error).__name__}: {error})'[:200])
+
+    async def producer() -> None:
+        try:
+            await asyncio.to_thread(producer_sync)
+        finally:
+            if not stop_flag:
+                for _ in range(AT_ONCE):
+                    await queue.put(None)
+
+    async def worker() -> None:
+        while True:
+            page = await queue.get()
+            if page is None:
+                return
+            await process_page(page)
+
+    tasks = [asyncio.create_task(producer())] + [asyncio.create_task(worker()) for _ in range(AT_ONCE)]
+    try:
+        await asyncio.gather(*tasks)
+    except asyncio.CancelledError:
+        stop_flag = True
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+    report()
+    return all_pages, all_readings, skipped
+
+
 async def ask(settings: Settings, page: Page, question: str) -> tuple[str, dict]:
     """One question about one page, answered in words; also returns what it cost."""
     where = f'{page.label} of {page.file}'
     prompt = QUESTION.format(where=where, question=question.strip())
     if page.text:
         prompt += WITH_TEXT.format(text=page.text)
-    response = await _call(settings.client(), settings.model, prompt, page.picture, asyncio.Semaphore(1))
+    picture = page.load_picture()
+    response = await _call(settings.client(), settings.model, prompt, picture, asyncio.Semaphore(1))
     return (response.output_text or '').strip(), _usage(response)
 
 
@@ -478,6 +747,27 @@ def bundle(found: Readings) -> bytes:
 def _add(archive: zipfile.ZipFile, name: str, text: str) -> None:
     """One entry with a fixed date, so the same readings make the same zip and a follow-up need not upload it again."""
     archive.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), text, zipfile.ZIP_DEFLATED)
+
+
+def doubts(found: Readings) -> list[dict]:
+    """Structured uncertainty records for every page where the reader was not sure, plus skipped files.
+    Used by the workspace exception queue so low/medium-confidence OCR readings are never silently hidden."""
+    items: list[dict] = []
+    for page in found.pages:
+        reading = found.readings.get(page.key)
+        if reading is None:
+            continue
+        if _doubt(reading):
+            items.append(
+                {
+                    'file': page.file,
+                    'page': page.number,
+                    'label': page.label,
+                    'confidence': reading.confidence,
+                    'unsure': reading.unsure or 'Reader marked this page uncertain without a specific note.',
+                }
+            )
+    return items
 
 
 def summary(found: Readings) -> dict:

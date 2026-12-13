@@ -57,8 +57,50 @@ export async function loadMap() {
     state.itemKind = map.item_kind || '';
   }
   state.provenance = records?.records || null;
-  state.previewRows = records?.preview_rows || Infinity;
+  state.previewRows = records?.paginated ? Infinity : records?.preview_rows || Infinity;
   return true;
+}
+
+let workspaceSeq = 0;
+
+export async function loadWorkspace(force = false) {
+  const job = state.job;
+  if (!job?.id) {
+    state.workspace = null;
+    state.workspaceKey = '';
+    return false;
+  }
+  const saved = job.artifacts?.find((a) => a.name === 'document_map.json');
+  const proof = job.artifacts?.find((a) => a.name === 'provenance.json');
+  const key = `${job.id}:${job.status}:${saved?.size ?? 0}:${saved?.modified ?? ''}:${proof?.size ?? 0}:${(job.files || []).length}`;
+  if (!force && key === state.workspaceKey) return false;
+  state.workspaceKey = key;
+  const seq = ++workspaceSeq;
+  try {
+    const data = await api(jobUrl('/workspace'));
+    if (state.job?.id !== job.id || seq !== workspaceSeq) return false;
+    state.workspace = data;
+    return true;
+  } catch {
+    if (seq === workspaceSeq) {
+      state.workspace = null;
+      state.workspaceKey = '';
+    }
+    return false;
+  }
+}
+
+export async function decideWorkspace(targetId, action, { note = '', label = '' } = {}) {
+  const jobId = state.job?.id;
+  const seq = ++workspaceSeq;
+  const data = await api(jobUrl('/workspace/decision'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target_id: targetId, action, note, label }),
+  });
+  if (state.job?.id !== jobId || seq !== workspaceSeq) return data;
+  state.workspace = data;
+  return data;
 }
 
 // Files the agent has opened so far, read from its activity: the files its scripts name, and for runs made by
@@ -274,8 +316,58 @@ function itemsHtml(all, shown, fileRow, forced, kind) {
   return names.map((name) => group(`item:${name}`, name, items.get(name))).join('') + (loose.length ? group('item:', `Not in ${article(kind)} ${kind}`, loose) : '');
 }
 
+const EXC_KIND = {
+  ocr_doubt: 'Uncertain reading',
+  document_issue: 'Unclear document',
+  duplicate: 'Exact duplicate',
+  unreadable: 'Unreadable file',
+};
+const DECISION_LABEL = {
+  approve: 'Approved',
+  hold: 'Held',
+  exclude: 'Excluded',
+  dismiss: 'Dismissed',
+};
+
+function attentionHtml(query) {
+  const list = state.workspace?.exceptions || [];
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? list.filter((e) => (e.reason || '').toLowerCase().includes(q) || (e.files || []).some((f) => f.toLowerCase().includes(q)))
+    : list;
+  if (!shown.length) return `<div class="empty">${list.length ? 'No exception matches.' : 'Nothing needs attention.'}</div>`;
+  return `<div class="exc-list">${shown
+    .map((e) => {
+      const tone = e.is_open ? 'warn' : 'ok';
+      const kindLabel = EXC_KIND[e.kind] || e.kind;
+      const conf = e.confidence && !['exact', 'agent'].includes(e.confidence) ? `, ${e.confidence} confidence` : '';
+      const stateLabel = DECISION_LABEL[e.decision] || '';
+      const stateTag = stateLabel ? `<span class="meta ${e.decision === 'hold' ? 'warn-text' : ''}">${esc(stateLabel)}</span>` : '';
+      const busy = state.wsBusy === e.id;
+      const fileLinks = (e.files || [])
+        .map((p) => {
+          const pageNum = e.page != null ? esc(String(e.page)) : '';
+          const spot = e.page != null ? ` data-spot="${esc(JSON.stringify({ page: e.page }))}"` : '';
+          return `<button type="button" class="file" data-open="${esc(p)}"${spot} title="${esc(p)}">${esc(baseName(p))}${pageNum ? ` (p. ${pageNum})` : ''}</button>`;
+        })
+        .join(', ');
+      const actions = e.is_open
+        ? `<button type="button" class="btn quiet small" data-ws-decide="approve" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Approve</button>
+           <button type="button" class="btn ${e.decision === 'hold' ? 'primary' : 'quiet'} small" data-ws-decide="hold" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Hold</button>
+           <button type="button" class="btn text small" data-ws-decide="dismiss" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Dismiss</button>`
+        : `<button type="button" class="btn text small" data-ws-decide="undo" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Undo</button>`;
+      return `<div class="exc-item ${e.is_open ? '' : 'resolved'}">
+        <div class="exc-head">${status(tone, kindLabel)}<span class="exc-kind">${esc(kindLabel + conf)}</span>${stateTag}</div>
+        <div class="exc-reason">${esc(e.reason)}</div>
+        ${fileLinks ? `<div class="exc-files">${fileLinks}</div>` : ''}
+        <div class="exc-actions">${actions}</div>
+      </div>`;
+    })
+    .join('')}</div>`;
+}
+
 // Your files: the template first (it is what the result is built on, and says so on the right), then the sources with
-// a find box and, when the agent named records, the choice of grouping. The find and grouping sort only the sources.
+// a find box and, when the agent named records or exceptions exist, underline tabs for grouping.
 function sourcesHtml({ rail, template }) {
   const all = sources();
   const seen = state.map ? new Set() : touched(); // read marks matter only until the agent decides each file
@@ -287,7 +379,13 @@ function sourcesHtml({ rail, template }) {
   const forced = (files) => !!q || files.some((f) => linked.has(f.path));
   const grouped = all.some((f) => state.map?.[f.path]?.items?.length);
   const kind = state.itemKind || 'item';
-  const group = grouped && state.sourceGroup !== 'folders' ? 'items' : 'folders';
+  const excTotal = state.workspace?.exceptions?.length || 0;
+  const excOpen = state.workspace?.progress?.exceptions_open || 0;
+  const hasAttention = excTotal > 0;
+  let group = state.sourceGroup;
+  if (group === 'attention' && !hasAttention) group = null;
+  if (group === 'items' && !grouped) group = null;
+  if (!group) group = grouped ? 'items' : 'folders';
   const fileRow = (f) => {
     const decision = state.map?.[f.path]?.decision;
     return row(f.path, baseName(f.path), { right: sourceMark(f.path, seen), dim: decision === 'not_relevant', linked: linked.has(f.path), query });
@@ -296,8 +394,16 @@ function sourcesHtml({ rail, template }) {
   const find = all.length > 8
     ? `<label class="source-find">${icon('find')}<input id="files-q" type="search" value="${esc(state.fileQuery)}" placeholder="Find a file${grouped ? ` or ${article(kind)} ${esc(kind)}` : ''}" aria-label="Find a file" autocomplete="off"></label>`
     : '';
-  const choose = grouped ? `<div class="group-by" role="group" aria-label="Group your files">${choice('items', `By ${kind}`)}${choice('folders', 'By folder')}</div>` : '';
-  const body = group === 'items' ? itemsHtml(all, shown, fileRow, forced, kind) : foldersHtml(all, shown, fileRow, forced);
+  const showTabs = grouped || hasAttention;
+  const choose = showTabs
+    ? `<div class="group-by" role="group" aria-label="Group your files">${grouped ? choice('items', `By ${kind}`) : ''}${choice('folders', 'By folder')}${hasAttention ? choice('attention', `Needs attention (${excOpen})`) : ''}</div>`
+    : '';
+  const body =
+    group === 'attention'
+      ? attentionHtml(query)
+      : group === 'items'
+        ? itemsHtml(all, shown, fileRow, forced, kind)
+        : foldersHtml(all, shown, fileRow, forced);
   const lead = template ? row(template.path, baseName(template.path), { right: `<span class="meta">${/\.json$/i.test(template.path) ? 'Format' : 'Template'}</span>` }) : '';
   const total = all.length + (template ? 1 : 0);
   return `<div class="list sources"><h3>Your files${total > 8 ? count(total) : ''}</h3>
@@ -449,8 +555,10 @@ function sheetHtml(view) {
   const css = (data.styles || []).map(lookStyle);
   const diff = changesOn(view)?.cells || null; // what each changed cell showed before, with Changes on
   const places = columnPlaces(data);
+  const startRow = data.start_row || 1;
   const one = (r, i, c) => {
-    const at = `${data.columns[c]}${i + 1}`;
+    const rowNum = startRow + i;
+    const at = `${data.columns[c]}${rowNum}`;
     const look = data.formats?.[at] || {};
     const shown = columnText(r[c], look.text, places[c]);
     return cell(r[c], {
@@ -460,7 +568,7 @@ function sheetHtml(view) {
       mark: pins[at] || '',
       look,
       css: css[look.style] || '',
-      picked: picked(i + 1, c + 1),
+      picked: picked(rowNum, c + 1),
       was: diff?.[at] || null,
       found: !!view.found && (isFound(view, shown) || isFound(view, shownText(r[c], look.text))), // as shown, or as the plain value
       ring: ringed.get(at) || '',
@@ -468,17 +576,26 @@ function sheetHtml(view) {
   };
   // With "Changed rows only", the first row stays as the heading.
   const only = changedOnly(view);
-  const kept = (i) => !only || i === 0 || data.columns.some((c) => diff[`${c}${i + 1}`]);
+  const kept = (i) => !only || i === 0 || data.columns.some((c) => diff[`${c}${startRow + i}`]);
   const hidden = data.sheets.find((s) => s.name === data.sheet)?.hidden;
-  const meta = [hidden ? 'Hidden sheet' : '', data.more ? 'Showing the first 500 rows' : '']
-    .filter(Boolean)
-    .map((t) => `<span>${t}</span>`)
-    .join('');
+  const endRow = startRow + data.rows.length - 1;
+  const pager =
+    startRow > 1 || data.more
+      ? `<span class="sheet-pager">Rows ${startRow.toLocaleString('en')}–${endRow.toLocaleString('en')}${data.total_rows ? ` of ${data.total_rows.toLocaleString('en')}` : ''}
+          ${startRow > 1 ? `<button type="button" class="btn text small" data-preview-row="${Math.max(1, startRow - 500)}">Previous 500</button>` : ''}
+          ${data.more ? `<button type="button" class="btn text small" data-preview-row="${startRow + 500}">Next 500</button>` : ''}</span>`
+      : '';
+  const meta = [hidden ? '<span>Hidden sheet</span>' : '', pager].filter(Boolean).join('');
+  const tabs = data.sheets.length > 1 ? tabsHtml(view) : '';
   const grid = data.rows.length
-    ? `<div class="sheet"><table class="grid ${picks ? 'pick' : ''} ${commenting() ? 'spots' : ''}"><thead><tr><th></th>${data.columns.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>
-        ${data.rows.map((r, i) => (kept(i) ? `<tr ${picks ? `data-row="${i + 1}" tabindex="0"` : ''} class="${picks && state.row === i + 1 ? 'sel' : ''}"><td>${i + 1}</td>${data.columns.map((_, c) => one(r, i, c)).join('')}</tr>` : '')).join('')}
-      </tbody></table></div>`
-    : '<p class="empty">This sheet is empty.</p>';
+    ? `<div class="sheet-wrap"><div class="sheet"><table class="grid ${picks ? 'pick' : ''} ${commenting() ? 'spots' : ''}"><thead><tr><th></th>${data.columns.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>
+        ${data.rows.map((r, i) => {
+          if (!kept(i)) return '';
+          const rowNum = startRow + i;
+          return `<tr ${picks ? `data-row="${rowNum}" tabindex="0"` : ''} class="${picks && state.row === rowNum ? 'sel' : ''}"><td>${rowNum}</td>${data.columns.map((_, c) => one(r, i, c)).join('')}</tr>`;
+        }).join('')}
+      </tbody></table></div>${tabs}</div>`
+    : `<p class="empty">This sheet is empty.</p>${tabs}`;
   return `${meta ? `<div class="meta">${meta}</div>` : ''}${grid}<div class="proof list" id="proof">${picks ? proofHtml() : ''}</div>`;
 }
 
@@ -594,11 +711,34 @@ function hasSpots(view) {
   return data.kind === 'text' || (['pages', 'image'].includes(data.kind) && !!view.image);
 }
 
-// The sheets of a workbook, as tabs that scroll sideways when there are many.
+// The sheets of a workbook, as bottom worksheet tabs (Excel-style) so file-level output tabs stay separate at the top.
 function tabsHtml(view) {
   const data = view.data;
   if (data?.kind !== 'sheet' || data.sheets.length < 2) return '';
-  return `<div class="tabs" role="group" aria-label="Sheets">${data.sheets.map((s) => `<button class="${s.name === data.sheet ? 'on' : ''}" data-sheet="${esc(s.name)}" aria-pressed="${s.name === data.sheet}">${esc(s.name)}</button>`).join('')}</div>`;
+  return `<div class="sheet-tabs" role="group" aria-label="Sheets">${data.sheets.map((s) => `<button type="button" class="${s.name === data.sheet ? 'on' : ''}" data-sheet="${esc(s.name)}" aria-pressed="${s.name === data.sheet}">${esc(s.name)}</button>`).join('')}</div>`;
+}
+
+// When a run produces multiple deliverables, show top underline tabs (+ overflow menu past 3) for one-click switching.
+function outputBarHtml(view) {
+  const made = (state.job?.artifacts || []).filter((a) => isDeliverable(a.name));
+  if (made.length < 2 || !made.some((a) => a.path === view.path)) return '';
+  const primary = made.slice(0, 3);
+  const more = made.slice(3);
+  const activeMore = more.find((a) => a.path === view.path);
+  const open = state.menu === 'outputs';
+  const tabs = primary
+    .map(
+      (a) =>
+        `<button type="button" class="output-tab ${a.path === view.path ? 'on' : ''}" data-open="${esc(a.path)}" title="${esc(a.name)}" aria-pressed="${a.path === view.path}"><span class="ell">${esc(a.name)}</span></button>`,
+    )
+    .join('');
+  const overflow = more.length
+    ? `<span class="menu-wrap output-more">
+        <button type="button" class="output-tab ${activeMore ? 'on' : ''}" data-menu="outputs" aria-haspopup="true" aria-expanded="${open}" title="${esc(activeMore ? activeMore.name : `${more.length} more outputs`)}"><span class="ell">${esc(activeMore ? activeMore.name : `+${more.length} more`)}</span>${icon('down1')}</button>
+        ${open ? `<div class="drop" role="menu">${more.map((a) => `<button type="button" data-open="${esc(a.path)}" role="menuitemradio" aria-checked="${a.path === view.path}" title="${esc(a.name)}">${esc(a.name)}</button>`).join('')}</div>` : ''}
+      </span>`
+    : '';
+  return `<div class="output-bar" role="group" aria-label="Run outputs">${tabs}${overflow}</div>`;
 }
 
 function viewerHtml(view) {
@@ -626,7 +766,7 @@ function viewerHtml(view) {
   // (or, at full screen, the list beside the file) closes it.
   const backBtn = view.back ? `<button class="icon-btn" data-action="back-file" aria-label="${esc(back)}" title="${esc(back)}">${icon('back')}</button>` : '';
   const railBtn = full
-    ? `<button class="icon-btn" data-action="toggle-rail" aria-pressed="${state.rail}" aria-label="${state.rail ? 'Hide' : 'Show'} the file list" title="${state.rail ? 'Hide' : 'Show'} the file list">${icon('side')}</button>`
+    ? `<button class="icon-btn" data-action="toggle-rail" aria-pressed="${state.rail}" aria-label="${state.rail ? 'Hide' : 'Show'} the file list" title="${state.rail ? 'Hide' : 'Show'} the file list">${icon(state.rail ? 'back' : 'chev')}</button>`
     : '';
   const find = canFind(view) ? `<button class="icon-btn" data-find aria-label="Find in file" title="Find in file" aria-pressed="${!!state.find}">${icon('find')}</button>` : '';
   // An older version is for looking only: no comments, and a way to carry on from it or go back to the latest.
@@ -636,10 +776,9 @@ function viewerHtml(view) {
         <button class="btn quiet small" data-pick-version="latest">Back to latest</button></div>`
     : '';
   const loaded = view.data && !view.error;
-  // Under the file's name: the sheet tabs, a draft's mark when the result card is out of sight, and the Changes switch.
-  const tabs = loaded ? tabsHtml(view) : '';
+  // Under the file's name: a draft's mark when the result card is out of sight, and the Changes switch (worksheet tabs sit under the grid).
   const changes = loaded ? changesBarHtml(view) : '';
-  const bar = tabs || mark || changes ? `<div class="file-bar">${tabs}${mark}${changes}</div>` : '';
+  const bar = mark || changes ? `<div class="file-bar">${mark}${changes}</div>` : '';
   // The comments sent on this file, with their answers, on the latest and with Changes off.
   const sent = !view.version && !changesOn(view) && loaded ? sentHtml(view.path) : '';
   const close = full ? '' : `<button class="icon-btn" data-action="close-file" aria-label="Close" title="Close">${icon('x')}</button>`;
@@ -647,7 +786,7 @@ function viewerHtml(view) {
     <div class="files-head">${railBtn}${backBtn}
       <h2 title="${esc(view.path)}">${nameHtml(baseName(view.path))}</h2>
       ${versionMenuHtml(view.path, view.version)}
-      ${canComment() && hasSpots(view) && !view.version ? commentHtml() : ''}${toolsHtml(view, find)}${fullHtml()}${close}</div>`;
+      ${canComment() && hasSpots(view) && !view.version ? commentHtml() : ''}${toolsHtml(view, find)}${fullHtml()}${close}</div>${outputBarHtml(view)}`;
   const used = decision && !view.version ? usedHtml(view.path) : '';
   const content = `${findBarHtml(view)}<div class="files-body">${older}${bar}${reason}${body}${used}${sent}</div>`;
   if (full && state.rail) {
@@ -687,19 +826,22 @@ function usedHtml(path) {
     for (const later of g.later) runs.push({ rows: [later.first, later.last], values: later.values, range: true });
     for (const run of runs) {
       const label = (run.range ? (run.rows[0] === run.rows[1] ? `row ${run.rows[0]}` : `rows ${run.rows[0]} to ${run.rows[1]}`) : rowsText(run.rows)).replace(/^r/, 'R');
-      const open = g.path && inPreview(run.rows[0]);
-      const link = open
+      const link = g.path
         ? `<button class="file" data-goto-path="${esc(g.path)}" data-goto-sheet="${esc(g.sheet ?? '')}" data-goto-row="${run.rows[0]}">${esc(label)}</button>`
         : esc(label);
-      // A row past the preview is named but cannot be opened at: download the file to see it.
-      const took = [run.values.length ? `Took ${run.values.join(', ')}` : '', g.path && !open ? 'not in the preview' : '']
-        .filter(Boolean)
-        .join(', ');
+      const took = run.values.length ? `Took ${run.values.join(', ')}` : '';
       const where = several ? `<span class="where">${esc(`${g.file}, ${g.sheet}`)}</span>` : '';
       lines.push(`<tr><td>${link}</td><td>${esc(took)}${took && where ? ' ' : ''}${where}</td></tr>`);
     }
   }
-  return `<div class="proof list">${head}<table class="came-from used">${lines.join('')}</table></div>`;
+  const wsDoc = state.workspace?.documents?.find((d) => d.path === path);
+  const linkedRecs = wsDoc?.records?.length
+    ? `<div class="ws-meta"><span>Related ${esc(state.workspace.item_kind || 'record')}s: ${esc(wsDoc.records.join(', '))}</span></div>`
+    : '';
+  const ocrNotes = wsDoc?.ocr_doubts?.length
+    ? `<div class="ws-meta warn">${wsDoc.ocr_doubts.map((d) => `<div>${status('warn', 'Uncertain reading')} Page ${esc(String(d.page))} (${esc(d.confidence)}): ${esc(d.unsure)}</div>`).join('')}</div>`
+    : '';
+  return `<div class="proof list">${linkedRecs}${ocrNotes}${head}<table class="came-from used">${lines.join('')}</table></div>`;
 }
 
 // One button for comment mode, lit while it is on: what a click in the preview does. The C key flips it.
@@ -729,8 +871,9 @@ export function closeFile() {
 // in that source (see review.js), and `page` the page of a PDF to open at.
 // `version` opens an output as that kept version holds it (null for the latest); `ring` is a spot to ring and bring
 // into view: a cell, a line, or a box on a page.
-export async function openFile(path, draw, { sheet = null, row = null, back = null, found = null, page = 1, version = null, ring = null } = {}) {
+export async function openFile(path, draw, { sheet = null, row = null, startRow = null, back = null, found = null, page = 1, version = null, ring = null } = {}) {
   dropImage();
+  const pageStart = startRow || (row && row > 500 ? Math.floor((row - 1) / 500) * 500 + 1 : 1);
   // Back to a row brings that row into view again, as it was when the person left it.
   const view = { path, data: null, page: 1, image: null, error: '', back, found, hits: null, changes: null, version, ring: ring && { ...ring, jump: true }, rowJump: Boolean(row), seen: version ? undefined : versionsOf(path)[0]?.number };
   state.menu = null;
@@ -742,7 +885,11 @@ export async function openFile(path, draw, { sheet = null, row = null, back = nu
   draw();
   const current = () => state.preview === view;
   try {
-    view.data = await api(fileUrl('preview', path, (sheet ? `&sheet=${encodeURIComponent(sheet)}` : '') + versionOf(view)));
+    const extra =
+      (sheet ? `&sheet=${encodeURIComponent(sheet)}` : '') +
+      (pageStart > 1 ? `&start_row=${pageStart}` : '') +
+      versionOf(view);
+    view.data = await api(fileUrl('preview', path, extra));
     if (!current()) return;
     draw();
     loadChanges(view, draw);
@@ -784,8 +931,9 @@ export async function freshenOpenFile(draw) {
     return openFile(view.path, draw, { sheet: view.data.sheet || null, back: view.back, page: view.page });
   }
   const sheet = view.data.sheet ? `&sheet=${encodeURIComponent(view.data.sheet)}` : '';
+  const startRow = view.data.start_row > 1 ? `&start_row=${view.data.start_row}` : '';
   try {
-    const data = await api(fileUrl('preview', view.path, sheet));
+    const data = await api(fileUrl('preview', view.path, sheet + startRow));
     if (state.preview !== view) return; // another file was opened meanwhile
     view.seen = newest;
     view.data = data;
@@ -803,13 +951,16 @@ export function openSpot(spot, draw, back = null) {
   state.changes.on = false; // the plain file, with its pins, as the spot was commented on
   state.menu = null;
   const view = state.preview;
+  const cellRow = spot.cell ? Number((String(spot.cell).match(/\d+/) || [])[0]) || null : null;
+  const wantStart = cellRow && cellRow > 500 ? Math.floor((cellRow - 1) / 500) * 500 + 1 : 1;
+  const curStart = view?.data?.start_row || 1;
   const same = view?.path === spot.path && !view.version && view.data && !view.error;
-  if (same && (!spot.sheet || spot.sheet === view.data.sheet) && (!spot.page || spot.page === view.page)) {
+  if (same && (!spot.sheet || spot.sheet === view.data.sheet) && (!spot.page || spot.page === view.page) && (!cellRow || curStart === wantStart)) {
     view.ring = { ...spot, jump: true };
     return draw();
   }
   const from = view && view.path !== spot.path ? { path: view.path, sheet: view.data?.sheet } : back;
-  return openFile(spot.path, draw, { sheet: spot.sheet || null, page: spot.page || 1, ring: spot, back: from });
+  return openFile(spot.path, draw, { sheet: spot.sheet || null, row: cellRow, startRow: wantStart, page: spot.page || 1, ring: spot, back: from });
 }
 
 export async function turnPage(page, draw) {
