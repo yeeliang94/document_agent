@@ -4,6 +4,7 @@ Previews are capped, so a huge workbook or document never ties up the server or 
 """
 
 import csv
+import functools
 import io
 import json
 import re
@@ -81,25 +82,37 @@ def _trim(rows: list[list]) -> list[list]:
     return [row[:width] for row in rows]
 
 
-def _sheet(path: Path, wanted: str | None) -> dict:
+def _sheet(path: Path, wanted: str | None, start_row: int = 1, max_rows: int = MAX_ROWS) -> dict:
     # Formulas a program wrote have no stored result: work those out, and show the formula text only when that fails.
+    first = max(1, int(start_row))
+    limit = max(1, min(int(max_rows), MAX_ROWS))
     values = books.read_only(path, data_only=True)
     formulas = books.read_only(path, data_only=False)
     try:
         names = [{'name': ws.title, 'hidden': ws.sheet_state != 'visible'} for ws in values.worksheets]
         if not names:
-            return {'kind': 'sheet', 'sheets': [], 'sheet': None, 'columns': [], 'rows': [], 'more': False}
+            return {
+                'kind': 'sheet', 'sheets': [], 'sheet': None, 'columns': [], 'rows': [],
+                'more': False, 'start_row': first, 'total_rows': 0,
+            }
         title = (
             wanted
             if wanted in values.sheetnames
             else next((s['name'] for s in names if not s['hidden']), names[0]['name'])
         )
-        box = {'max_row': MAX_ROWS + 1, 'max_col': MAX_COLUMNS}
+        total_rows = values[title].max_row or 0
+        headers: list = []
+        if first > 1:
+            first_row = next(values[title].iter_rows(min_row=1, max_row=1, max_col=MAX_COLUMNS, values_only=True), ())
+            headers = [_cell(v) for v in first_row]
+            while headers and headers[-1] in (None, ''):
+                headers.pop()
+        box = {'min_row': first, 'max_row': first + limit, 'max_col': MAX_COLUMNS}
         theme = cell_format.theme_colours(values.loaded_theme)
         rows, looks, styles = [], [], cell_format.Styles(theme)
         calc = formula_calc.Calculator(formulas, values)
         for r, (a, b) in enumerate(
-            zip(values[title].iter_rows(**box), formulas[title].iter_rows(**box, values_only=True), strict=False), 1
+            zip(values[title].iter_rows(**box), formulas[title].iter_rows(**box, values_only=True), strict=False), first
         ):
             shown = [
                 formula_calc.shown_value(cell, typed, calc, title, r, c) for c, (cell, typed) in enumerate(zip(a, b, strict=False), 1)
@@ -109,10 +122,10 @@ def _sheet(path: Path, wanted: str | None) -> dict:
     finally:
         values.close()
         formulas.close()
-    more = len(rows) > MAX_ROWS
-    rows = _trim(rows[:MAX_ROWS])
+    more = len(rows) > limit
+    rows = _trim(rows[:limit])
     formats = {
-        f'{get_column_letter(c + 1)}{r + 1}': look
+        f'{get_column_letter(c + 1)}{first + r}': look
         for r, row in enumerate(rows)
         for c, look in enumerate(looks[r][: len(row)])
         if look
@@ -125,6 +138,9 @@ def _sheet(path: Path, wanted: str | None) -> dict:
         'styles': styles.found,
         'formats': formats,
         'more': more,
+        'start_row': first,
+        'total_rows': max(total_rows, first + len(rows) - 1 if rows else total_rows),
+        'headers': headers if first > 1 else (rows[0] if rows else []),
         **_columns(rows),
     }
 
@@ -158,12 +174,31 @@ def _text(path: Path) -> str:
         return handle.read(MAX_CHARS + 1)
 
 
-def _csv(path: Path) -> dict:
-    text = _text(path)
-    rows = [row[:MAX_COLUMNS] for row in csv.reader(io.StringIO(text[:MAX_CHARS]))]
-    more = len(rows) > MAX_ROWS or len(text) > MAX_CHARS
-    rows = _trim(rows[:MAX_ROWS])
-    return {'kind': 'sheet', 'sheets': [], 'sheet': None, 'rows': rows, 'more': more, **_columns(rows)}
+def _csv(path: Path, start_row: int = 1, max_rows: int = MAX_ROWS) -> dict:
+    first = max(1, int(start_row))
+    limit = max(1, min(int(max_rows), MAX_ROWS))
+    rows: list[list] = []
+    headers: list = []
+    more = False
+    total = 0
+    with open(path, encoding='utf-8-sig', errors='replace', newline='') as handle:
+        reader = csv.reader(handle)
+        for idx, row in enumerate(reader, 1):
+            total = idx
+            if idx == 1:
+                headers = row[:MAX_COLUMNS]
+            if idx < first:
+                continue
+            if len(rows) < limit:
+                rows.append(row[:MAX_COLUMNS])
+            else:
+                more = True
+                break
+    rows = _trim(rows)
+    return {
+        'kind': 'sheet', 'sheets': [], 'sheet': None, 'rows': rows, 'more': more,
+        'start_row': first, 'total_rows': None if more else total, 'headers': headers, **_columns(rows),
+    }
 
 
 def _docx(path: Path) -> str:
@@ -213,61 +248,112 @@ def _source(given, stored_file) -> dict:
     return {'path': stored_file(source_file(given)), 'page': source_page(given), 'values': source_values(given)}
 
 
-def provenance(outputs: Path, paths: list[str]) -> list[dict]:
-    """The agent's record of where its rows came from, with each source as the stored upload it means: {file, sheet,
-    rows, later, sources: [{path, page, values}]}, with question: n added for the user's answer to a question. A
-    source given as a plain path has no page and no values. `rows` are the rows a preview shows; `later` the ranges
-    past them, as [first, last], so no row is ever dropped."""
+@functools.lru_cache(maxsize=32)
+def _provenance_cached(prov_path: str, mtime_ns: int, size: int, paths: tuple[str, ...]) -> dict:
+    """Parse provenance.json once per unchanged file and build both row-oriented and source-oriented indexes."""
     try:
-        records = json.loads((outputs / PROVENANCE).read_text(encoding='utf-8'))
+        raw = json.loads(Path(prov_path).read_text(encoding='utf-8'))
     except (OSError, ValueError):
-        return []
-    stored_file = _stored_finder(paths)
-    out = []
-    for record in records if isinstance(records, list) else []:
+        return {'records': [], 'ranges': [], 'by_source': {}}
+    stored_file = _stored_finder(list(paths))
+    records = []
+    full_ranges = []
+    by_source: dict[str, list[dict]] = {}
+    for record in raw if isinstance(raw, list) else []:
         try:
             ranges = row_ranges(record['rows'])
             rows = sorted({n for low, high in ranges for n in range(low, min(high, MAX_ROWS) + 1)})
             later = sorted([max(low, MAX_ROWS + 1), high] for low, high in ranges if high > MAX_ROWS)
             sources = [_source(s, stored_file) for s in record['sources']]
-            out.append({'file': str(record['file']), 'sheet': record['sheet'], 'rows': rows, 'later': later, 'sources': sources})
+            entry = {'file': str(record['file']), 'sheet': record['sheet'], 'rows': rows, 'later': later, 'sources': sources}
+            records.append(entry)
+            full_ranges.append({'file': entry['file'], 'sheet': entry['sheet'], 'ranges': ranges, 'sources': sources})
+            for src in sources:
+                src_path = src.get('path')
+                if not src_path:
+                    continue
+                by_source.setdefault(src_path, []).append(
+                    {
+                        'file': entry['file'],
+                        'sheet': entry['sheet'],
+                        'ranges': [list(r) for r in ranges],
+                        'page': src.get('page'),
+                        'values': list(src.get('values') or []),
+                    }
+                )
         except (KeyError, TypeError, ValueError):
             continue
-    return out
+    return {'records': records, 'ranges': full_ranges, 'by_source': by_source}
+
+
+def provenance_index(outputs: Path, paths: list[str]) -> dict:
+    """Cached provenance index: {'records': [...], 'ranges': [...], 'by_source': {path: [...]}}."""
+    prov_path = outputs / PROVENANCE
+    try:
+        info = prov_path.stat()
+    except OSError:
+        return {'records': [], 'ranges': [], 'by_source': {}}
+    return _provenance_cached(str(prov_path), info.st_mtime_ns, info.st_size, tuple(paths))
+
+
+def provenance(outputs: Path, paths: list[str]) -> list[dict]:
+    """The agent's record of where its rows came from, with each source as the stored upload it means: {file, sheet,
+    rows, later, sources: [{path, page, values}]}, with question: n added for the user's answer to a question. A
+    source given as a plain path has no page and no values. `rows` are the rows a preview shows; `later` the ranges
+    past them, as [first, last], so no row is ever dropped."""
+    return provenance_index(outputs, paths)['records']
 
 
 def _place(source: dict) -> tuple:
     return source.get('question'), source['path'], source['page']
 
 
-def row_sources(outputs: Path, name: str, sheet: str | None, paths: list[str]) -> dict[str, list[dict]]:
-    """For one output sheet, the uploaded files each row came from, as the agent recorded them: {path, page, values}
-    per file and page, in the agent's order. The same file and page named twice for a row gathers its figures."""
+def row_sources(
+    outputs: Path, name: str, sheet: str | None, paths: list[str], start_row: int = 1, max_rows: int = MAX_ROWS
+) -> dict[str, list[dict]]:
+    """For one output sheet and row window, the uploaded files each row came from, as the agent recorded them:
+    {path, page, values} per file and page, in the agent's order. Works for any row range, including past row 500."""
+    first = max(1, int(start_row))
+    last = first + max(1, min(int(max_rows), MAX_ROWS)) - 1
     found: dict[str, list[dict]] = {}
-    for record in provenance(outputs, paths):
+    for record in provenance_index(outputs, paths)['ranges']:
         if record['file'] != name or record['sheet'] != sheet:
             continue
-        for row in record['rows']:
-            known = found.setdefault(str(row), [])
-            for source in record['sources']:
-                same = next((k for k in known if _place(k) == _place(source)), None)
-                if same is None:
-                    known.append({**source, 'values': list(source['values'])})
-                else:
-                    same['values'] += [v for v in source['values'] if v not in same['values']]
+        for low, high in record['ranges']:
+            lo, hi = max(low, first), min(high, last)
+            if lo > hi:
+                continue
+            for row in range(lo, hi + 1):
+                known = found.setdefault(str(row), [])
+                for source in record['sources']:
+                    same = next((k for k in known if _place(k) == _place(source)), None)
+                    if same is None:
+                        known.append({**source, 'values': list(source['values'])})
+                    else:
+                        same['values'] += [v for v in source['values'] if v not in same['values']]
     return found
 
 
-def preview(root: Path, relative: str, sheet: str | None = None, paths: list[str] | None = None, version: int | None = None) -> dict:
+def preview(
+    root: Path,
+    relative: str,
+    sheet: str | None = None,
+    paths: list[str] | None = None,
+    version: int | None = None,
+    start_row: int = 1,
+    max_rows: int = MAX_ROWS,
+) -> dict:
     path = any_file(root, relative, version)
     kind = path.suffix.lower()
     try:
         if kind in SHEETS:
-            body = _sheet(path, sheet)
+            body = _sheet(path, sheet, start_row=start_row, max_rows=max_rows)
             if path.parent == root / 'outputs':
-                body['row_sources'] = row_sources(path.parent, path.name, body['sheet'], paths or [])
+                body['row_sources'] = row_sources(
+                    path.parent, path.name, body['sheet'], paths or [], start_row=body['start_row'], max_rows=max_rows
+                )
         elif kind == '.csv':
-            body = _csv(path)
+            body = _csv(path, start_row=start_row, max_rows=max_rows)
         elif kind == '.pdf':
             import pypdfium2 as pdfium
 

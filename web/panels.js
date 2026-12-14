@@ -157,9 +157,9 @@ document.addEventListener('dblclick', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  if (e.target.closest?.('#side-show')) {
+  if (e.target.closest?.('#side-show') || e.target.closest?.('#side-hide')) {
     toggleSide();
-    $('#side-grip')?.focus();
+    (kept.hidden ? $('#side-show') : $('#side-hide'))?.focus();
   }
 });
 
@@ -198,6 +198,6 @@ window.addEventListener('resize', applyWidths);
 // The way back when the run list is hidden.
 $('#side-grip').insertAdjacentHTML(
   'afterend',
-  `<button class="icon-btn side-show" id="side-show" aria-label="Show runs" title="Show runs">${icon('side')}</button>`,
+  `<button class="icon-btn side-show" id="side-show" aria-label="Show run list" title="Show run list">${icon('chev')}</button>`,
 );
 applyWidths();

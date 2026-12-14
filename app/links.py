@@ -55,31 +55,53 @@ def _inside(cell: str, size: tuple[int, int]) -> bool:
     return True
 
 
+class Matcher:
+    """Reusable link matcher for one run's files. Compiles file-name patterns once across many texts."""
+
+    def __init__(self, root: Path, paths: list[str]):
+        self.books = {p: _sheets_of(root, p) for p in paths if p.startswith('outputs/') and p.lower().endswith(WORKBOOKS)}
+        names: dict[str, list[str]] = {}
+        for path in paths:
+            inner = path.split('/', 1)[1] if '/' in path else path
+            for name in {inner, PurePosixPath(inner).name}:
+                names.setdefault(name, []).append(path)
+        self.unique = {name: hits[0] for name, hits in names.items() if len(hits) == 1 and len(name) >= 3}
+        # Longest first in the alternation so a full relative path always wins over its bare filename.
+        ordered = sorted(self.unique, key=len, reverse=True)
+        self.file_pattern = (
+            re.compile(r'(?<![\w/.-])(?:' + '|'.join(re.escape(n) for n in ordered) + r')(?![\w/-]|\.\w)')
+            if ordered
+            else None
+        )
+
+    def find(self, text: str) -> list[dict]:
+        """The links in one text, in order: {"start", "end", "path"} for a file, plus "sheet" and "cell" for a cell."""
+        text = (text or '')[:MAX_TEXT]
+        found: list[dict] = []
+        for match in CELL.finditer(text):
+            sheet, cell = match['quoted'] or match['plain'], match['cell']
+            holders = [p for p, sheets in self.books.items() if sheet in sheets]
+            if len(holders) == 1 and _inside(cell, self.books[holders[0]][sheet]):
+                found.append({'start': match.start(), 'end': match.end(), 'path': holders[0], 'sheet': sheet,
+                              'cell': cell.replace('$', '')})  # fmt: skip
+        if self.file_pattern is not None:
+            taken = [(f['start'], f['end']) for f in found]
+            for match in self.file_pattern.finditer(text):
+                start, end = match.start(), match.end()
+                if any(start < te and ts < end for ts, te in taken):
+                    continue
+                taken.append((start, end))
+                found.append({'start': start, 'end': end, 'path': self.unique[match.group(0)]})
+        return sorted(found, key=lambda f: f['start'])
+
+
 def find(root: Path, paths: list[str], text: str) -> list[dict]:
     """The links in one text, in order: {"start", "end", "path"} for a file, plus "sheet" and "cell" for a cell.
     paths are the run's files as the app lists them ("inputs/...", "outputs/...")."""
-    text = (text or '')[:MAX_TEXT]
-    found: list[dict] = []
-    books = {p: _sheets_of(root, p) for p in paths if p.startswith('outputs/') and p.lower().endswith(WORKBOOKS)}
-    for match in CELL.finditer(text):
-        sheet, cell = match['quoted'] or match['plain'], match['cell']
-        holders = [p for p, sheets in books.items() if sheet in sheets]
-        if len(holders) == 1 and _inside(cell, books[holders[0]][sheet]):
-            found.append({'start': match.start(), 'end': match.end(), 'path': holders[0], 'sheet': sheet,
-                          'cell': cell.replace('$', '')})  # fmt: skip
-    # Files by their path in the packet or their name alone; a name two files share links to neither.
-    names: dict[str, list[str]] = {}
-    for path in paths:
-        inner = path.split('/', 1)[1] if '/' in path else path
-        for name in {inner, PurePosixPath(inner).name}:
-            names.setdefault(name, []).append(path)
-    taken = [(f['start'], f['end']) for f in found]
-    for name in sorted(names, key=len, reverse=True):  # the longest first, so a path wins over its own name
-        if len(names[name]) != 1 or len(name) < 3:
-            continue
-        for match in re.finditer(r'(?<![\w/.-])' + re.escape(name) + r'(?![\w/-]|\.\w)', text):
-            if any(match.start() < end and start < match.end() for start, end in taken):
-                continue
-            taken.append((match.start(), match.end()))
-            found.append({'start': match.start(), 'end': match.end(), 'path': names[name][0]})
-    return sorted(found, key=lambda f: f['start'])
+    return Matcher(root, paths).find(text)
+
+
+def find_many(root: Path, paths: list[str], texts: list[str]) -> list[list[dict]]:
+    """Find links across a batch of texts, compiling file patterns once."""
+    matcher = Matcher(root, paths)
+    return [matcher.find(text) for text in texts]

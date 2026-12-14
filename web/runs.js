@@ -74,6 +74,17 @@ export function renameRun(id) {
   $('#run-form input').select();
 }
 
+export function renameRecord(targetId, currentLabel) {
+  dialog(
+    'Rename group',
+    `<label>Name<input class="field" name="name" value="${esc(currentLabel || '')}" data-need-name autocomplete="off"></label>`,
+    'rename-record',
+    targetId,
+    'Rename',
+  );
+  $('#run-form input').select();
+}
+
 export function deleteRun(id) {
   const job = listed(id);
   if (!job) return;

@@ -30,6 +30,7 @@ from . import (
     cases,
     costs,
     feedback,
+    intake,
     jobstatus,
     links,
     plain_errors,
@@ -37,6 +38,7 @@ from . import (
     replay,
     tuning,
     voice,
+    workspace,
 )
 from .config import ROOT, Settings, settings
 from .engine import versions, warm
@@ -964,7 +966,7 @@ def create_app(settings_override: Settings | None = None):
         j = get(job_id)
         paths = [f['path'] for f in j['files']] + [a['path'] for a in j.get('artifacts') or [] if a.get('path')]
         root = store.path(job_id)
-        return {'links': [links.find(root, paths, text) for text in body.texts]}
+        return {'links': links.find_many(root, paths, body.texts)}
 
     class ResolveInput(BaseModel):
         comment: str = Field(pattern=r'^\d{1,4}\.\d{1,3}$')
@@ -984,6 +986,66 @@ def create_app(settings_override: Settings | None = None):
         """An item the agent named for a file, or several: one name or a list, the blank ones left out."""
         items = value if isinstance(value, list) else [value]
         return [str(v).strip() for v in items if isinstance(v, (str, int)) and str(v).strip()]
+
+    # Fixed default: bound concurrent in-memory intake inspections so parallel uploads cannot exhaust RAM.
+    intake_gate = asyncio.Semaphore(2)
+
+    @api.post('/api/intake/inspect')
+    async def inspect_intake(files: list[UploadFile] = File(...)):
+        """Fast, local pre-run intake check: folder counts, ZIP contents, exact duplicates, unreadable or
+        password-protected files, and repeated reference numbers visible in filenames. Makes no AI calls."""
+        if not files:
+            raise HTTPException(400, 'Choose source files')
+        max_bytes = conf.max_upload_mb * 1024 * 1024
+        async with intake_gate:
+            items: list[tuple[str, bytes]] = []
+            total = 0
+            for upload_file in files:
+                data = await upload_file.read(max_bytes - total + 1)
+                total += len(data)
+                if total > max_bytes:
+                    raise HTTPException(400, f'Upload exceeds {conf.max_upload_mb} MB limit')
+                items.append((upload_file.filename or '', data))
+            return await asyncio.to_thread(intake.inspect_uploads, items, conf.max_files, max_bytes)
+
+    @api.get('/api/jobs/{job_id}/intake')
+    async def job_intake(job_id):
+        """Local intake overview for an existing job's uploaded inputs."""
+        j = get(job_id)
+        return await asyncio.to_thread(intake.inspect_job, store.path(job_id), j['files'])
+
+    @api.get('/api/jobs/{job_id}/workspace')
+    def job_workspace(job_id):
+        """Unified workspace view: substantiated progress, business records, bidirectional document links,
+        and the exception queue (including uncertain OCR/scan readings)."""
+        j = get(job_id)
+        return workspace.build(store.path(job_id), j)
+
+    class WorkspaceDecisionInput(BaseModel):
+        target_id: str = Field(min_length=1, max_length=500)
+        action: Literal['approve', 'hold', 'exclude', 'dismiss', 'reopen', 'undo', 'rename']
+        note: str = Field('', max_length=2000)
+        label: str = Field('', max_length=200)
+
+    @api.post('/api/jobs/{job_id}/workspace/decision')
+    def job_workspace_decision(job_id, body: WorkspaceDecisionInput):
+        """Record, undo, or rename a user decision on a workspace record or exception, with full history."""
+        j = get(job_id)
+        root = store.path(job_id)
+        current = workspace.build(root, j)
+        valid_targets = {r['id'] for r in current['records']} | {e['id'] for e in current['exceptions']}
+        try:
+            workspace.record_decision(
+                root,
+                body.target_id,
+                body.action,
+                note=body.note,
+                label=body.label,
+                valid_targets=valid_targets,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        return workspace.build(root, j)
 
     @api.get('/api/jobs/{job_id}/document-map')
     def document_map(job_id):
@@ -1019,12 +1081,17 @@ def create_app(settings_override: Settings | None = None):
         it gave them. For a source opened on its own, to show the rows it fed."""
         paths = [f['path'] for f in get(job_id)['files']]
         records = preview.provenance(store.path(job_id) / 'outputs', paths)
-        return {'records': records, 'preview_rows': preview.MAX_ROWS}  # rows past it cannot be opened at
+        return {'records': records, 'preview_rows': preview.MAX_ROWS, 'paginated': True}  # sheet previews paginate past 500 rows
 
     @api.get('/api/jobs/{job_id}/events')
-    def events(job_id, after: int = 0):
+    def events(
+        job_id,
+        after: int = 0,
+        before: int | None = None,
+        limit: int = Query(500, ge=1, le=500),
+    ):
         get(job_id)
-        return store.events(job_id, after)
+        return store.events(job_id, after=after, before=before, limit=limit)
 
     @api.get('/api/jobs/{job_id}/script')
     def script(
@@ -1123,10 +1190,19 @@ def create_app(settings_override: Settings | None = None):
         return HTTPException(400, 'Invalid file path' if 'path' in str(error).lower() else str(error))
 
     @api.get('/api/jobs/{job_id}/preview')
-    def file_preview(job_id, path: str, sheet: str | None = None, version: int | None = None):
+    def file_preview(
+        job_id,
+        path: str,
+        sheet: str | None = None,
+        version: int | None = None,
+        start_row: int = Query(1, ge=1),
+        max_rows: int = Query(preview.MAX_ROWS, ge=1, le=preview.MAX_ROWS),
+    ):
         paths = [f['path'] for f in get(job_id)['files']]
         try:
-            return preview.preview(store.path(job_id), path, sheet, paths, version)
+            return preview.preview(
+                store.path(job_id), path, sheet, paths, version, start_row=start_row, max_rows=max_rows
+            )
         except (FileNotFoundError, ValueError) as error:
             raise job_file_error(error) from None
 

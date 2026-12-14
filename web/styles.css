@@ -6,7 +6,15 @@
   --sheet: #ffffff;
   --text: #1c1c1e;
   --muted: #646469; /* 4.4:1 or better on every grey fill */
-  --line: #e7e7ea; /* only the lines of a spreadsheet shown in the file viewer */
+  --line: #e7e7ea; /* cell lines of a spreadsheet in the file viewer */
+  --side: #f5f5f7; /* side panel surface */
+  --desk: #edeef1; /* preview mat behind document pages */
+  --edge: #d8d9de; /* subtle 1px panel and tab hairlines */
+  --edge-ctrl: #c6c7ce; /* crisp 1px border on secondary buttons, fields, tags */
+  --edge-ctrl-hover: #b0b2bc; /* control border under pointer */
+  --warn-edge: #e8cfa0;
+  --bad-edge: #f3c4c0;
+  --accent-edge: #bdd3fa;
   --accent: #2f6fdb;
   --accent-fg: #2557b0;
   --accent-bg: #e8f0fd;
@@ -327,10 +335,11 @@ body.loading #main {
   gap: 8px;
   min-height: 36px;
   padding: 0 16px;
-  border-radius: 8px;
+  border-radius: 4px;
   white-space: nowrap;
   transition:
     background 0.15s,
+    border-color 0.15s,
     transform 0.1s,
     color 0.15s;
 }
@@ -340,6 +349,7 @@ body.loading #main {
 .btn.primary {
   background: var(--text);
   color: #fff;
+  border: 1px solid var(--text);
 }
 .dialog-body .muted {
   color: var(--muted);
@@ -348,15 +358,19 @@ body.loading #main {
 .btn.danger {
   background: var(--bad-fg);
   color: #fff;
+  border: 1px solid var(--bad-fg);
 }
 .btn.primary:hover:not(:disabled) {
   background: var(--hover-dark);
+  border-color: var(--hover-dark);
 }
 .btn.quiet {
-  background: var(--grey-bg);
+  background: var(--bg);
+  border: 1px solid var(--edge-ctrl);
 }
 .btn.quiet:hover:not(:disabled) {
-  background: var(--hover-grey);
+  background: var(--panel);
+  border-color: var(--edge-ctrl-hover);
 }
 .btn.text {
   color: var(--muted);
@@ -372,21 +386,24 @@ body.loading #main {
 .icon-btn {
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: 4px;
   display: grid;
   place-items: center;
-  background: var(--grey-bg);
+  background: var(--bg);
+  border: 1px solid var(--edge-ctrl);
   color: var(--text);
   flex: none;
   transition:
     background 0.15s,
+    border-color 0.15s,
     transform 0.1s;
 }
 .icon-btn:active:not(:disabled) {
   transform: scale(0.98);
 }
 .icon-btn:hover:not(:disabled) {
-  background: var(--hover-grey);
+  background: var(--panel);
+  border-color: var(--edge-ctrl-hover);
 }
 .icon-btn:disabled {
   opacity: 0.4;
@@ -397,22 +414,26 @@ body.loading #main {
   font-size: var(--fs-4);
   min-height: 24px;
   padding: 0 8px;
-  border-radius: 8px;
-  background: var(--grey-bg);
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--edge-ctrl);
   color: var(--text);
   white-space: nowrap;
   flex: none;
 }
 .pill.warn {
   background: var(--warn-bg);
+  border-color: var(--warn-edge);
   color: var(--warn-fg);
 }
 .pill.bad {
   background: var(--bad-bg);
+  border-color: var(--bad-edge);
   color: var(--bad-fg);
 }
 .pill.live {
   background: var(--accent-bg);
+  border-color: var(--accent-edge);
   color: var(--accent-fg);
 }
 /* A status as a 16px icon in a 24px box; its words are its hover hint (DESIGN.md, Colour) */
@@ -1818,12 +1839,17 @@ button.file:hover {
 .row input,
 .row select,
 .field {
-  border: 0;
+  border: 1px solid var(--edge-ctrl);
   background: var(--sheet);
-  border-radius: 8px;
+  border-radius: 4px;
   min-height: 36px;
-  padding: 0 16px;
+  padding: 0 12px;
   min-width: 0;
+}
+.row input:hover,
+.row select:hover,
+.field:hover {
+  border-color: var(--edge-ctrl-hover);
 }
 .row input[type='number'] {
   width: 96px;
@@ -1836,20 +1862,34 @@ button.file:hover {
 .seg {
   display: inline-flex;
   background: var(--sheet);
-  border-radius: 8px;
+  border: 1px solid var(--edge-ctrl);
+  border-radius: 4px;
 }
 .seg button {
-  min-height: 36px;
-  padding: 0 16px;
-  border-radius: 8px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 0;
+  border-right: 1px solid var(--edge);
   color: var(--muted);
   transition:
     background 0.15s,
     color 0.15s;
 }
+.seg button:first-child {
+  border-radius: 3px 0 0 3px;
+}
+.seg button:last-child {
+  border-right: 0;
+  border-radius: 0 3px 3px 0;
+}
+.seg button:hover {
+  background: var(--panel);
+  color: var(--text);
+}
 .seg button.on {
-  background: var(--text);
-  color: #fff;
+  background: var(--grey-bg);
+  color: var(--text);
+  font-weight: 600;
 }
 .switch {
   width: 36px;
@@ -2490,19 +2530,20 @@ div.frow button.name {
   display: none;
 }
 .grid {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--fs-3);
   min-width: 100%;
 }
-/* The sheet shows lines between columns, like Excel. They are drawn as inset shadows, not borders, so a file's
-   own thin borders always show and the lines stay put on the sticky header and row numbers. */
+/* Separate borders with border-spacing: 0 prevent Chrome's sticky-header bleed-through while keeping crisp Excel cell lines. */
 .grid {
   --col: inset -1px 0 0 var(--line);
 }
 .grid th {
   position: sticky;
   top: 0;
-  background: var(--sheet);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
   box-shadow:
     inset 0 -1px 0 var(--line),
     var(--col);
@@ -2510,7 +2551,14 @@ div.frow button.name {
   color: var(--muted);
   padding: 8px 16px;
   text-align: left;
-  z-index: 1;
+  z-index: 2;
+}
+.sheet-wrap .grid th {
+  border-top: 0;
+}
+.grid th:first-child {
+  background: var(--panel);
+  z-index: 3;
 }
 .grid td {
   padding: 8px 16px;
@@ -4450,7 +4498,8 @@ button.chip:hover {
   .item.on,
   .chips button[aria-pressed='true'],
   .group-by button[aria-pressed='true'],
-  .file-bar .tabs button.on,
+  .sheet-tabs button.on,
+  .output-tab.on,
   .zoom .fit[aria-pressed='true'],
   .comment-btn[aria-pressed='true'],
   .seg button.on,
@@ -4721,4 +4770,528 @@ button.chip:hover {
 }
 .past-runs button:hover .when {
   color: var(--text);
+}
+
+/* Option B (Hairline 4px + Underline tabs), quiet panel chevrons, multi-output bar, and alignment polish */
+.side {
+  background: var(--side);
+  border-right: 1px solid var(--edge);
+}
+.files {
+  background: var(--side);
+  border-left: 1px solid var(--edge);
+}
+.work.full .files {
+  border-left: 0;
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.brand {
+  gap: 8px;
+  min-width: 0;
+}
+.brand svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.brand span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app .side-show {
+  top: 22px;
+}
+.side-fold {
+  display: grid;
+  place-items: center;
+}
+.side-fold,
+.app .side-show {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  place-items: center;
+  border-radius: 4px;
+  flex: none;
+  transition: color 0.15s;
+}
+.side-fold:hover,
+.side-fold:focus-visible,
+.app .side-show:hover:not(:disabled),
+.app .side-show:focus-visible {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+}
+.side-fold svg,
+.app .side-show svg {
+  width: 14px;
+  height: 14px;
+}
+.side .btn.add {
+  border: 0;
+  background: none;
+  border-radius: 4px;
+}
+.side .btn.add:hover:not(:disabled) {
+  background: var(--hover-grey);
+  border-color: transparent;
+}
+.files-head .icon-btn:not(.comment-btn[aria-pressed='true']),
+.composer .icon-btn {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+.files-head .icon-btn:not(.comment-btn[aria-pressed='true']):hover:not(:disabled),
+.composer .icon-btn:hover:not(:disabled) {
+  background: var(--hover-grey);
+  color: var(--text);
+}
+.files-head .comment-btn[aria-pressed='true'],
+.files-head .comment-btn[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--text);
+  border: 1px solid var(--text);
+  color: var(--bg);
+}
+.files-head [data-action='toggle-rail']:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+.files-head [data-action='toggle-rail'] svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Crisp 4px controls and 6px containers across surfaces */
+.item,
+.frow,
+.fold,
+.status,
+.picker,
+.drop button,
+.stepper,
+.stepper button,
+.picked,
+.picked-file,
+.dropzone,
+.chosen,
+.setup-step .box,
+.past-runs button,
+.composer .line,
+.composer .send,
+.zoom,
+.zoom button,
+.mic,
+.older,
+#tip,
+.pin,
+.chip,
+.chips button {
+  border-radius: 4px;
+}
+.panel,
+.rows,
+.setup-step,
+.setup-side,
+.sheet,
+.drop,
+.pop,
+dialog,
+.card,
+.plan,
+.question,
+.result,
+.stopped {
+  border-radius: 6px;
+}
+.stepper {
+  border: 1px solid var(--edge-ctrl);
+  gap: 0;
+}
+.stepper button {
+  border-radius: 0;
+}
+.stepper button:first-child {
+  border-radius: 3px 0 0 3px;
+}
+.stepper button:last-child {
+  border-radius: 0 3px 3px 0;
+}
+.row input[type='number'] {
+  border: 1px solid var(--edge-ctrl);
+  border-radius: 4px;
+}
+.setup-step .box,
+.dropzone,
+.picked,
+.chosen {
+  border: 1px solid var(--edge-ctrl);
+}
+.pin {
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+/* Underline tabs for filters and source grouping (.group-by, leaving message .chips intact) */
+.filter,
+.group-by {
+  gap: 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.filter button,
+.group-by button {
+  border-radius: 0;
+  min-height: auto;
+  padding: 6px 2px 8px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.filter button:hover,
+.group-by button:hover {
+  background: transparent;
+  color: var(--text);
+}
+.filter button.on,
+.wide .filter button.on,
+.narrow > .filter button.on,
+.filter button[aria-pressed='true'],
+.group-by button[aria-pressed='true'] {
+  background: transparent;
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+/* Multi-output preview tabs bar (top) + worksheet tabs (bottom, Excel-style) */
+.output-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--side);
+  flex: none;
+  min-width: 0;
+}
+.work.full .output-bar {
+  padding: 0 32px;
+}
+.output-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px 8px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: var(--fs-3);
+  white-space: nowrap;
+  max-width: 200px;
+  min-width: 0;
+  transition: color 0.15s;
+}
+.output-tab .ell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.output-tab:hover {
+  color: var(--text);
+}
+.output-tab.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.output-tab svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.output-more {
+  position: relative;
+}
+.output-more .drop {
+  right: 0;
+  left: auto;
+  min-width: 220px;
+  max-width: calc(100vw - 48px);
+  border: 1px solid var(--edge);
+}
+.sheet-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 200px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--sheet);
+}
+.sheet-wrap .sheet {
+  border-radius: 0;
+  min-height: 160px;
+}
+.sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 0;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: none;
+}
+.sheet-tabs::-webkit-scrollbar {
+  display: none;
+}
+.sheet-tabs button {
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 4px 4px 0 0;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  font-size: var(--fs-4);
+  color: var(--muted);
+  white-space: nowrap;
+  background: transparent;
+}
+.sheet-tabs button:focus-visible {
+  outline-offset: -2px;
+}
+.sheet-tabs button:hover {
+  color: var(--text);
+  background: var(--hover-grey);
+}
+.sheet-tabs button.on {
+  background: var(--sheet);
+  color: var(--text);
+  font-weight: 600;
+  border-color: var(--line);
+}
+
+/* Setup Output column alignment: Choose workbook / chosen file match Month & Run name inputs */
+.setup-step .seg {
+  max-width: 100%;
+}
+.setup-step .seg button {
+  padding: 0 8px;
+  min-width: 0;
+}
+.drop-btns {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.setup-step .row .pick-file,
+.setup-step .row .chosen {
+  width: 280px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  flex: 0 1 auto;
+}
+.setup-step .row .pick-file {
+  color: var(--muted);
+  font-weight: 400;
+}
+.setup-step .row .pick-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.setup-step .row .pick-file:hover:not(:disabled) {
+  color: var(--text);
+}
+.setup-step .row .pick-file svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.setup-step .row .chosen {
+  background: var(--sheet);
+}
+.setup-step .row .chosen span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setup-step .row .chosen .btn {
+  padding: 0;
+  min-height: auto;
+}
+
+/* Document preview mat for crisp page separation */
+.page-wrap {
+  background: var(--desk);
+  padding: 16px;
+  border-radius: 6px;
+}
+.page-img,
+.doc {
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+
+/* --- Pre-run intake overview, workspace exception queue, and sheet row pagination (Option B Quiet System) --- */
+.intake-find {
+  margin: 8px 8px 4px;
+}
+.intake-folder {
+  display: grid;
+  grid-template-columns: 20px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-3);
+  text-align: left;
+  cursor: pointer;
+}
+.intake-folder:hover {
+  background: var(--panel);
+}
+.intake-folder .chev {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+.intake-folder .folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.intake-folder .num {
+  color: var(--muted);
+  font-size: var(--fs-4);
+  font-variant-numeric: tabular-nums;
+}
+.intake-files.nested .picked-file {
+  padding-left: 32px;
+}
+.intake-note {
+  padding: 8px 16px;
+  color: var(--muted);
+  font-size: var(--fs-4);
+  border-top: 1px solid var(--line);
+}
+.intake-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--edge);
+  background: var(--panel);
+  font-size: var(--fs-4);
+}
+.intake-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.intake-check.warn {
+  color: var(--warn-fg);
+}
+.intake-check .meta {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.exc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.exc-item {
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.exc-item.resolved {
+  opacity: 0.72;
+}
+.exc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-3);
+}
+.exc-head .warn-text {
+  color: var(--warn-fg);
+}
+.exc-kind {
+  font-weight: 600;
+  color: var(--text);
+}
+.exc-reason {
+  font-size: var(--fs-3);
+  color: var(--text);
+  line-height: 1.55;
+}
+.exc-files {
+  font-size: var(--fs-4);
+  color: var(--muted);
+}
+.exc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ws-meta {
+  margin-bottom: 8px;
+  font-size: var(--fs-4);
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ws-meta.warn {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+.sheet-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
 }

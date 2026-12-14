@@ -48,6 +48,7 @@ from openai import APIConnectionError, APIError, NotFoundError
 from openai.types.shared import Reasoning
 from pydantic import BaseModel, Field
 
+from . import doc_index
 from . import plan as plans
 from . import reader, versions, warm
 from .checks import inventory, run_checks
@@ -214,6 +215,7 @@ class Job:
     deleted: set = field(default_factory=set)  # output files the agent removed on purpose; see sync_outputs
     readings: reader.Readings | None = None  # the packet's pages, read before the lead started; see reader.py
     reader_usage: list[dict] = field(default_factory=list)  # the readers', one entry per page read or question
+    doc_index: doc_index.DocumentIndex | None = None  # searchable index of packet files and readings; see doc_index.py
 
 
 COORDINATOR = """You are a document-processing agent with a Python sandbox (the code interpreter). You own one job from start to finish: decide what matters, do the work, check it, and hand back a result a finance team can trust. The goal card at the end says what this job needs.
@@ -757,6 +759,36 @@ async def ask_about_page(ctx: RunContextWrapper[Job], file: str, page: int, ques
     answer, usage = await reader.ask(job.settings, shown, question)
     job.reader_usage.append(usage)
     return answer or 'The reader gave no answer; look at the page with look_at_file.'
+
+
+@function_tool(failure_error_function=_tool_error)
+async def query_documents(
+    ctx: RunContextWrapper[Job],
+    query: str = '',
+    reference: str = '',
+    amount: str = '',
+    folder: str = '',
+    only_uncertain: bool = False,
+    limit: int = 25,
+) -> str:
+    """Search the packet's indexed files and scan readings by keyword, reference code, amount, folder, or reader doubts.
+    Index matches are leads only; verify figures against the source document or reading before writing them.
+
+    Args:
+        query: Keyword or vendor name to match in file paths or scan reading text.
+        reference: Reference number (e.g. "PV0042" or "INV-8841") to match across filenames and readings.
+        amount: Numeric amount (e.g. "12500.00" or "4,750.00") to find documents mentioning that figure.
+        folder: Substring of the folder path to narrow results.
+        only_uncertain: Set true to list only documents with low/medium confidence or unsure scan readings.
+        limit: Maximum number of matching documents to return (1-100, default 25).
+    """
+    job = ctx.context
+    if job.doc_index is None:
+        return json.dumps({'total_matches': 0, 'returned': 0, 'matches': []})
+    result = job.doc_index.query(
+        query=query, reference=reference, amount=amount, folder=folder, only_uncertain=only_uncertain, limit=limit
+    )
+    return json.dumps(result, ensure_ascii=False)
 
 
 class Choice(BaseModel):
@@ -1568,19 +1600,16 @@ async def review(job: Job, round_number: int, changes: list[str]) -> dict:
 
 
 READ_EVENTS = 10  # progress lines while pages are read, at most (plus the first and the last)
+_DEFAULT_COLLECT = reader.collect
 
 
 async def _read_packet(
     settings: Settings, zip_path: Path, files: list[dict], keep: Path, store: RunStore, budget: int | None = None,
     spent_log: list | None = None,
 ):  # fmt: skip
-    """The packet's pages, read (reader.py); None when it has none. A failure leaves the lead to look by eye."""
+    """The packet's pages, read in bounded batches (reader.py); None when it has none. A failure leaves the lead to look by eye."""
     started = time.monotonic()
     try:
-        pages, skipped = await asyncio.to_thread(reader.collect, zip_path, files)
-        if not pages and not skipped:
-            store.event('scans.none')
-            return None
         step = {'last': -1, 'now': None}
 
         def said(done: int, to_read: int, before: int) -> None:
@@ -1591,12 +1620,24 @@ async def _read_packet(
                 store.event('scans.reading', done=done, pages=to_read, before=before)
 
         try:
-            readings = await reader.read_all(settings, pages, keep, said, budget, spent_log)
+            if reader.collect is not _DEFAULT_COLLECT:
+                pages, skipped = await asyncio.to_thread(reader.collect, zip_path, files)
+                if not pages and not skipped:
+                    store.event('scans.none')
+                    return None
+                readings = await reader.read_all(settings, pages, keep, said, budget, spent_log)
+            else:
+                pages, readings, skipped = await reader.read_batched(
+                    settings, zip_path, files, keep, said, budget, spent_log
+                )
         except asyncio.CancelledError:  # paused or stopped: say exactly how many pages are read and kept
             if step['now'] and step['now'][0] != step['last']:
                 done, to_read, before = step['now']
                 store.event('scans.reading', done=done, pages=to_read, before=before)
             raise
+        if not pages and not skipped:
+            store.event('scans.none')
+            return None
         fresh = sum(1 for r in readings.values() if r.usage or r.confidence == 'not read')
         found = reader.Readings(pages, readings, skipped, fresh=fresh,
                                 seconds=time.monotonic() - started)  # fmt: skip
@@ -1842,7 +1883,29 @@ async def run_job(
                 if found:
                     kit['readings.zip'] = await asyncio.to_thread(reader.bundle, found)
                     await asyncio.to_thread((store.dir / 'input' / 'readings.zip').write_bytes, kit['readings.zip'])
-                    store.save_record(readings=reader.summary(found))
+                    readings_meta = {
+                        'summary': reader.summary(found),
+                        'doubts': reader.doubts(found),
+                        'skipped': list(found.skipped),
+                        'files_read': sorted(
+                            {
+                                p.file
+                                for p in found.pages
+                                if (r := found.readings.get(p.key)) is not None and r.confidence != 'not read'
+                            }
+                        ),
+                    }
+                    store.write_json('readings_meta.json', readings_meta)
+                    store.save_record(readings=readings_meta['summary'])
+                else:
+                    readings_meta = {'summary': {}, 'doubts': [], 'skipped': [], 'files_read': []}
+                if outputs is not None:
+                    meta_bytes = json.dumps(readings_meta, indent=2, ensure_ascii=False).encode('utf-8')
+                    meta_path = outputs.parent / 'readings_meta.json'
+                    pending = meta_path.with_name(meta_path.name + '.pending')
+                    await asyncio.to_thread(pending.write_bytes, meta_bytes)
+                    await asyncio.to_thread(pending.replace, meta_path)
+                built_index = await asyncio.to_thread(doc_index.DocumentIndex.build, files, found)
                 bundle = await asyncio.to_thread(pack_kit, kit)
                 if len(bundle) > UPLOAD_LIMIT:
                     raise ValueError(
@@ -1889,6 +1952,7 @@ async def run_job(
                 plan=list(plan or []),
                 readings=found,
                 reader_usage=list(found.usage) if found else [],
+                doc_index=built_index,
             )
             if job.plan:  # carried over from the run this one continues
                 store.write_json('plan.json', {'steps': job.plan, 'why': '', 'carried_over': True})
@@ -1900,6 +1964,7 @@ async def run_job(
                 CodeInterpreterTool(tool_config={'type': 'code_interpreter', 'container': main.id}),
                 ask_user,
                 look_at_file,
+                query_documents,
             ]
             if found:
                 tools.append(ask_about_page)

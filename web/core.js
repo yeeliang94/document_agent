@@ -14,29 +14,29 @@ export const esc = (value) =>
 export const attr = (name, on) => (on ? name : '');
 
 const icons = {
+  layers: 'M12 2L2 7l10 5 10-5-10-5ZM2 17l10 5 10-5M2 12l10 5 10-5',
   plus: 'M12 5v14M5 12h14',
-  x: 'M6 6l12 12M18 6L6 18',
+  x: 'M18 6L6 18M6 6l12 12',
   back: 'M15 6l-6 6 6 6',
   chev: 'M9 6l6 6-6 6',
   tick: 'M5 12.5l4.5 4.5L19 7',
-  down: 'M12 4v12M7 11l5 5 5-5M5 20h14',
-  clip: 'M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7',
+  down: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
+  clip: 'M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48',
   up: 'M12 20V8M7 13l5-5 5 5M5 4h14',
-  find: 'M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L20 20',
+  find: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.35-4.35',
   up1: 'M6 15l6-6 6 6',
   minus: 'M5 12h14',
-  expand: 'M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6',
-  shrink: 'M4 14h6v6M20 10h-6V4M14 10l6-6M10 14l-6 6',
+  expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
+  shrink: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
   down1: 'M6 9l6 6 6-6',
   more: 'M7 12a1 1 0 11-2 0 1 1 0 012 0zM13 12a1 1 0 11-2 0 1 1 0 012 0zM19 12a1 1 0 11-2 0 1 1 0 012 0z',
-  side: 'M4 5h16v14H4zM9 5v14',
-  comment: 'M4 5h16v11h-9l-5 4v-4H4z',
-  mic: 'M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4',
-  stop: 'M8 8h8v8H8z',
+  comment: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h7M16 5h6M19 2v6',
+  mic: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3ZM19 10v2a7 7 0 0 1-14 0v-2M12 19v3',
+  stop: 'M6 6h12v12H6Z',
   spin: 'M12 4a8 8 0 108 8',
-  send: 'M12 19V5M6 11l6-6 6 6',
-  file: 'M7 3h7l4 4v14H7zM14 3v4h4',
-  open: 'M7 17L17 7M9 7h8v8',
+  send: 'M12 19V5M5 12l7-7 7 7',
+  file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6',
+  open: 'M7 17L17 7M7 7h10v10',
   warn: 'M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 8v5M12 16v.01',
   bad: 'M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM9.5 9.5l5 5M14.5 9.5l-5 5',
   paused: 'M9.5 7v10M14.5 7v10',
@@ -168,8 +168,16 @@ export const state = {
   mapKey: '',
   itemKind: '', // what the agent calls one record it grouped the sources by ("voucher")
   provenance: null, // where the agent says each output row came from (files.js loadMap)
-  previewRows: Infinity, // rows of an output sheet the preview shows; a row past it cannot be opened at
-  sourceGroup: null, // 'items' or 'folders' when chosen; by item when the agent named items
+  previewRows: Infinity, // rows of an output sheet the preview shows; paginated past 500
+  workspace: null, // unified records, bidirectional links, and exception queue (files.js loadWorkspace)
+  workspaceKey: '',
+  wsBusy: '', // target_id currently saving a decision
+  intake: null, // local pre-run intake report from POST /api/intake/inspect
+  intakeBusy: false,
+  intakeError: '',
+  intakeQuery: '',
+  intakeFolders: new Set(),
+  sourceGroup: null, // 'items', 'folders', or 'attention' when chosen; by item when the agent named items
   fileQuery: '', // the find box over the source files
   openFolders: new Set(), // folders and items folded or unfolded by a click, against how they start
   checksOpen: false, // the checks, folded into one line, unfolded

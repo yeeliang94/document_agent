@@ -78,24 +78,106 @@ const part = (id, key, n, title, body, extra = '') => {
   </section>`;
 };
 const optional = () => pill('', 'Optional');
-const SHOWN_FILES = 50; // a big folder lists its first files and says how many more it holds; not a choice to make
+
+function localFolders(files) {
+  const map = new Map();
+  files.forEach((f, i) => {
+    const rel = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
+    const parts = rel.split('/');
+    const folder = parts.length > 1 ? parts.slice(0, -1).join('/') : '(Top level)';
+    const entry = map.get(folder) || { folder, count: 0, size: 0, files: [] };
+    entry.count++;
+    entry.size += f.size;
+    entry.files.push({ path: rel, name: parts.at(-1), size: f.size, index: i, status: 'ok', issue: '' });
+    map.set(folder, entry);
+  });
+  return [...map.values()].sort((a, b) => (a.folder === '(Top level)') - (b.folder === '(Top level)') || a.folder.localeCompare(b.folder));
+}
+
+function intakeChecksHtml(data) {
+  if (state.intakeError) return `<div class="intake-checks"><div class="intake-check warn">${status('warn', 'Intake check failed')}<span>${esc(state.intakeError)}</span></div></div>`;
+  if (!data) return state.intakeBusy ? '<div class="intake-note">Checking files locally…</div>' : '';
+  const items = [];
+  if (data.limit_issues?.length) {
+    const sample = data.limit_issues.slice(0, 2).map((u) => `${u.path.split('/').at(-1)}: ${u.reason}`).join('; ');
+    items.push(`<div class="intake-check warn">${status('warn', 'Upload limit reached')}<span>${data.limit_issues.length} upload limit issue${data.limit_issues.length === 1 ? '' : 's'}</span><span class="meta" title="${esc(sample)}">${esc(sample)}</span></div>`);
+  }
+  if (data.unreadable?.length) {
+    const sample = data.unreadable.slice(0, 3).map((u) => `${u.path.split('/').at(-1)}: ${u.reason}`).join('; ');
+    items.push(`<div class="intake-check warn">${status('warn', 'Unreadable or unsupported files')}<span>${data.unreadable.length} file${data.unreadable.length === 1 ? '' : 's'} need a look</span><span class="meta" title="${esc(sample)}">${esc(sample)}</span></div>`);
+  }
+  if (data.duplicates?.length) {
+    const sample = data.duplicates.slice(0, 2).map((d) => d.paths.map((p) => p.split('/').at(-1)).join(' = ')).join('; ');
+    items.push(`<div class="intake-check">${status('idle', 'Exact duplicates')}<span>${data.duplicates.length} exact duplicate group${data.duplicates.length === 1 ? '' : 's'}</span><span class="meta" title="${esc(sample)}">${esc(sample)}</span></div>`);
+  }
+  if (data.filename_references?.length) {
+    const refs = data.filename_references.slice(0, 4).map((r) => `${r.reference} (${r.count})`).join(', ');
+    items.push(`<div class="intake-check">${status('idle', 'Repeated filename references')}<span>${data.filename_references.length} repeated reference${data.filename_references.length === 1 ? '' : 's'} in filenames</span><span class="meta">${esc(refs)}, contents not read yet</span></div>`);
+  }
+  return items.length ? `<div class="intake-checks">${items.join('')}</div>` : '';
+}
 
 function filesPart() {
-  const size = state.files.reduce((sum, f) => sum + f.size, 0);
-  const body = state.files.length
-    ? `<div class="picked">
-        <div class="picked-list">${state.files
-          .slice(0, SHOWN_FILES)
-          .map((f, i) => {
-            const name = f.webkitRelativePath || f.name;
-            const type = (name.match(/\.([a-z0-9]{1,5})$/i) || ['', ''])[1];
-            return `<div class="picked-file"><span class="tag">${esc(type)}</span><span class="picked-name" title="${esc(name)}">${esc(name)}</span><span class="num">${esc(bytes(f.size))}</span><button class="btn text small" data-remove-file="${i}" aria-label="Remove ${esc(name)}">Remove</button></div>`;
-          })
-          .join('')}${state.files.length > SHOWN_FILES ? `<div class="picked-file more"><span>${(state.files.length - SHOWN_FILES).toLocaleString('en')} more not listed</span></div>` : ''}</div>
-        <div class="picked-foot"><span>${state.files.length === 1 ? '1 file' : `${state.files.length.toLocaleString('en')} files`}, ${esc(bytes(size))}</span>${btn('folder', 'Change folder', 'text small')}${btn('files', 'Change files', 'text small')}</div>
-      </div>`
-    : `<div class="dropzone" id="dropzone"><span>Drop a folder, files or a ZIP here</span>
-        <div class="drop-btns">${btn('folder', 'Choose folder', 'quiet', false, 'clip')}${btn('files', 'Choose files or ZIP', 'text')}</div></div>`;
+  if (!state.files.length) {
+    return part(
+      'setup-files',
+      'files',
+      2,
+      'Source files',
+      `<div class="dropzone" id="dropzone"><span>Drop a folder, files or a ZIP here</span>
+        <div class="drop-btns">${btn('folder', 'Choose folder', 'quiet', false, 'clip')}${btn('files', 'Choose files or ZIP', 'text')}</div></div>`,
+    );
+  }
+  const indexByPath = new Map(state.files.map((f, i) => [(f.webkitRelativePath || f.name).replace(/\\/g, '/'), i]));
+  const folders = state.intake?.folders?.length ? state.intake.folders : localFolders(state.files);
+  const totalFiles = state.intake?.total_files ?? state.files.length;
+  const totalBytes = state.intake?.total_bytes ?? state.files.reduce((sum, f) => sum + f.size, 0);
+  const q = (state.intakeQuery || '').trim().toLowerCase();
+  const findBox =
+    totalFiles > 6
+      ? `<label class="source-find intake-find">${icon('find')}<input id="intake-q" type="search" value="${esc(state.intakeQuery || '')}" placeholder="Find a file across all folders" aria-label="Find a source file" autocomplete="off"></label>`
+      : '';
+  const multiFolder = folders.length > 1;
+  const folderRows = folders
+    .map((g) => {
+      const files = q ? g.files.filter((f) => f.path.toLowerCase().includes(q) || f.name.toLowerCase().includes(q)) : g.files;
+      if (q && !files.length) return '';
+      const open = !multiFolder || Boolean(q) || state.intakeFolders.has(g.folder);
+      const head = multiFolder
+        ? `<button type="button" class="intake-folder" data-intake-folder="${esc(g.folder)}" aria-expanded="${open}">
+            <span class="chev">${icon(open ? 'down1' : 'chev')}</span>
+            <span class="folder-name" title="${esc(g.folder)}">${esc(g.folder)}</span>
+            <span class="num">${g.count.toLocaleString('en')}</span>
+            <span class="num">${esc(bytes(g.size))}</span>
+          </button>`
+        : '';
+      const rows = open
+        ? files
+            .map((f) => {
+              const name = f.name || f.path.split('/').at(-1);
+              const type = (name.match(/\.([a-z0-9]{1,5})$/i) || ['', ''])[1];
+              const idx = f.index ?? indexByPath.get(f.path);
+              const badge = f.status && f.status !== 'ok' ? status('warn', f.issue || f.status) : '';
+              const remove =
+                idx !== undefined
+                  ? `<button class="btn text small" data-remove-file="${idx}" aria-label="Remove ${esc(name)}">Remove</button>`
+                  : f.from_zip
+                    ? `<span class="meta">in ${esc(f.from_zip.split('/').at(-1))}</span>`
+                    : '';
+              return `<div class="picked-file">${badge}<span class="tag">${esc(type)}</span><span class="picked-name" title="${esc(f.path)}">${esc(name)}</span><span class="num">${esc(bytes(f.size))}</span>${remove}</div>`;
+            })
+            .join('')
+        : '';
+      return `${head}${rows ? `<div class="intake-files ${multiFolder ? 'nested' : ''}">${rows}</div>` : ''}`;
+    })
+    .filter(Boolean)
+    .join('');
+  const body = `<div class="picked">
+      ${findBox}
+      <div class="picked-list">${folderRows || '<div class="picked-file more"><span>No matching files.</span></div>'}</div>
+      ${intakeChecksHtml(state.intake)}
+      <div class="picked-foot"><span>${totalFiles === 1 ? '1 file' : `${totalFiles.toLocaleString('en')} files`}, ${esc(bytes(totalBytes))}</span>${btn('folder', 'Change folder', 'text small')}${btn('files', 'Change files', 'text small')}</div>
+    </div>`;
   return part('setup-files', 'files', 2, 'Source files', body);
 }
 
@@ -104,7 +186,7 @@ function outputPart() {
   const deliver = `<div class="seg">${segment('deliverable', 'template', 'Template', !format)}${segment('deliverable', 'format', 'Format', format)}</div>`;
   const file = state.template
     ? `<div class="chosen"><span title="${esc(state.template.name)}">${esc(state.template.name)}</span>${btn('no-template', 'Remove', 'text small')}</div>`
-    : btn('template', format ? 'Choose format' : 'Choose workbook');
+    : `<button type="button" class="btn quiet pick-file" data-action="template"><span>${format ? 'Choose format' : 'Choose workbook'}</span>${icon('file')}</button>`;
   const body = `<div class="rows">
     ${row('Deliver as', deliver)}
     ${row(format ? 'Format' : 'Workbook', file)}
