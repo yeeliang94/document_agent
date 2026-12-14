@@ -456,6 +456,21 @@ def test_doc_index_keeps_year_like_document_refs_and_filters_period_labels():
     assert 'OCT-2026' not in refs
 
 
+def test_doc_index_searches_amounts_and_refs_past_summary_cap():
+    files = [{'path': 'bank/long-statement.pdf', 'bytes': 5000, 'type': '.pdf'}]
+    lines = [f'Line {i}: INV-{1000 + i} amount {100 + i}.00' for i in range(65)]
+    p1 = reader.Page('bank/long-statement.pdf', 1, b'x', text='\n'.join(lines))
+    readings = reader.Readings(pages=[p1], readings={p1.key: reader.Reading(p1.text, 'high', '')})
+    idx = doc_index.DocumentIndex.build(files, readings)
+
+    doc = idx.by_path['bank/long-statement.pdf']
+    assert len(doc.amounts) == 50
+    assert len(doc.references) == 50
+    # Amounts and references beyond the 50-item summary cap remain searchable
+    assert [m['path'] for m in idx.query(amount='159.00')['matches']] == ['bank/long-statement.pdf']
+    assert [m['path'] for m in idx.query(reference='INV-1064')['matches']] == ['bank/long-statement.pdf']
+
+
 def test_intake_collapses_loose_file_limit_issues():
     items = [(f'f_{i}.txt', b'hello') for i in range(20)]
     res = intake.inspect_uploads(items, max_files=5, max_bytes=100_000)

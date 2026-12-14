@@ -46,7 +46,7 @@ def _extract_refs(text: str) -> list[str]:
         if prefix not in _DOC_REF_PREFIXES and len(digits) == 4 and 1900 <= int(digits) <= 2099:
             continue
         out.append(f'{prefix}-{digits}')
-    return _dedupe(out, limit=50)
+    return _dedupe(out, limit=None)
 _DATE_RE = re.compile(
     r'\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{2,4})\b',
     re.I,
@@ -64,14 +64,14 @@ def _norm_amount(text: str) -> str:
     return f'{val:.2f}'
 
 
-def _dedupe(items: list[str], limit: int = 40) -> list[str]:
+def _dedupe(items: list[str], limit: int | None = 40) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
     for item in items:
         if item and item not in seen:
             seen.add(item)
             out.append(item)
-            if len(out) >= limit:
+            if limit is not None and len(out) >= limit:
                 break
     return out
 
@@ -84,6 +84,7 @@ class IndexedDocument:
     size: int
     file_type: str
     references: list[str] = field(default_factory=list)
+    ref_keys: set[str] = field(default_factory=set, repr=False)
     amounts: list[str] = field(default_factory=list)
     amount_keys: set[str] = field(default_factory=set, repr=False)
     dates: list[str] = field(default_factory=list)
@@ -152,9 +153,11 @@ class DocumentIndex:
 
             joined = '\n'.join(text_parts)
             ref_source = f'{pp.stem}\n{joined}'
-            refs = _extract_refs(ref_source)
-            raw_amounts = _dedupe([m.group(1) for m in _AMOUNT_RE.finditer(joined)], limit=50)
-            amount_keys = {_norm_amount(a) for a in raw_amounts if _norm_amount(a)}
+            all_refs = _extract_refs(ref_source)
+            refs = all_refs[:50]
+            all_amounts = [m.group(1) for m in _AMOUNT_RE.finditer(joined)]
+            raw_amounts = _dedupe(all_amounts, limit=50)
+            amount_keys = {_norm_amount(a) for a in all_amounts if _norm_amount(a)}
             dates = _dedupe([m.group(0) for m in _DATE_RE.finditer(joined)], limit=30)
 
             indexed.append(
@@ -165,6 +168,7 @@ class DocumentIndex:
                     size=int(entry.get('bytes') or entry.get('size') or 0),
                     file_type=str(entry.get('type') or pp.suffix.lower()),
                     references=refs,
+                    ref_keys=set(all_refs),
                     amounts=raw_amounts,
                     amount_keys=amount_keys,
                     dates=dates,
@@ -206,7 +210,7 @@ class DocumentIndex:
                 continue
             if fld and fld not in doc.folder.lower():
                 continue
-            if ref and not any(ref in r for r in doc.references) and ref.lower() not in doc.path.lower():
+            if ref and not any(ref in r for r in (doc.ref_keys or doc.references)) and ref.lower() not in doc.path.lower():
                 continue
             if amt and amt not in doc.amount_keys:
                 continue
