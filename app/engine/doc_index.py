@@ -26,7 +26,7 @@ _DOC_REF_PREFIXES = {
     'INV', 'PO', 'CN', 'DN', 'PV', 'RV', 'JV', 'SO', 'DO', 'PR', 'GRN', 'REC', 'REF',
     'TXN', 'TRN', 'EMP', 'WO', 'RFQ', 'QT', 'BILL', 'CHQ', 'CHK', 'OR', 'SI', 'CR', 'DR',
 }
-_AMOUNT_RE = re.compile(r'(?<![\d.])(\d{1,3}(?:,\d{3})+(?:\.\d{2})|\d{2,9}\.\d{2})(?!\d)')
+_AMOUNT_RE = re.compile(r'(?<![\d.])(\d{1,3}(?:,\d{3})+(?:\.\d{2})|\d{1,9}\.\d{2})(?!\d)')
 
 
 def _norm_ref(text: str) -> str:

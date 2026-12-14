@@ -458,7 +458,7 @@ def test_doc_index_keeps_year_like_document_refs_and_filters_period_labels():
 
 def test_doc_index_searches_amounts_and_refs_past_summary_cap():
     files = [{'path': 'bank/long-statement.pdf', 'bytes': 5000, 'type': '.pdf'}]
-    lines = [f'Line {i}: INV-{1000 + i} amount {100 + i}.00' for i in range(65)]
+    lines = ['Bank fee 5.00 and adjustment 0.50'] + [f'Line {i}: INV-{1000 + i} amount {100 + i}.00' for i in range(65)]
     p1 = reader.Page('bank/long-statement.pdf', 1, b'x', text='\n'.join(lines))
     readings = reader.Readings(pages=[p1], readings={p1.key: reader.Reading(p1.text, 'high', '')})
     idx = doc_index.DocumentIndex.build(files, readings)
@@ -466,7 +466,9 @@ def test_doc_index_searches_amounts_and_refs_past_summary_cap():
     doc = idx.by_path['bank/long-statement.pdf']
     assert len(doc.amounts) == 50
     assert len(doc.references) == 50
-    # Amounts and references beyond the 50-item summary cap remain searchable
+    # Single-digit amounts and amounts/references beyond the 50-item summary cap remain searchable
+    assert [m['path'] for m in idx.query(amount='5.00')['matches']] == ['bank/long-statement.pdf']
+    assert [m['path'] for m in idx.query(amount='0.50')['matches']] == ['bank/long-statement.pdf']
     assert [m['path'] for m in idx.query(amount='159.00')['matches']] == ['bank/long-statement.pdf']
     assert [m['path'] for m in idx.query(reference='INV-1064')['matches']] == ['bank/long-statement.pdf']
 
