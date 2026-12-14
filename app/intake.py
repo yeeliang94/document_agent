@@ -274,6 +274,10 @@ def inspect_uploads(items: list[tuple[str, bytes]], max_files: int = 2000, max_b
     records: list[dict] = []
     issues: list[dict] = []
     used_bytes = 0
+    over_files = 0
+    first_over_file = ''
+    over_bytes = 0
+    first_over_bytes = ''
     for raw_name, data in items:
         clean_name = (raw_name or '').replace('\\', '/').lstrip('/')
         if not clean_name or file_rules.is_junk(clean_name):
@@ -282,10 +286,14 @@ def inspect_uploads(items: list[tuple[str, bytes]], max_files: int = 2000, max_b
             used_bytes += _expand_zip(clean_name, data, records, issues, max_files, max(0, max_bytes - used_bytes))
             continue
         if len(records) >= max_files:
-            issues.append({'path': clean_name, 'kind': 'limit', 'reason': f'Upload exceeds the {max_files}-file limit.'})
+            over_files += 1
+            if not first_over_file:
+                first_over_file = clean_name
             continue
         if used_bytes + len(data) > max_bytes:
-            issues.append({'path': clean_name, 'kind': 'limit', 'reason': 'Upload exceeds the expanded upload size limit.'})
+            over_bytes += 1
+            if not first_over_bytes:
+                first_over_bytes = clean_name
             continue
         used_bytes += len(data)
         checked = _check_bytes(clean_name, data)
@@ -300,6 +308,12 @@ def inspect_uploads(items: list[tuple[str, bytes]], max_files: int = 2000, max_b
                 **checked,
             }
         )
+    if over_files:
+        extra = f' ({over_files} extra files skipped)' if over_files > 1 else ''
+        issues.append({'path': first_over_file, 'kind': 'limit', 'reason': f'Upload exceeds the {max_files}-file limit{extra}.'})
+    if over_bytes:
+        extra = f' ({over_bytes} extra files skipped)' if over_bytes > 1 else ''
+        issues.append({'path': first_over_bytes, 'kind': 'limit', 'reason': f'Upload exceeds the expanded upload size limit{extra}.'})
     return _summarise(records, issues)
 
 

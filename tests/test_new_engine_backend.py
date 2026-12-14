@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import openpyxl
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -438,4 +439,123 @@ def test_shared_document_exception_stays_open_while_any_linked_record_active(tmp
     # Excluding PV2 as well means no active record needs it
     ws2 = client.post(f'/api/jobs/{jid}/workspace/decision', json={'target_id': 'record:PV2', 'action': 'exclude'}).json()
     assert ws2['progress']['exceptions_open'] == 0
+
+
+def test_doc_index_keeps_year_like_document_refs_and_filters_period_labels():
+    files = [{'path': 'orders/order.pdf', 'bytes': 100, 'type': '.pdf'}]
+    p1 = reader.Page('orders/order.pdf', 1, b'x', text='Purchase order PO-2025 and invoice INV-2026 for TAX-2025 OCT-2026')
+    readings = reader.Readings(pages=[p1], readings={p1.key: reader.Reading(p1.text, 'high', '')})
+    idx = doc_index.DocumentIndex.build(files, readings)
+
+    assert [m['path'] for m in idx.query(reference='PO-2025')['matches']] == ['orders/order.pdf']
+    assert [m['path'] for m in idx.query(reference='INV-2026')['matches']] == ['orders/order.pdf']
+    refs = idx.by_path['orders/order.pdf'].references
+    assert 'PO-2025' in refs
+    assert 'INV-2026' in refs
+    assert 'TAX-2025' not in refs
+    assert 'OCT-2026' not in refs
+
+
+def test_intake_collapses_loose_file_limit_issues():
+    items = [(f'f_{i}.txt', b'hello') for i in range(20)]
+    res = intake.inspect_uploads(items, max_files=5, max_bytes=100_000)
+    assert res['total_files'] == 5
+    assert res['summary']['limit_issues'] == 1
+    assert '15 extra files skipped' in res['limit_issues'][0]['reason']
+
+    big_items = [(f'b_{i}.txt', b'x' * 400) for i in range(6)]
+    res_b = intake.inspect_uploads(big_items, max_files=20, max_bytes=1000)
+    assert res_b['total_files'] == 2
+    assert res_b['summary']['limit_issues'] == 1
+    assert '4 extra files skipped' in res_b['limit_issues'][0]['reason']
+
+
+def test_reader_counts_skip_small_docx_media_and_duplicates(tmp_path: Path, monkeypatch):
+    # Word file with one tiny icon (< SMALLEST), one .emf drawing, and one real picture
+    tiny = io.BytesIO()
+    Image.new('RGB', (32, 32), (200, 200, 200)).save(tiny, format='PNG')
+    large = io.BytesIO()
+    Image.new('RGB', (400, 300), (240, 240, 240)).save(large, format='PNG')
+    docx_buf = io.BytesIO()
+    with zipfile.ZipFile(docx_buf, 'w') as dz:
+        dz.writestr('word/media/icon.png', tiny.getvalue())
+        dz.writestr('word/media/drawing.emf', b'not-a-raster-image')
+        dz.writestr('word/media/scan.png', large.getvalue())
+
+    # Duplicate PNGs + the docx inside one packet zip
+    same_png = _make_png((220, 220, 220))
+    zip_path = tmp_path / 'packet.zip'
+    with zipfile.ZipFile(zip_path, 'w') as zf:
+        zf.writestr('inputs/a.png', same_png)
+        zf.writestr('inputs/b.png', same_png)
+        zf.writestr('inputs/memo.docx', docx_buf.getvalue())
+    files = inventory(zip_path)
+
+    # _count_document_pages should count only 1 image in memo.docx (+ 2 pngs = 3 total)
+    assert reader._count_document_pages(zip_path, files) == 3
+
+    async def fake_call(_client, _model, _prompt, _pic, _gate, within_budget=None):
+        return SimpleNamespace(
+            output_text='Confidence: high\nText: ok',
+            usage=SimpleNamespace(input_tokens=10, output_tokens=5, input_tokens_details=None),
+        )
+
+    monkeypatch.setattr(reader, '_call', fake_call)
+    fake_settings = SimpleNamespace(model='test-model', client=lambda: object())
+    progress: list[tuple[int, int, int]] = []
+    pages, readings, _skipped = asyncio.run(
+        reader.read_batched(fake_settings, zip_path, files, tmp_path / 'keep', on_progress=lambda d, t, b: progress.append((d, t, b)))
+    )
+    assert len(pages) == 3
+    assert len(readings) == 2  # a.png and b.png share the same content key
+    # Final progress must settle with done == to_read (2 of 2), not 2 of 3
+    assert progress[-1][0] == 2
+    assert progress[-1][1] == 2
+
+
+def test_reader_cancels_sibling_workers_on_unexpected_error(tmp_path: Path, monkeypatch):
+    zip2 = tmp_path / 'packet2.zip'
+    with zipfile.ZipFile(zip2, 'w') as zf:
+        zf.writestr('inputs/p1.png', _make_png((10, 10, 10)))
+        zf.writestr('inputs/p2.png', _make_png((20, 20, 20)))
+        zf.writestr('inputs/p3.png', _make_png((30, 30, 30)))
+    files2 = inventory(zip2)
+
+    fake_settings = SimpleNamespace(model='test-model', client=lambda: object())
+    cancelled: list[bool] = []
+
+    async def run():
+        slow_started = asyncio.Event()
+        calls = 0
+
+        async def boom_on_first(_client, _model, _prompt, _pic, _gate, within_budget=None):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                await slow_started.wait()
+                return SimpleNamespace(
+                    output_text='Confidence: high\nText: ok',
+                    usage=SimpleNamespace(input_tokens=10, output_tokens=5, input_tokens_details=None),
+                )
+            slow_started.set()
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                cancelled.append(True)
+                raise
+            return SimpleNamespace(
+                output_text='Confidence: high\nText: ok',
+                usage=SimpleNamespace(input_tokens=10, output_tokens=5, input_tokens_details=None),
+            )
+
+        def explode_progress(done, _total, _before):
+            if done >= 1:
+                raise RuntimeError('unexpected callback error')
+
+        monkeypatch.setattr(reader, '_call', boom_on_first)
+        await reader.read_batched(fake_settings, zip2, files2, tmp_path / 'keep2', on_progress=explode_progress)
+
+    with pytest.raises(RuntimeError, match='unexpected callback error'):
+        asyncio.run(run())
+    assert cancelled, 'Sibling reader workers should be cancelled on unexpected error'
 

@@ -1,9 +1,9 @@
 # Implementation Plan: A steadier agent, clearer runs, and client notes
 
-**Overall Progress:** `92%` (59 of 64 steps) (Phases 1-11 and 14-17 done; Phase 12 built, its gateway check left; Phase 13 paused; Phase 18 done)
+**Overall Progress:** `93%` (71 of 76 steps) (Phases 1-11 and 14-20 done; Phase 12 built, Step 40 gateway timing/cost left; Phase 13 KIV/paused)
 **Builds on:** `docs/PLAN.md` and `docs/PLAN-NEXT.md` (both built), and the chat-and-zoom branch (PR yeeliang94/document_agent#1)
 **Design reference:** `prototype/improvements/index.html`, six batches, and `prototype/comment-answers/index.html`, batch 7, both on the `prototypes` branch (there is no PRD)
-**Last Updated:** 2026-11-26
+**Last Updated:** 2026-12-14
 
 ## Summary
 
@@ -296,7 +296,7 @@ The browser never holds the key. It sends its audio to this app, which opens the
 
 - [ ] 🟨 **Step 40: Try both through the gateway** — a short synthetic recording through the gateway: a live session with gpt-live-transcribe, and a streamed file transcription with gpt-transcribe. Confirm the aliases the gateway uses for both.
   - **Verify:** I report which of the two the gateway passes, how soon the first words come back, and the cost of one minute of speech. If the gateway does not pass the live WebSocket, Phase 12 is built on the fallback alone and the words appear when the person stops, not while they speak; you decide before Step 41.
-  - **Result so far (2026-11-27):** this machine reaches OpenAI directly, so the gateway itself is not yet tried. Directly, both work: with a 6.5-second spoken clip, gpt-live-transcribe sent its first words about 1 second after speech began and 19-20 of its 23 pieces before the speech ended, with the final text 0.7 seconds after; gpt-transcribe returned the whole text about 2 seconds after the recording was sent. Both are billed by seconds of audio; no price is published on the pages checked. gpt-live-transcribe refuses turn detection, so a recording is one stretch of speech, finalised at Stop. Left open until it is tried through the gateway; if the gateway refuses the live connection, the page says so and points to "After you stop" in Settings.
+  - **Result so far (2026-12-14):** confirmed in the enterprise environment: `gpt-transcribe` works, while `gpt-live-transcribe` is unavailable because the Realtime API is not exposed in the enterprise environment. `voice_live` stays `False` by default so voice uses `gpt-transcribe` (words appear after stopping). Gateway first-word latency and 1-minute cost are not yet recorded, so this step stays open. Earlier direct OpenAI check (2026-11-27): both worked against OpenAI directly (live first words ~1s, file ~2s).
 
 - [x] 🟩 **Step 41: A transcription relay** — a WebSocket route on this app: the browser streams audio in, the app relays it to the gateway's live session and streams the words back. A plain `POST /api/transcribe` for the fallback. Both model aliases, the mode (live or after stopping) and a length limit are Settings values; the key stays in `.env`. No recording is kept, and the same access rules as the rest of the app apply.
   - **Verify:** tests with a fake gateway: words arrive in order while audio is still being sent, the fallback returns the text, a recording past the limit is stopped with a plain sentence, a lost gateway connection says so, and nothing is written to disk.

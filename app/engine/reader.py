@@ -513,7 +513,17 @@ def _count_document_pages(zip_path: Path, files: list[dict]) -> int:
                         total += getattr(img, 'n_frames', 1)
                 elif suffix in ('.docx', '.docm'):
                     with zipfile.ZipFile(io.BytesIO(raw)) as docx_zip:
-                        total += sum(1 for n in docx_zip.namelist() if n.startswith('word/media/'))
+                        for media_name in docx_zip.namelist():
+                            if not media_name.startswith('word/media/'):
+                                continue
+                            if PurePosixPath(media_name).suffix.lower() in ('.emf', '.wmf'):
+                                continue
+                            try:
+                                with Image.open(io.BytesIO(docx_zip.read(media_name))) as img:
+                                    if max(img.size) >= SMALLEST:
+                                        total += 1
+                            except Exception:  # noqa: BLE001 - unreadable drawing skipped during draw
+                                continue
             except Exception:  # noqa: BLE001 - corrupt file will be recorded in skipped during draw
                 continue
     return total
@@ -553,6 +563,7 @@ async def read_batched(
     spent = 0
     done = 0
     before = 0
+    dups = 0
     queue: asyncio.Queue[Page | None] = asyncio.Queue(maxsize=max(1, batch_size))
     gate = asyncio.Semaphore(AT_ONCE)
     client = settings.client()
@@ -572,17 +583,19 @@ async def read_batched(
 
     def report() -> None:
         if on_progress:
-            to_read = max(done, total_est - before)
+            to_read = max(done, total_est - before - dups)
             on_progress(done, to_read, before)
 
     async def process_page(page: Page) -> None:
-        nonlocal done, before
+        nonlocal done, before, dups
         key = page.key
         if key in all_readings:
+            dups += 1
             page.release()
             return
         waiter = in_flight.get(key)
         if waiter is not None:
+            dups += 1
             page.release()
             await waiter.wait()
             return
@@ -642,6 +655,7 @@ async def read_batched(
     stop_flag = False
 
     def producer_sync() -> None:
+        nonlocal total_est
         for entry in files:
             if stop_flag:
                 return
@@ -669,6 +683,8 @@ async def read_batched(
                         return
             except Exception as error:  # noqa: BLE001
                 skipped.append(f'{entry["path"]} ({type(error).__name__}: {error})'[:200])
+        if not stop_flag:
+            total_est = len(all_pages)
 
     async def producer() -> None:
         try:
@@ -688,7 +704,7 @@ async def read_batched(
     tasks = [asyncio.create_task(producer())] + [asyncio.create_task(worker()) for _ in range(AT_ONCE)]
     try:
         await asyncio.gather(*tasks)
-    except asyncio.CancelledError:
+    except BaseException:
         stop_flag = True
         for t in tasks:
             t.cancel()

@@ -5047,7 +5047,7 @@ dialog,
 .sheet-tabs {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   padding: 4px 8px 0;
   background: var(--panel);
   border-top: 1px solid var(--line);
@@ -5060,7 +5060,7 @@ dialog,
 }
 .sheet-tabs button {
   min-height: 28px;
-  padding: 4px 12px;
+  padding: 4px 8px;
   border-radius: 4px 4px 0 0;
   border: 1px solid transparent;
   border-bottom: 0;
@@ -5088,7 +5088,7 @@ dialog,
   max-width: 100%;
 }
 .setup-step .seg button {
-  padding: 0 10px;
+  padding: 0 8px;
   min-width: 0;
 }
 .drop-btns {
@@ -5101,7 +5101,7 @@ dialog,
   max-width: 100%;
   min-width: 0;
   min-height: 36px;
-  padding: 4px 10px;
+  padding: 4px 8px;
   display: inline-flex;
   align-items: center;
   justify-content: space-between;

@@ -21,6 +21,11 @@ _IGNORED_REF_PREFIXES = {
     'IMG', 'SCAN', 'DSC', 'DCIM', 'PAGE', 'DOC', 'FILE', 'COPY', 'PART', 'REV', 'VER',
     'FY', 'BANK', 'STMT', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'SEPT', 'OCT', 'NOV', 'DEC',
 }
+# Explicit document/voucher prefixes whose 4-digit numbers (e.g. PO-2025, INV-2026) are real references, not years.
+_DOC_REF_PREFIXES = {
+    'INV', 'PO', 'CN', 'DN', 'PV', 'RV', 'JV', 'SO', 'DO', 'PR', 'GRN', 'REC', 'REF',
+    'TXN', 'TRN', 'EMP', 'WO', 'RFQ', 'QT', 'BILL', 'CHQ', 'CHK', 'OR', 'SI', 'CR', 'DR',
+}
 _AMOUNT_RE = re.compile(r'(?<![\d.])(\d{1,3}(?:,\d{3})+(?:\.\d{2})|\d{2,9}\.\d{2})(?!\d)')
 
 
@@ -38,7 +43,7 @@ def _extract_refs(text: str) -> list[str]:
         digits = match.group(2)
         if prefix in _IGNORED_REF_PREFIXES:
             continue
-        if len(digits) == 4 and 1900 <= int(digits) <= 2099:
+        if prefix not in _DOC_REF_PREFIXES and len(digits) == 4 and 1900 <= int(digits) <= 2099:
             continue
         out.append(f'{prefix}-{digits}')
     return _dedupe(out, limit=50)

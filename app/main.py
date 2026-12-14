@@ -987,6 +987,9 @@ def create_app(settings_override: Settings | None = None):
         items = value if isinstance(value, list) else [value]
         return [str(v).strip() for v in items if isinstance(v, (str, int)) and str(v).strip()]
 
+    # Fixed default: bound concurrent in-memory intake inspections so parallel uploads cannot exhaust RAM.
+    intake_gate = asyncio.Semaphore(2)
+
     @api.post('/api/intake/inspect')
     async def inspect_intake(files: list[UploadFile] = File(...)):
         """Fast, local pre-run intake check: folder counts, ZIP contents, exact duplicates, unreadable or
@@ -994,15 +997,16 @@ def create_app(settings_override: Settings | None = None):
         if not files:
             raise HTTPException(400, 'Choose source files')
         max_bytes = conf.max_upload_mb * 1024 * 1024
-        items: list[tuple[str, bytes]] = []
-        total = 0
-        for upload_file in files:
-            data = await upload_file.read(max_bytes - total + 1)
-            total += len(data)
-            if total > max_bytes:
-                raise HTTPException(400, f'Upload exceeds {conf.max_upload_mb} MB limit')
-            items.append((upload_file.filename or '', data))
-        return await asyncio.to_thread(intake.inspect_uploads, items, conf.max_files, max_bytes)
+        async with intake_gate:
+            items: list[tuple[str, bytes]] = []
+            total = 0
+            for upload_file in files:
+                data = await upload_file.read(max_bytes - total + 1)
+                total += len(data)
+                if total > max_bytes:
+                    raise HTTPException(400, f'Upload exceeds {conf.max_upload_mb} MB limit')
+                items.append((upload_file.filename or '', data))
+            return await asyncio.to_thread(intake.inspect_uploads, items, conf.max_files, max_bytes)
 
     @api.get('/api/jobs/{job_id}/intake')
     async def job_intake(job_id):
