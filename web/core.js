@@ -69,11 +69,13 @@ export function nameHtml(name, query = '') {
 export const HIDDEN_OUTPUTS = ['document_map.json', 'provenance.json'];
 export const isNote = (name) => name === 'notes.md' || /(^|_)processing_summary\.txt$/i.test(name);
 // A check the agent wrote for itself (check_report.json) is not a result either: data files count as one only when
-// nothing else was made.
+// nothing else was made, or when the person asked for JSON.
 const isData = (name) => /\.json$/i.test(name);
+const askedForData = () =>
+  [state.job?.instructions, ...state.events.filter((e) => e.type === 'user').map((e) => e.message)].some((text) => /\bjson\b/i.test(text || ''));
 export const isDeliverable = (name) => {
   if (HIDDEN_OUTPUTS.includes(name) || isNote(name)) return false;
-  return !isData(name) || !(state.job?.artifacts || []).some((a) => !isData(a.name) && !isNote(a.name));
+  return !isData(name) || askedForData() || !(state.job?.artifacts || []).some((a) => !isData(a.name) && !isNote(a.name));
 };
 
 // Facts read as one line, joined by commas: "Reads monthly payslips, 2 programs". A full stop ending a fact goes.

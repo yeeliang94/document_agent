@@ -5710,3 +5710,24 @@ dialog,
 .rv-page .doc {
   padding: 16px;
 }
+/* A narrow window: the source goes under the sheet, which needs the width. */
+@media (max-width: 1000px) {
+  .app.reviewing {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .app.reviewing .topnav {
+    display: none;
+  }
+  .rv-cols:not(.nosrc, .bare) {
+    grid-template-columns: 288px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 40%;
+  }
+  .rv-cols:not(.nosrc, .bare) .rv-rail {
+    grid-row: 1 / -1;
+  }
+  .rv-src {
+    border-left: 0;
+    border-top: 1px solid var(--edge);
+  }
+}

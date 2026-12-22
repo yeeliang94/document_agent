@@ -142,7 +142,9 @@ function bodyOf(note, walk) {
   const all = notes();
   // A cell was named and has no pin: it is not in the file, or the sheet does not draw it (an empty row at its end).
   const named = /!|^\$?[A-Z]{1,3}\$?\d/.test(note.at);
-  const lost = named && !onCell(note) ? `<p class="sub">${esc(note.at)} ${onSheet(note) ? 'is not shown on the sheet here' : 'was not found in the file'}.</p>` : '';
+  const lost = !named || onCell(note) ? ''
+    : onSheet(note) && !atSpot(note) ? `<p><button class="ref" data-note="${note.n}">Back to ${esc(note.at)}</button></p>`
+    : `<p class="sub">${esc(note.at)} ${onSheet(note) ? 'is not shown on the sheet here' : 'was not found in the file'}.</p>`; // prettier-ignore
   const steps = walk
     ? `<div class="walk"><span class="count">${all.indexOf(note) + 1} of ${all.length}</span><span>
         <button class="icon-btn" data-note-step="-1" aria-label="Previous note" title="Previous note">${icon('back')}</button>
@@ -151,8 +153,13 @@ function bodyOf(note, walk) {
   return `<div class="nbody"><div class="words">${walk ? `<h2>${esc(note.title)}</h2>` : ''}${note.text ? `<p>${linked(note.text)}</p>` : ''}${lost}</div>${answerHtml(note)}${steps}</div>`;
 }
 
+// The sheet is at the note's own cell. A link in the note's words can take it to another one.
+const atSpot = ({ spot }) => {
+  const { path, ring } = state.preview || {};
+  return path === spot.path && ring?.sheet === spot.sheet && ring?.cell === spot.cell;
+};
 // A note is written on its cell. One whose cell is not drawn is written in the list, so it can always be answered.
-const onCell = (note) => onSheet(note) && !!state.preview && !state.preview.error && (!state.preview.data || !!$('#rv-sheet .ring'));
+const onCell = (note) => onSheet(note) && atSpot(note) && !!state.preview && !state.preview.error && (!state.preview.data || !!$('#rv-sheet .ring'));
 
 function itemHtml(note) {
   const on = state.review.at === note.n;
