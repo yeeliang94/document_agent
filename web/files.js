@@ -1,7 +1,7 @@
 // The Files panel: what the run made, the files the person gave it and the agent's notes, and a viewer for any of them.
 
 import {
-  api, attr, baseName, HIDDEN_OUTPUTS, isDeliverable, isNote, nameHtml, blobUrl, esc, extension, fileUrl, icon, inGroup, isActive, jobUrl, sources,
+  api, attr, baseName, deliverables, HIDDEN_OUTPUTS, isNote, nameHtml, blobUrl, esc, extension, fileUrl, icon, inGroup, isActive, jobUrl, sources,
   outputStatus, state, status, storedPath,
 } from './core.js'; // prettier-ignore
 import {
@@ -428,8 +428,8 @@ function sourcesHtml({ rail, template }) {
 const NOTES = ':notes'; // the Agent's notes fold, kept open or shut with the folders
 function groupsHtml(job, { rail = false } = {}) {
   const outputs = (job.artifacts || []).filter((a) => !HIDDEN_OUTPUTS.includes(a.name));
-  const made = outputs.filter((a) => isDeliverable(a.name));
-  const notes = outputs.filter((a) => !isDeliverable(a.name)); // its notes and its own checks
+  const made = deliverables(job);
+  const notes = outputs.filter((a) => !made.includes(a)); // its notes and its own checks
   const template = (job.files || []).find((f) => f.role === 'template');
   // A draft is marked once, in the result card. Only a finished run has one: a run that stopped, waits for an answer
   // or is working again marks its draft here instead.
@@ -734,7 +734,7 @@ function tabsHtml(view) {
 
 // When a run produces multiple deliverables, show top underline tabs (+ overflow menu past 3) for one-click switching.
 function outputBarHtml(view) {
-  const made = (state.job?.artifacts || []).filter((a) => isDeliverable(a.name));
+  const made = deliverables(state.job);
   if (made.length < 2 || !made.some((a) => a.path === view.path)) return '';
   const primary = made.slice(0, 3);
   const more = made.slice(3);

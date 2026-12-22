@@ -3,7 +3,7 @@
 // takes the person's answers. An answer the file already holds is kept and goes nowhere. Any other waits until all are
 // sent together, as one round of comments (app/notes.py), and the agent's reply shows on the note it answers.
 
-import { $, api, baseName, blobUrl, btn, esc, fileUrl, icon, isDeliverable, jobUrl, plural, state, storedPath, toast } from './core.js';
+import { $, api, baseName, blobUrl, btn, deliverables, esc, fileUrl, icon, jobUrl, plural, state, storedPath, toast } from './core.js';
 import { canComment, rememberHtml, sentComment } from './comments.js';
 import { bodyHtml, closeFile, openFile, openSpot } from './files.js';
 import { closeFind, isFound, revealMarks } from './review.js';
@@ -31,7 +31,6 @@ const points = () => state.job?.note_points || [];
 // What the app itself found in the files: pages hard to read, copies, files it could not open.
 const found = () => (state.workspace?.exceptions || []).filter((e) => e.is_open);
 const noteAt = (n) => notes().find((x) => x.n === n) || null;
-const made = () => (state.job?.artifacts || []).filter((a) => isDeliverable(a.name));
 const onSheet = (note) => !!note?.spot?.cell;
 
 // What became of an answer that was sent: the agent's reply, and whether the spot changed.
@@ -401,8 +400,8 @@ async function goTo(n, draw) {
   Object.assign(review, { at: note ? note.n : null, tab: 0, reply: null, file: null, moved: true });
   const draft = note && drafts()[draftKey(note.n)];
   if (draft?.text) writeOwn(note.n); // an answer begun earlier is open again
-  const main = made()[0]?.path;
-  if (note && onSheet(note)) await Promise.all([loadSource(draw), openSpot(note.spot, draw)]);
+  const main = deliverables(state.job)[0]?.path;
+  if (note && onSheet(note)) await Promise.all([openSpot(note.spot, draw), loadSource(draw)]); // the cell first: an answer being written is drawn on it
   else {
     if (state.preview) state.preview.ring = null;
     const path = note?.spot?.path || state.preview?.path || main;

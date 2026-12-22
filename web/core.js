@@ -68,14 +68,22 @@ export function nameHtml(name, query = '') {
 // and the two files the app reads for itself, not listed at all.
 export const HIDDEN_OUTPUTS = ['document_map.json', 'provenance.json'];
 export const isNote = (name) => name === 'notes.md' || /(^|_)processing_summary\.txt$/i.test(name);
-// A check the agent wrote for itself (check_report.json) is not a result either: data files count as one only when
-// nothing else was made, or when the person asked for JSON.
+// A check the agent wrote for itself (check_report.json) is never a result. Any other data file counts as one only when
+// nothing else was made, or when the person asked for JSON, in the goal, a message or a comment.
 const isData = (name) => /\.json$/i.test(name);
+const isOwnCheck = (name) => isData(name) && /(^|[^a-z])(checks?|validation|qa)([^a-z]|$)/i.test(name);
 const askedForData = () =>
-  [state.job?.instructions, ...state.events.filter((e) => e.type === 'user').map((e) => e.message)].some((text) => /\bjson\b/i.test(text || ''));
-export const isDeliverable = (name) => {
+  [state.job?.instructions, ...state.events.filter((e) => e.type === 'user').flatMap((e) => [e.message, ...(e.comments || []).map((c) => c.text)])]
+    .some((text) => /\bjson\b/i.test(text || '')); // prettier-ignore
+const isDeliverable = (name, all) => {
   if (HIDDEN_OUTPUTS.includes(name) || isNote(name)) return false;
-  return !isData(name) || askedForData() || !(state.job?.artifacts || []).some((a) => !isData(a.name) && !isNote(a.name));
+  if (!isData(name) || !all.some((a) => !isData(a.name) && !isNote(a.name))) return true;
+  return !isOwnCheck(name) && askedForData();
+};
+// The files that are not the agent's own records: what the person came for, data files after the rest.
+export const deliverables = (job) => {
+  const all = job?.artifacts || [];
+  return all.filter((a) => isDeliverable(a.name, all)).sort((a, b) => isData(a.name) - isData(b.name));
 };
 
 // Facts read as one line, joined by commas: "Reads monthly payslips, 2 programs". A full stop ending a fact goes.
