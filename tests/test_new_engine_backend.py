@@ -22,7 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import intake, links, preview, workspace
+from app import intake, links, preview
 from app.config import Settings
 from app.engine import doc_index, reader
 from app.engine.checks import inventory

@@ -14,7 +14,7 @@ export function pageAddress() {
   const id = (x) => encodeURIComponent(x);
   switch (state.view) {
     case 'run':
-      return state.job ? `#/runs/${id(state.job.id)}` : '#/new';
+      return state.job ? `#/runs/${id(state.job.id)}${state.review ? '/review' : ''}` : '#/new';
     case 'log':
       return state.job ? `#/runs/${id(state.job.id)}/log` : '#/new';
     case 'playbook':
@@ -37,7 +37,7 @@ export function parseAddress(hash) {
   } catch {
     return { view: 'new' };
   }
-  if (kind === 'runs' && id) return { view: extra === 'log' ? 'log' : 'run', id };
+  if (kind === 'runs' && id) return { view: extra === 'log' ? 'log' : 'run', id, review: extra === 'review' };
   if (kind === 'playbooks') return id ? { view: 'playbook', id, version } : { view: 'playbooks' };
   if (kind === 'clients') return id ? { view: 'client', id, version } : { view: 'clients' };
   if (LISTS.includes(kind)) return { view: kind };

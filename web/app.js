@@ -18,6 +18,7 @@ import {
   backFile, closeFile, decideWorkspace, filesHtml, freshenOpenFile, loadMap, loadWorkspace, openFile, openSpot, proofHtml, railHtml, turnPage,
 } from './files.js';
 import { loadLinks } from './links.js';
+import { closeReview, drawReview, noteClick, noteKey, notesMissing, openReview, placeCallout, REVIEW, reviewing, saveOwn, typeOwn } from './notes.js';
 import './tips.js';
 import { applyWidths, foldComments } from './panels.js';
 import { logPage, settingProblem, settingsChanged, settingsPage, settingsValues, setupPage, syncSettings, syncSetup } from './pages.js';
@@ -134,7 +135,7 @@ function slide(key, open) {
   state.motion = { key, open };
   render();
   state.motion = null;
-  if (state.view === 'run' && state.job) {
+  if (state.view === 'run' && state.job && $('#thread')) {
     $('#thread').__html = threadHtml();
     $('#plan').__html = planHtml();
   }
@@ -156,7 +157,11 @@ function render() {
   document.body.classList.toggle('loading', !!state.loading);
   document.title = tabTitle(`${state.job && state.view === 'run' ? jobTitle(state.job) + ', ' : ''}Document Intelligence`);
 
-  if (state.view === 'run' && state.job) {
+  if (reviewing()) {
+    paint('#main', REVIEW);
+    applyWidths(); // the whole window is the review's before the note is put on its cell
+    drawReview(paint, render);
+  } else if (state.view === 'run' && state.job) {
     paint('#main', RUN);
     $('#work').className = `work ${state.open ? 'viewing' : ''} ${state.showFiles ? 'show-files' : ''}`;
     paint('#notices', noticesHtml());
@@ -168,7 +173,13 @@ function render() {
     const first = box.__job !== state.job.id;
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     const drewThread = paint('#thread', threadHtml());
-    if (drewThread && (first || nearBottom)) box.scrollTop = box.scrollHeight;
+    if (drewThread && (first || nearBottom)) {
+      // The newest is at the end, but a finished run is read from its headline, however much stands under it.
+      box.scrollTop = box.scrollHeight;
+      const report = $('#thread .report');
+      const over = report ? box.getBoundingClientRect().top + 16 - report.getBoundingClientRect().top : 0;
+      if (over > 0) box.scrollTop -= over;
+    }
     box.__job = state.job.id;
     // New items animate in once. Once drawn they count as seen, and the conversation is noted as it reads without
     // their animation, so the next draw with nothing new leaves it alone (no lost selection, no replayed animation).
@@ -284,6 +295,8 @@ async function refreshConfig() {
 }
 
 function leaveRun() {
+  closeReview();
+  state.notesOpen.clear();
   closeFile();
   Object.assign(state, { events: [], seen: 0, map: null, mapKey: '', itemKind: '', provenance: null, previewRows: Infinity, workspace: null, workspaceKey: '', wsBusy: '', showFiles: false, search: '', filter: 'all' });
   Object.assign(state, { fileQuery: '', openFolders: new Set(), sourceGroup: null, checksOpen: false });
@@ -471,10 +484,12 @@ function syncAddress() {
   replaceNext = false;
 }
 
-async function goTo({ view, id, version }) {
+async function goTo({ view, id, version, review }) {
   if (view === 'run' || view === 'log') {
     if (state.job?.id !== id && !(await loadJob(id))) return; // overtaken: the page chosen since stays
     state.view = view;
+    if (!review) closeReview();
+    else if (!state.review && state.job.notes?.length) await openReview(null, render);
   } else if (view === 'playbook') await openPlaybook(id, { version });
   else if (view === 'client') await openClient(id, { keepTab: true, version });
   else if (view === 'new') newRun();
@@ -512,7 +527,6 @@ const localActions = {
   'start-over': () => confirmStartOver(state.job.id),
   new: newRun,
   'no-template': () => (state.template = null),
-  run: () => (state.view = 'run'),
   log: () => (state.view = 'log'),
   folder: () => $('#folder-picker').click(),
   files: () => $('#files-picker').click(),
@@ -623,6 +637,7 @@ async function action(name, arg) {
 }
 
 async function openView(view) {
+  closeReview();
   state.view = view;
   state.notice = '';
   render();
@@ -774,6 +789,7 @@ document.addEventListener('click', async (e) => {
   }
   try {
     let spot;
+    if (await noteClick(target, render, refreshJob)) return wake();
     if (target('[data-close]')) $('#details').close();
     else if ((el = target('[data-mic]'))) await toggleVoice(el.dataset.mic);
     else if (target('[data-voice-dismiss]')) dismissVoiceNote();
@@ -818,6 +834,7 @@ document.addEventListener('click', async (e) => {
       render();
     } else if ((el = target('[data-remember]'))) {
       chooseRemember(el.dataset.remember);
+      typeOwn(state.review?.reply?.text); // kept with the answer being written
       render();
     } else if (target('#pop-root')) return;
     else if ((el = target('[data-pin]'))) {
@@ -886,6 +903,8 @@ document.addEventListener('click', async (e) => {
     else if ((el = target('[data-download]'))) {
       const version = el.dataset.fileVersion ? `&version=${el.dataset.fileVersion}` : ''; // an older version on show
       await download(fileUrl('file', el.dataset.download, version), baseName(el.dataset.download));
+      const left = String(el.dataset.download).startsWith('outputs/') && !version ? notesMissing() : '';
+      if (left) toast(`Downloaded with ${left}`);
     }
     else if ((el = target('[data-goto-path]'))) await openRow(el.dataset);
     else if ((el = target('[data-tell]'))) tellAbout(el.dataset.tell);
@@ -990,6 +1009,8 @@ document.addEventListener('click', async (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (noteKey(e, render)) return e.preventDefault(); // the key is used up, so a picked number is not typed as well
+  if (reviewing()) return;
   // Cmd/Ctrl+F searches the file on show, in place of the browser's own search of the whole page.
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key?.toLowerCase() === 'f' && state.view === 'run' && canFind(state.preview)) {
     e.preventDefault();
@@ -1214,6 +1235,7 @@ function leaveFullWhenNarrow() {
 }
 narrow.addEventListener('change', leaveFullWhenNarrow);
 addEventListener('resize', leaveFullWhenNarrow);
+addEventListener('resize', () => placeCallout());
 addEventListener('resize', placePop); // the comment box keeps beside its spot, or becomes a sheet below 560 wide
 
 document.addEventListener('input', (e) => {
@@ -1228,6 +1250,7 @@ document.addEventListener('input', (e) => {
     syncSetup(); // a goal in words is enough to start, so the marks and Start run follow the typing
   }
   if (id === 'note' && state.commentDraft) state.commentDraft.text = value;
+  if (id === 'note-own' && state.review?.reply) typeOwn(value);
   if (id === 'reply-text' && state.reply) {
     state.reply.text = value;
     syncReply();
@@ -1334,9 +1357,10 @@ function clearDialogProblem(box) {
 
 document.addEventListener('submit', async (e) => {
   const form = e.target.id;
-  if (!['composer', 'comment-form', 'tune-form', 'book-form', 'reply-form', 'run-form'].includes(form)) return;
+  if (!['composer', 'comment-form', 'tune-form', 'book-form', 'reply-form', 'run-form', 'note-form'].includes(form)) return;
   e.preventDefault();
   if (form === 'reply-form') return action('send-reply');
+  if (form === 'note-form') return saveOwn(render).catch((error) => toast(error.message));
   const needed = e.target.querySelector('[data-need-name]');
   if (needed && !needed.value.trim()) return dialogProblem(e.target, 'Enter a name.');
   try {
@@ -1457,7 +1481,7 @@ async function fetchJob() {
   if (state.job?.id !== id) return;
   const statusChanged = job.status !== state.job.status;
   state.connectionError = '';
-  state.job = job;
+  if (!(job.updated_at < state.job.updated_at)) state.job = job; // an answer kept while this look was out is newer
   const seen = new Set(state.events.map((ev) => ev.seq));
   const fresh = events.filter((ev) => !seen.has(ev.seq));
   state.events.push(...fresh);

@@ -156,7 +156,7 @@ def _border(css: str) -> tuple[int, str]:
 def _used(ws) -> tuple[int, int]:
     """The last row and column holding a value or a merged block; formatting alone stretches nothing."""
     rows = cols = 0
-    for cell in ws._cells.values():  # noqa: SLF001 - openpyxl has no public list of stored cells
+    for cell in ws._cells.values():
         if cell.value not in (None, ''):
             rows, cols = max(rows, cell.row), max(cols, cell.column)
     for block in ws.merged_cells.ranges:

@@ -40,6 +40,7 @@ export function blockCells(cell) {
 }
 
 function label(spot) {
+  if (spot.whole) return 'The whole file';
   if (spot.cell) {
     const cells = spot.cell.includes(':') ? `cells ${spot.cell}` : `cell ${spot.cell}`;
     return spot.sheet ? `${spot.sheet}, ${cells}` : cells[0].toUpperCase() + cells.slice(1);
@@ -182,7 +183,7 @@ function shortName(name) {
   return name.length <= 12 || first.length < 3 ? name : first;
 }
 
-function rememberHtml(d) {
+export function rememberHtml(d) {
   const client = state.job.client?.name;
   const scope = rememberedTo(d);
   if (!client) {
@@ -197,7 +198,7 @@ function rememberHtml(d) {
 }
 
 export function chooseRemember(value) {
-  const d = state.commentDraft;
+  const d = state.commentDraft || state.review?.reply; // the comment being written, or an answer to a note
   if (!d) return;
   d.remember = !!value;
   d.remember_to = value || null;
@@ -332,8 +333,9 @@ export function roundHtml(event, cls = '') {
       const kept = round?.comments.find((x) => x.n === c.n) || c;
       // An event from before comments carried their spot says where in its own words.
       const where = hasSpot(kept) ? label(kept) : c.where;
-      return `<li><button class="spot" data-goto="${event.round}.${c.n}"><span class="pin ${verdictOf(round, c.n) || 'still'}">${c.n}</span>
-        <span><span class="where">${esc(baseName(c.path))}, ${esc(where)}</span>${c.remember ? '<span class="pill">Remember</span>' : ''}${esc(c.text)}</span></button></li>`;
+      const about = c.note ? c.note.title : `${baseName(c.path)}, ${where}`; // an answer names the note it answers
+      return `<li><button class="spot" data-goto="${event.round}.${c.n}"><span class="pin ${verdictOf(round, c.n) || 'still'}">${c.note ? c.note.n : c.n}</span>
+        <span><span class="where">${esc(about)}</span>${c.remember ? '<span class="pill">Remember</span>' : ''}${esc(c.text)}</span></button></li>`;
     })
     .join('');
   // Remembered comments go to the playbook, the client's notes, or both, each as one version.
@@ -375,13 +377,19 @@ const OPEN_ROUND = ['saving', 'sent', 'delivered'];
 // file the agent was given is never changed, so once its run is done it is 'noted'.
 export function verdictOf(round, n) {
   if (!round) return '';
-  if (round.report && given(round.comments.find((c) => c.n === n)?.path)) return 'noted';
-  if (round.report) return round.report.spots?.some((v) => v.round === round.number && v.n === n && v.changed) ? 'done' : 'left';
+  const path = round.comments.find((c) => c.n === n)?.path;
+  const spot = round.report?.spots?.find((v) => v.round === round.number && v.n === n);
+  if (spot?.unverified || (path === 'outputs' && !OPEN_ROUND.includes(round.status) && (!spot || spot.changed))) return 'unverified';
+  if (round.report && path && path !== 'outputs' && given(path)) return 'noted';
+  if (round.report) return spot?.changed ? 'done' : 'left';
   return OPEN_ROUND.includes(round.status) ? 'wait' : '';
 }
 
 // Every sent comment, by its name.
+let indexedRounds, commentIndex;
 function sentComments() {
+  // Fetch and resolve replace the rounds array, invalidating the index.
+  if (indexedRounds === state.rounds && commentIndex) return commentIndex;
   const all = new Map();
   for (const round of state.rounds) {
     for (const c of round.comments) {
@@ -392,6 +400,8 @@ function sentComments() {
       }); // prettier-ignore
     }
   }
+  indexedRounds = state.rounds;
+  commentIndex = all;
   return all;
 }
 
@@ -433,7 +443,7 @@ export function sentPinsOn(path, where = {}) {
 export const sentPin = (t, style = '') =>
   `<span class="pin still ${t.last.verdict}" ${style ? `style="${style}"` : ''} aria-label="Sent comment ${sentLabel(t.root)}">${sentLabel(t.root)}</span>`;
 
-const VERDICT = { done: 'Changed', left: 'Not changed' };
+const VERDICT = { unverified: 'Not verified', done: 'Changed', left: 'Not changed' };
 
 function answerHtml(item) {
   if (item.answer) return `<div class="answer"><span class="who">Agent</span><p>${linked(item.answer)}</p></div>`;

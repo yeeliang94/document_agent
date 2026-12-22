@@ -77,7 +77,7 @@ async def _curate(store, endpoint, playbook_id: str) -> dict:
     try:
         async with asyncio.timeout(SECONDS):
             answer, tokens = await _call(endpoint, store.settings()['effort'], playbook['text'], listed)
-    except Exception as error:  # noqa: BLE001 - the list simply stays as it is
+    except Exception as error:
         reason = clean(f'{type(error).__name__}: {error}')[:300]
         store.playbooks.event(playbook_id, 'curator.failed', 'The list of tests could not be reviewed; nothing was changed', 'WARN',
                               reason=reason, version=playbook['version'])  # fmt: skip

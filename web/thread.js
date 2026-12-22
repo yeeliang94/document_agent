@@ -2,19 +2,20 @@
 // Built from the job's events on every change, so a reloaded or resumed run reads the same as a live one.
 
 import {
-  attr, baseName, btn, isDeliverable, nameHtml, duration, esc, fmtTime, icon, inGroup, isActive, isWarning, jobStatus, jobTitle, money, pill, playbooks,
+  attr, baseName, btn, deliverables, nameHtml, duration, esc, fmtTime, icon, inGroup, isActive, isWarning, jobStatus, jobTitle, money, pill, playbooks,
   outputStatus, plural, state, STATUS, storedPath,
 } from './core.js'; // prettier-ignore
 import { micButton, voiceNote } from './voice.js';
 import { followingHtml } from './clients.js';
 import { learnedHtml, roundHtml } from './comments.js';
 import { linked } from './links.js';
+import { hasNotes, notesCard, notesFolds, notesWait } from './notes.js';
 import { versionRows, versionWhat } from './versions.js';
 import { stageSummary, stagesOf, stepFiles, stepStages } from './stages.js';
 import { startedLine, startingNow, startUpCard, startUpPanel } from './startup.js';
 
 // The run setting up, step by step: each is said on the live line while it lasts.
-const SETTING_UP = ['engine.run.preparing', 'engine.sandbox.opening', 'engine.sandbox.reused', 'engine.scans.reading', 'engine.files.uploading', 'engine.outputs.restoring'];
+const SETTING_UP = ['engine.run.preparing', 'engine.sandbox.opening', 'engine.sandbox.reused', 'engine.scans.reading', 'engine.files.uploading', 'engine.outputs.restoring', 'engine.sandbox.lost'];
 // Engine events that are housekeeping, or that another item already shows.
 const QUIET = new Set([
   'engine.question.answered', 'engine.run.finished', 'engine.instructions.delivered', 'engine.model.retry',
@@ -137,7 +138,7 @@ export function threadItems() {
     const base = { seq: e.seq, at: time(e), stage: staged.has(run) ? stage || 'reading' : null };
     // A script cut short: the run stopped, or OpenAI dropped the reply it was part of.
     if (e.name === 'engine.run.started') worked = stepStages(); // a new run's steps are placed by its own work
-    if (['engine.run.started', 'engine.model.retry', 'job.paused', 'job.cancelled', ...ENDINGS].includes(e.name)) {
+    if (['engine.run.started', 'engine.model.retry', 'engine.report.unreadable', 'engine.sandbox.lost', 'job.paused', 'job.cancelled', ...ENDINGS].includes(e.name)) {
       script = null;
       running.length = 0;
     }
@@ -167,6 +168,7 @@ export function threadItems() {
       const asked = e.changed + e.unchanged;
       const said = [
         asked ? `Changed ${e.changed} of ${plural(asked, 'commented spot')}.` : '',
+        e.unverified ? `${plural(e.unverified, 'change')} could not be verified.` : '',
         e.notes ? `${plural(e.notes, 'note')} on ${e.notes > 1 ? 'uploaded files' : 'an uploaded file'}.` : '',
         e.elsewhere ? `${plural(e.elsewhere, 'other change')} in the files.` : '',
       ];
@@ -568,16 +570,12 @@ function stoppedCard(job) {
 
 // --- The report a finished run ends with -------------------------------------
 
-// The files that are not the agent's own records: what the person came for.
-const deliverables = (job) => (job.artifacts || []).filter((a) => isDeliverable(a.name));
-
 // Every piece of report text goes through here, so cells and file names in it can become links in one place.
-const reportText = (text) => linked(text);
 
 function reportPart(title, lines) {
   const shown = (lines || []).filter(Boolean);
   if (!shown.length) return '';
-  return `<section><h3>${esc(title)}</h3><ul>${shown.map((l) => `<li>${reportText(l)}</li>`).join('')}</ul></section>`;
+  return `<section><h3>${esc(title)}</h3><ul>${shown.map((l) => `<li>${linked(l)}</li>`).join('')}</ul></section>`;
 }
 
 // A run made before reports ended with one paragraph, which may carry the checks' "Still to fix" line: that list
@@ -609,7 +607,8 @@ function checksHtml(job) {
   if (s.files !== undefined) add('Every file decided', `${s.files_decided} of ${s.files}`, s.files_decided === s.files);
   if (s.rows_written != null) add('Rows with a source', `${s.rows_sourced} of ${s.rows_written}`, s.rows_sourced === s.rows_written && s.rows_written > 0);
   if (s.figures_checked) add('Figures found where cited', `${s.figures_found} of ${s.figures_checked}`, s.figures_found === s.figures_checked);
-  if (check.reviews) add('Reviewer', check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts', true);
+  if (check.review_failed) add('Reviewer', 'Could not finish', false);
+  else if (check.reviews) add('Reviewer', check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts', true);
   if (!rows.length && check.passed) return '';
   const bad = rows.filter((r) => r.good === false).length;
   const passed = rows.filter((r) => r.good).length;
@@ -632,16 +631,18 @@ function reportCard(job) {
   const partial = job.status === 'partial' && !job.legacy;
   const report = job.report;
   const left = job.engine_check && !job.engine_check.passed ? job.engine_check.issues || [] : [];
-  const why = job.status === 'partial' ? job.stopped_because : '';
+  const why = job.status === 'partial' ? job.stopped_because
+    : job.engine_check?.review_failed ? 'The second-agent review could not finish. Only the automatic checks ran.' : '';
   const took = spent(job);
   const meta = took ? `<p class="spent">${esc(took)}</p>` : '';
   const top = report
-    ? `${report.headline ? `<h2>${reportText(report.headline)}</h2>` : ''}${meta}${why ? `<p class="why">${esc(why)}</p>` : ''}`
+    ? `${report.headline ? `<h2>${linked(report.headline)}</h2>` : ''}${meta}${why ? `<p class="why">${esc(why)}</p>` : ''}`
     : oldSummary(job.summary)
-      ? `<p class="say">${reportText(oldSummary(job.summary))}</p>${meta}`
+      ? `<p class="say">${linked(oldSummary(job.summary))}</p>${meta}`
       : meta;
+  const noted = hasNotes(job); // the run left notes: they take the place of the report's lists
   const parts = [
-    reportPart('What I did', report?.done),
+    noted ? '' : reportPart('What I did', report?.done),
     reportPart('Decisions I made', report?.decisions),
     reportPart('Still to fix', left),
     reportPart('Still open', job.unresolved),
@@ -652,7 +653,7 @@ function reportCard(job) {
       (a, i) => `<div class="filerow">${icon('file')}
         <button class="name" data-open="${esc(a.path)}" title="${esc(a.name)}">${typedName(a.name)}</button>
         <span class="file-acts">${a.status === 'draft' ? outputStatus(a) : ''}
-        <button class="btn ${!partial && i === 0 ? 'primary' : 'quiet'} small" data-download="${esc(a.path)}">Download</button></span></div>`,
+        <button class="btn ${!partial && i === 0 && !notesWait() ? 'primary' : 'quiet'} small" data-download="${esc(a.path)}">Download</button></span></div>`,
     )
     .join('');
   // The agent's notes are listed once, in the Files panel.
@@ -664,7 +665,8 @@ function reportCard(job) {
       : '';
   const checks = checksHtml(job);
   const card = files || checks ? `<div class="card deliver">${files}${checks}</div>` : '';
-  return `<div class="report">${top}${parts}</div>${card}${sourcesHtml(report?.sources)}${choices}`;
+  const folds = noted ? `<div class="note-folds">${notesFolds(report?.done)}</div>` : '';
+  return `<div class="report">${top}${parts}</div>${noted ? notesCard(partial) : ''}${card}${folds}${sourcesHtml(report?.sources)}${choices}`;
 }
 
 // The facts the result rests on, folded: each with its file, where in it, what it was used for and its words as
@@ -682,8 +684,9 @@ function sourcesHtml(sources) {
 function endCard(job) {
   const status = job.status;
   if (status === 'waiting' && job.question) return questionCard(job.question);
-  if (inGroup('stopped', status) && !job.legacy) return stoppedCard(job);
-  if (status === 'failed') return `<div class="card bad"><p>${esc(job.error || 'The run stopped.')}</p>${checksHtml(job)}</div>`;
+  const notes = hasNotes(job) ? notesCard(true) : ''; // a run stopped while it reworked the files still has its notes
+  if (inGroup('stopped', status) && !job.legacy) return stoppedCard(job) + notes;
+  if (status === 'failed') return `<div class="card bad"><p>${esc(job.error || 'The run stopped.')}</p>${checksHtml(job)}</div>${notes}`;
   return inGroup('finished', status) ? reportCard(job) : '';
 }
 

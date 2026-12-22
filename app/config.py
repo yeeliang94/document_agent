@@ -23,8 +23,8 @@ class Settings:
     host: str = os.getenv('DI_HOST', '127.0.0.1')
     port: int = int(os.getenv('DI_PORT', '8003'))
     data_dir: Path = Path(os.getenv('DI_DATA_DIR', str(ROOT / 'data'))).expanduser().resolve()
-    max_upload_mb: int = int(os.getenv('DI_MAX_UPLOAD_MB', '200'))
-    max_files: int = int(os.getenv('DI_MAX_FILES', '2000'))
+    max_upload_mb: int = 200
+    max_files: int = 2000
     access_token: str = os.getenv('DI_ACCESS_TOKEN', '')
     # Host names the browser may use to reach the app. Blank: loopback names only,
     # or any name when an access token protects the API.

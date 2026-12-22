@@ -40,7 +40,7 @@ from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 from . import books, clients, preview, versioned
 from .cleaning import now
 from .engine.checks import DOCUMENT_MAP, PROVENANCE
-from .files import within
+from .files import atomic_json, within
 
 MAX_COMMENTS = 50
 MAX_TEXT = 2000
@@ -65,7 +65,7 @@ def _short(value) -> str:
     return text if len(text) <= SHOWN else text[:SHOWN] + '…'
 
 
-def _quoted(text) -> str:
+def quoted(text) -> str:
     """Text from a file or a person as one quoted line, so nothing in it can pass for another comment."""
     return json.dumps('' if text is None else str(text), ensure_ascii=False)
 
@@ -82,7 +82,7 @@ def _block(cell: str) -> list[tuple[int, int]]:
     return [(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
 
 
-def _cells_spot(spot: dict) -> str:
+def cells_spot(spot: dict) -> str:
     """The commented cell (D4) or block (C3:E5), checked and written top-left to bottom-right."""
     m = CELLS.fullmatch(str(spot.get('cell') or '').upper())
     if not m:
@@ -129,7 +129,7 @@ def locate(root: Path, spots: list[dict]) -> list[dict]:
             found.append(_locate_one(root, spot))
         except ValueError as error:
             raise ValueError(f'Comment {number}: {error}') from None
-        except Exception:  # noqa: BLE001 - a damaged file is the user's to know about, not a crash
+        except Exception:
             raise ValueError(f'Comment {number}: the file could not be read at that spot') from None
     # Workbook cells are read in one pass per sheet: a sheet opened for reading is walked from the top each time.
     wanted: dict[tuple[str, str], list[dict]] = {}
@@ -163,13 +163,17 @@ def _read_cells(path: Path, sheet: str, cells: set[tuple[int, int]]) -> dict[tup
 
 def _locate_one(root: Path, spot: dict) -> dict:
     relative = str(spot.get('path') or '')
+    if spot.get('whole') and relative == 'outputs':  # a note that names none of the files: the agent knows which it meant
+        return {'path': relative, 'kind': 'file', 'whole': True, 'where': 'no one file or cell', 'now': None}
     try:
         path = preview.job_file(root, relative)
     except (ValueError, FileNotFoundError):
         raise ValueError("the file is not one of this run's files") from None
+    if spot.get('whole'):  # a note of the agent's that has no place on a sheet (app/notes.py)
+        return {'path': relative, 'kind': 'file', 'whole': True, 'where': 'the file as a whole', 'now': None}
     kind = path.suffix.lower()
     if kind in preview.SHEETS or kind == '.csv':
-        cell = _cells_spot(spot)
+        cell = cells_spot(spot)
         named = f'cells {cell}' if ':' in cell else f'cell {cell}'
         if kind == '.csv':
             rows = list(csv.reader(io.StringIO(preview._text(path))))
@@ -283,6 +287,12 @@ def round_message(number: int, entries: list[dict], lessons: bool = False, clien
                 '"playbook" when anyone doing this kind of work should follow it. Where the comment says where it '
                 'is remembered, that place is used.'
             )
+    if any(entry.get('note') for entry in entries):
+        lines[0] += (
+            ' These are the answers to notes you left for the user on your files: each comment is their answer to the '
+            'note shown with it. Put it into effect at that spot and wherever else it bears, and say in its answer what '
+            'you changed, figures included. If what the files show goes against an answer, say so in its answer.'
+        )
     if any(given(entry['path']) for entry in entries):
         lines[0] += (
             ' You change only your outputs. A comment on a file you were given (a source file or the template) is a '
@@ -302,14 +312,18 @@ def round_message(number: int, entries: list[dict], lessons: bool = False, clien
         if entry.get('picture'):
             parts.append(f'pin {entry["n"]} on picture {entry["picture"]}')
         if entry['now'] is not None:
-            parts.append(f'there now: {_quoted(entry["now"])}')
+            parts.append(f'there now: {quoted(entry["now"])}')
+        if entry.get('note'):
+            note = entry['note']
+            at = f' (about {note["at"]})' if note.get('at') else ''
+            parts.append(f'your note {note["n"]}{at}: {quoted(": ".join(filter(None, (note["title"], note["text"]))))}')
         if entry.get('earlier'):
             earlier = entry['earlier']
-            answered = _quoted(earlier['answer']) if earlier.get('answer') else 'nothing yet'
+            answered = quoted(earlier['answer']) if earlier.get('answer') else 'nothing yet'
             parts.append(
-                f'a reply to comment {entry["reply_to"]}: {_quoted(earlier["text"])}, which you answered: {answered}'
+                f'a reply to comment {entry["reply_to"]}: {quoted(earlier["text"])}, which you answered: {answered}'
             )
-        parts.append(f'comment: {_quoted(entry["text"])}')
+        parts.append(f'comment: {quoted(entry["text"])}')
         lines.append(' | '.join(parts))
     return '\n'.join(lines)
 
@@ -320,7 +334,7 @@ def given(relative: str) -> bool:
     return relative.partition('/')[0] != 'outputs'
 
 
-SPOT_FIELDS = ('path', 'sheet', 'cell', 'page', 'x', 'y', 'w', 'h', 'line')
+SPOT_FIELDS = ('path', 'sheet', 'cell', 'page', 'x', 'y', 'w', 'h', 'line', 'whole')
 
 
 def _replied(root: Path, job: dict, comments: list[dict]) -> list[dict | None]:
@@ -356,21 +370,23 @@ def _compared(folder: Path) -> dict[str, Path]:
     return {name: p for name, p in sorted(files.items()) if name not in NOT_COMPARED and not name.endswith('.pending')}
 
 
-def create_round(store, job_id: str, round_id: str, comments: list[dict]) -> dict:
+def create_round(store, job_id: str, round_id: str, comments: list[dict], also=None) -> dict:
     """Save one round of comments and queue it for the agent. The same round_id sent twice is one round: the
     second call returns the first with "duplicate" set. Raises ValueError, with words for the screen, when a
     comment's spot does not exist, the round cannot be stored, or a remembered comment cannot be added to the
-    playbook; nothing is queued then and nothing is left behind."""
+    playbook; nothing is queued then and nothing is left behind. also(job, number) is called in the write that queues
+    the round, for a caller that keeps its own record of what was sent (app/notes.py)."""
     root = store.path(job_id)
     replies = _replied(root, store.get(job_id), comments)
-    # A reply points where its comment did, whatever spot the browser sent with it.
+    # A reply points where its comment did, whatever spot the browser sent with it. A note keeps its own place, which
+    # may have moved since (app/notes.py).
     spots = [
-        {**{k: v for k, v in c.items() if k not in SPOT_FIELDS}, **r['spot']} if r else c
+        {**{k: v for k, v in c.items() if k not in SPOT_FIELDS}, **r['spot']} if r and not c.get('note') else c
         for c, r in zip(comments, replies, strict=True)
     ]
     entries = [
         {'n': n, **spot, 'text': comment['text'].strip(), 'remember': bool(comment.get('remember')),
-         'remember_to': comment.get('remember_to'), **({k: reply[k] for k in ('reply_to', 'earlier')} if reply else {})}
+         'remember_to': comment.get('remember_to'), **({'note': comment['note']} if comment.get('note') else {}), **({k: reply[k] for k in ('reply_to', 'earlier')} if reply else {})}
         for n, (spot, comment, reply) in enumerate(zip(locate(root, spots), comments, replies, strict=True), 1)
     ]  # fmt: skip
     claim = {}
@@ -396,17 +412,19 @@ def create_round(store, job_id: str, round_id: str, comments: list[dict]) -> dic
         for name, data in pictures.items():
             (folder / 'pins').mkdir(exist_ok=True)
             (folder / 'pins' / name).write_bytes(data)
-        # A job with a playbook can keep a lesson (app/lessons.py); the message says so only then.
-        message = round_message(number, entries, lessons=bool((job.get('playbook') or {}).get('id')),
+        # A job with a playbook can keep a lesson (app/lessons.py); the message says so only then. An answer to the
+        # agent's own note is kept for next time only when the person says so on the note.
+        asked = any(e.get('note') for e in entries)
+        message = round_message(number, entries, lessons=bool((job.get('playbook') or {}).get('id')) and not asked,
                                 client=(job.get('client') or {}).get('name', ''))
         record = {'id': round_id, 'number': number, 'created_at': now(), 'comments': entries, 'message': message,
                   'pictures': sorted(pictures), 'remembered_version': None}  # fmt: skip
-        (folder / 'round.json').write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding='utf-8')
+        atomic_json(folder / 'round.json', record)
         # Last, because it is the one step that reaches outside this job.
         kept = _remember(store, job, round_id, number, entries)
         record['remembered_version'] = version = kept.get('playbook')
         record['remembered_client_version'] = client_version = kept.get('client')
-        (folder / 'round.json').write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding='utf-8')
+        atomic_json(folder / 'round.json', record)
     except Exception as error:
         _drop(store, job_id, round_id, folder)
         if isinstance(error, ValueError):
@@ -424,15 +442,18 @@ def create_round(store, job_id: str, round_id: str, comments: list[dict]) -> dic
                     earlier['resolved'] = [x for x in earlier['resolved'] if x != n]
         entry.update(status='sent', remembered_version=version, remembered_client_version=client_version)
         job['pending_messages'] = [*(job.get('pending_messages') or []), {'text': message, 'round': number, 'images': images}]  # fmt: skip
+        if also:
+            also(job, number)
         sent.update(entry)
 
     store.mutate(job_id, send)
+    word = 'answer' if any(e.get('note') for e in entries) else 'comment'
     store.event(
-        job_id, 'feedback.sent', f'{len(entries)} comment{"" if len(entries) == 1 else "s"} sent to the agent',
+        job_id, 'feedback.sent', f'{len(entries)} {word}{"" if len(entries) == 1 else "s"} sent to the agent',
         type='user', round=number, round_id=round_id, remembered_version=version,
         remembered_client_version=client_version,
         # With its spot, so the chat's card can open the file there.
-        comments=[{k: e[k] for k in ('n', 'path', 'where', 'text', 'remember', 'remember_to', 'reply_to', *SPOT_FIELDS) if k in e} for e in entries],
+        comments=[{k: e[k] for k in ('n', 'path', 'where', 'text', 'remember', 'remember_to', 'reply_to', 'note', *SPOT_FIELDS) if k in e} for e in entries],
     )  # fmt: skip
     return sent
 
@@ -671,7 +692,7 @@ def _spot_text(before: Path, after: Path, comment: dict) -> tuple[str, str] | No
 
 
 def _change(pair) -> str:
-    return f'{_quoted(_short(pair[0]))} -> {_quoted(_short(pair[1]))}'
+    return f'{quoted(_short(pair[0]))} -> {quoted(_short(pair[1]))}'
 
 
 def changes_since(
@@ -783,17 +804,24 @@ def change_report(store, job_id: str) -> dict | None:
     if not open_rounds:
         return None
     outputs = root / 'outputs'
-    changed, unchanged, touched, spots, notes = [], [], set(), [], 0
+    changed, unchanged, unverified, touched, spots, notes = [], [], [], set(), [], 0
     for entry in open_rounds:
         before_folder = _folder(root, entry['number']) / 'before'
         differs = _differences(before_folder, outputs)
         for comment in entry['comments']:
             label = f'{entry["number"]}.{comment["n"]} {comment["path"]}, {comment["where"]}'
             before = len(changed)
+            unchecked_before = len(unverified)
             name = comment['path'].partition('/')[2]
             if given(comment['path']):
                 unchanged.append(f'{label}: a note or question on a file you were given, which you do not change')
                 notes += 1
+            elif not name:  # about no one file
+                moved = [n for n in differs if n not in RECORDS]
+                if moved:
+                    unverified.append(f'{label}: no specific file was identified. Files changed: {", ".join(moved)}')
+                else:
+                    unchanged.append(f'{label}: your outputs are as they were')
             elif name not in differs:
                 unchanged.append(f'{label}: the file is as it was')
             elif (pair := _spot_text(before_folder / name, outputs / name, comment)) is not None:
@@ -837,7 +865,10 @@ def change_report(store, job_id: str) -> dict | None:
                         else "this cell's own content and look are as they were"
                     )
                 )
-            spots.append({'round': entry['number'], 'n': comment['n'], 'changed': len(changed) > before})
+            spot = {'round': entry['number'], 'n': comment['n'], 'changed': len(changed) > before}
+            if len(unverified) > unchecked_before:
+                spot['unverified'] = True
+            spots.append(spot)
     unanswered = [
         f'{e["number"]}.{c["n"]}' for e in open_rounds for c in e['comments'] if str(c['n']) not in e['answers']
     ]
@@ -856,6 +887,7 @@ def change_report(store, job_id: str) -> dict | None:
     return {
         'rounds': [r['number'] for r in open_rounds],
         'changed_where_asked': changed,
+        'unverified': unverified,
         'not_changed_where_asked': unchanged,
         'notes': notes,  # of those, comments on files the agent was given: notes or questions, never changed
         'spots': spots,  # the same verdict per comment, for the screen to mark the spots that changed
@@ -877,7 +909,7 @@ def close_rounds(store, job_id: str) -> dict | None:
         return None
     root = store.path(job_id)
     for number in report['rounds']:
-        (_folder(root, number) / 'report.json').write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding='utf-8')  # fmt: skip
+        atomic_json(_folder(root, number) / 'report.json', report)
 
     def done(job):
         for entry in job.get('feedback') or []:
@@ -888,6 +920,7 @@ def close_rounds(store, job_id: str) -> dict | None:
     store.event(
         job_id, 'feedback.done', 'Comments checked against the saved files', type='job', rounds=report['rounds'],
         changed=len(report['changed_where_asked']), notes=report['notes'],
+        unverified=len(report['unverified']),
         unchanged=len(report['not_changed_where_asked']) - report['notes'],
         elsewhere=report['changed_elsewhere_count'],
     )  # fmt: skip

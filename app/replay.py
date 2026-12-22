@@ -118,7 +118,7 @@ def start(store, playbook_id: str, reason: str, text: str | None = None, based_o
                 entry['job_id'] = _replay_job(
                     store, playbook, case, playbook['text'] if text is None else text, check['version'], check['id']
                 )
-            except Exception as error:  # noqa: BLE001 - one case that cannot be set up does not stop the others
+            except Exception as error:
                 entry.update(status='error', note=f'The test could not be set up ({type(error).__name__}).')
             check['cases'].append(entry)
         _settle(check)
@@ -181,7 +181,7 @@ def score(case: dict, root: Path) -> dict:
     except (ValueError, FileNotFoundError, OSError, KeyError) as error:
         problem = str(error).removeprefix('Comment 1: ') if isinstance(error, ValueError) else 'the file is not there'
         return {'passed': False, 'got': None, 'note': problem or 'the file could not be read'}
-    except Exception:  # noqa: BLE001 - a file that does not open (a damaged workbook or Word file) is a wrong result;
+    except Exception:
         # were it raised, the check would never close and the next start of the app would stop on it
         return {'passed': False, 'got': None, 'note': 'the file could not be read'}
 
@@ -236,7 +236,7 @@ def finished(store, job: dict) -> dict | None:
         # failed tally is logged and never stops the case being scored or the check closing.
         try:
             store.add_replay_spend(playbook_id, used)
-        except Exception:  # noqa: BLE001 - see above
+        except Exception:
             log.exception('Could not add a replayed test to its playbook spend')
     if case and check.get('candidate') is None:  # a candidate's results say nothing about the saved instructions
         cases.add_replay(store, playbook_id, case['id'], {**result, 'version': check['version']})

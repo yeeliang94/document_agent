@@ -366,7 +366,7 @@ def preview(
             body = {'kind': 'text', 'text': text[:MAX_CHARS], 'more': len(text) > MAX_CHARS}
         else:
             body = {'kind': 'none'}
-    except Exception as error:  # noqa: BLE001 - a damaged file must not break the page; say why it cannot be shown
+    except Exception as error:
         body = {'kind': 'none', 'error': f'{type(error).__name__}: {error}'[:300]}
     return {'path': relative, 'name': path.name, 'size': path.stat().st_size, **body}
 

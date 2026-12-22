@@ -273,7 +273,7 @@ def _word_pictures(name: str, data: bytes, skipped: list[str]) -> list[Page]:
                     if max(opened.size) < SMALLEST:
                         continue
                     picture = _trimmed(opened.copy())
-            except Exception:  # noqa: BLE001 - a drawing format Pillow cannot open (EMF, WMF) is left to the agent
+            except Exception:
                 skipped.append(f'{name}, {PurePosixPath(member).name} (a picture kind the reader cannot draw)')
                 continue
             pages.append(Page(name, len(pages) + 1, picture, what='picture'))
@@ -290,23 +290,6 @@ def draw(name: str, data: bytes, skipped: list[str] | None = None) -> list[Page]
     if suffix in ('.docx', '.docm'):
         return _word_pictures(name, data, [] if skipped is None else skipped)
     return []
-
-
-def collect(zip_path: Path, files: list[dict]) -> tuple[list[Page], list[str]]:
-    """Every page to read in the packet, and the files that could not be drawn, each with why."""
-    pages, skipped = [], []
-    with zipfile.ZipFile(zip_path) as archive:
-        for entry in files:
-            suffix = PurePosixPath(entry['path']).suffix.lower()
-            if not entry.get('junk') and suffix in OTHERS:
-                skipped.append(f'{entry["path"]} ({OTHERS[suffix]})')
-            if entry.get('junk') or suffix not in DOCUMENTS:
-                continue
-            try:
-                pages += draw(entry['path'], archive.read(entry['member']), skipped)
-            except Exception as error:  # noqa: BLE001 - a damaged or locked file is the agent's to look into
-                skipped.append(f'{entry["path"]} ({type(error).__name__}: {error})'[:200])
-    return pages, skipped
 
 
 # Reading ---------------------------------------------------------------------------------------------------------------
@@ -397,85 +380,6 @@ def _kept(keep: Path, model: str, key: str) -> Path:
     return keep / name[:2] / f'{name}.json'
 
 
-async def read_all(
-    settings: Settings, pages: list[Page], keep: Path, on_progress=None, budget: int | None = None, spent_log=None
-) -> dict[str, Reading]:
-    """Read every page not read before, AT_ONCE at a time. on_progress(done, to_read, read_before) after each.
-    Once the readings have used budget tokens, the calls not yet started are not made. spent_log, a list, gets each
-    call's usage as the call returns."""
-    loop = asyncio.get_running_loop()
-    readings: dict[str, Reading] = {}
-    to_read: dict[str, Page] = {}
-    spent = 0
-    for page in pages:
-        if page.key in readings or page.key in to_read:
-            continue
-        kept = _kept(keep, settings.model, page.key)
-        if kept.exists():
-            readings[page.key] = Reading(**{**json.loads(kept.read_text(encoding='utf-8')), 'usage': {}})
-        else:
-            to_read[page.key] = page
-    before, done = len(readings), 0
-    if on_progress:
-        on_progress(0, len(to_read), before)
-    gate = asyncio.Semaphore(AT_ONCE)
-    client = settings.client()
-
-    def within_budget():  # run as each paid call takes its slot, so calls queued behind others cannot pass it early
-        if budget is not None and spent >= budget:
-            raise Spent()
-
-    def paid(usage: dict) -> None:  # counted as each call returns, so a run cut short still counts what it paid for
-        nonlocal spent
-        spent += usage['input_tokens'] + usage['output_tokens']
-        if spent_log is not None:
-            spent_log.append(usage)
-
-    async def one(key: str, page: Page):
-        nonlocal done
-        prompt = PROMPT + (WITH_TEXT.format(text=page.text) if page.text else '')
-        try:
-            response = await _call(client, settings.model, prompt, page.picture, gate, within_budget)
-            reading = _parse(response.output_text or '')
-            reading.usage = _usage(response)
-            paid(reading.usage)
-        except Spent:
-            reading = Reading(
-                '', 'not read', f"Reading stopped at its share of the run's token limit before this {page.what}."
-            )
-        except Exception as error:  # noqa: BLE001 - one page the reader cannot read is the lead's to look at
-            reading = Reading('', 'not read', f'The reader could not read this {page.what}: {type(error).__name__}.')
-        if reading.confidence != 'not read':
-            whole = True
-            if _doubt(reading):  # a page the reader is not sure of is read again, and the two compared
-                try:
-                    quarters = await loop.run_in_executor(None, _quarters, page.picture)
-                    again = await _call(client, settings.model, QUARTERS + prompt, quarters, gate, within_budget)
-                    extra = _usage(again)
-                    paid(extra)
-                    reading = _compare(reading, again.output_text or '')
-                    reading.usage = {k: v + extra[k] for k, v in reading.usage.items()}
-                except Spent:  # the first reading stands with its doubt; a later run tries the second reading again
-                    whole = False
-                    reading.unsure = (
-                        f"{reading.unsure} Not read a second time: reading's share of the token limit was used.".strip()
-                    )
-                except Exception as error:  # noqa: BLE001 - the first reading still stands, with its doubt said
-                    whole = False
-                    reading.unsure = f'{reading.unsure} A second reading failed ({type(error).__name__}).'.strip()
-            if whole:  # kept only when complete, so a later run tries the second reading again
-                record = {'text': reading.text, 'confidence': reading.confidence, 'unsure': reading.unsure}
-                with contextlib.suppress(OSError):
-                    await loop.run_in_executor(None, _write, _kept(keep, settings.model, key), record)
-        readings[key] = reading
-        done += 1
-        if on_progress:
-            on_progress(done, len(to_read), before)
-
-    await asyncio.gather(*(one(key, page) for key, page in to_read.items()))
-    return readings
-
-
 class Spent(Exception):
     """Reading's share of the run's tokens is used up."""
 
@@ -522,9 +426,9 @@ def _count_document_pages(zip_path: Path, files: list[dict]) -> int:
                                 with Image.open(io.BytesIO(docx_zip.read(media_name))) as img:
                                     if max(img.size) >= SMALLEST:
                                         total += 1
-                            except Exception:  # noqa: BLE001 - unreadable drawing skipped during draw
+                            except Exception:
                                 continue
-            except Exception:  # noqa: BLE001 - corrupt file will be recorded in skipped during draw
+            except Exception:
                 continue
     return total
 
@@ -619,7 +523,7 @@ async def read_batched(
                 reading = Reading(
                     '', 'not read', f"Reading stopped at its share of the run's token limit before this {page.what}."
                 )
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:
                 reading = Reading('', 'not read', f'The reader could not read this {page.what}: {type(error).__name__}.')
 
             if reading.confidence != 'not read':
@@ -637,7 +541,7 @@ async def read_batched(
                         reading.unsure = (
                             f"{reading.unsure} Not read a second time: reading's share of the token limit was used.".strip()
                         )
-                    except Exception as error:  # noqa: BLE001
+                    except Exception as error:
                         whole = False
                         reading.unsure = f'{reading.unsure} A second reading failed ({type(error).__name__}).'.strip()
                 if whole:
@@ -681,7 +585,7 @@ async def read_batched(
                         fut.cancel()
                         page.release()
                         return
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:
                 skipped.append(f'{entry["path"]} ({type(error).__name__}: {error})'[:200])
         if not stop_flag:
             total_est = len(all_pages)

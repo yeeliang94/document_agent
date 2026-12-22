@@ -577,7 +577,7 @@ def check_template(out, template: Path) -> TemplateCheck:
 def _open(path: Path):
     try:
         return load_workbook(path), None
-    except Exception as error:  # noqa: BLE001 - any failure to open is the finding
+    except Exception as error:
         return None, f'{path.name} does not open as an Excel workbook: {error}'
 
 
@@ -687,7 +687,7 @@ def read_map(outputs: Path) -> tuple[dict[str, dict] | None, str | None]:
         return None, f'{DOCUMENT_MAP} has not been saved yet.'
     try:
         return map_entries(json.loads(path.read_text(encoding='utf-8'))), None
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         return None, f'{DOCUMENT_MAP} is not valid JSON: {error}'
 
 
@@ -811,7 +811,7 @@ def check_figures(packet: Path, files: list[dict], claims: list[tuple[str, int, 
                             texts[page] = ' '.join(document[page - 1].get_textpage().get_text_range().lower().split())
                     finally:
                         document.close()
-            except Exception:  # noqa: BLE001 - a damaged or locked PDF is not checked here; the agent read it
+            except Exception:
                 continue
             for page, values in cited:
                 forms = [(v, value_forms(v)) for v in values]
@@ -889,7 +889,7 @@ def check_provenance(
     try:
         records = json.loads(path.read_text(encoding='utf-8'))
         assert isinstance(records, list)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return [f'{PROVENANCE} must be a JSON list of {{"file", "sheet", "rows", "sources"}} objects.'], counts
     issues, covered_rows, cited, claims = [], {}, set(), []
     paths = {f['path'] for f in files}
@@ -901,7 +901,7 @@ def check_provenance(
             raw = list(record['sources'])
             sources = [_clean(source_file(s)) for s in raw]
             key = (record['file'], record['sheet'])
-        except Exception:  # noqa: BLE001
+        except Exception:
             issues.append(f'{PROVENANCE} item {number} needs "file", "sheet", "rows" (e.g. "2-40") and "sources".')
             continue
         valid, matched = bool(sources), []
@@ -991,7 +991,7 @@ def free_form_file(path: Path) -> tuple[str | None, dict[str, set[int]]]:
             json.loads(path.read_text(encoding='utf-8-sig'))
         elif kind in ('.csv', '.txt', '.md'):
             path.read_text(encoding='utf-8-sig')
-    except Exception:  # noqa: BLE001 - whatever stops it opening, the user could not use it either
+    except Exception:
         return f'the file does not open as a {kind.lstrip(".")} file. Write it again.', {}
     return None, {}
 
@@ -1035,7 +1035,7 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
             continue
         try:
             found = work_out(path, template_faults(template) if template else frozenset())
-        except Exception:  # noqa: BLE001 - a workbook that does not open is already a deliverable problem
+        except Exception:
             continue
         totals_issues += [f'{name}: {line}' for line in found.problems]
         totals_lines += listed(name, found)
@@ -1043,7 +1043,7 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
         rows = {sheet: numbers for (book, sheet), numbers in written.items() if book == name}
         try:
             looks += [f'{name}: {line}' for line in look_warnings(path, rows, format_spec)]
-        except Exception:  # noqa: BLE001 - a look that cannot be checked is not a problem with the work
+        except Exception:
             pass
     entries, error = read_map(outputs)
     map_issues, decided = ([error], 0) if error else check_map(entries, files)

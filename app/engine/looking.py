@@ -164,7 +164,7 @@ async def look(job, file: str, sheet: str = '', part: str = '', detail: str = 'n
             items, cost = await asyncio.to_thread(_pages_items, local, label, part, detail, folder / 'as_pdf')
     except ValueError as error:
         return [ToolOutputText(text=str(error))]
-    except Exception as error:  # noqa: BLE001 - a damaged file gets a plain answer the agent can act on
+    except Exception as error:
         return [ToolOutputText(text=f'{label} could not be drawn ({type(error).__name__}: {error}'[:300] + ').')]
     job.store.event('file.looked', file=label, sheet=sheet or None, part=part or None, detail=detail,
                     pictures=len(items) - 1, tokens=cost)  # fmt: skip
@@ -174,7 +174,7 @@ async def look(job, file: str, sheet: str = '', part: str = '', detail: str = 'n
 def _last_total_row(path: Path, sheet: str) -> int | None:
     try:
         found = work_out(path)
-    except Exception:  # noqa: BLE001 - no totals to show is not a reason to show nothing
+    except Exception:
         return None
     rows = [int(re.sub(r'\D', '', t['cell'])) for t in found.totals if t['sheet'] == sheet]
     return max(rows, default=None)
@@ -194,7 +194,7 @@ def _before_finish(outputs: Path, names: list[str], sheets: dict[str, str]) -> t
             if last and last > 30:
                 above, below = AROUND_TOTAL
                 parts.append(_items(path, f'{name}, around its totals', sheet, f'{last - above}:{last + below}', 1)[:2])
-        except Exception:  # noqa: BLE001 - a picture that cannot be drawn never fails the save
+        except Exception:
             continue
         for shown, spent in parts:
             if pictures + len(shown) - 1 > MAX_PICTURES:

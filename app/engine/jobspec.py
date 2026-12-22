@@ -32,8 +32,8 @@ from pathlib import Path
 from .rules import check_format_definition, check_rule_definitions
 
 DEFAULT_ANSWER = (
-    'No further information is available right now. Make the most reasonable choice, record it in notes.md and list '
-    'it in open_questions.'
+    'No further information is available right now. Make the most reasonable choice, record it in notes.md and leave '
+    'it as a decision note when you finish.'
 )
 
 

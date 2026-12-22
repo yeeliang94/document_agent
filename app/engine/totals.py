@@ -151,8 +151,8 @@ def work_out(path: Path, known: frozenset = frozenset()) -> Totals:
             place = f'{sheet}!{get_column_letter(c)}{r}'
             try:
                 value = book.calc.result(sheet, r, c)
-                parsed = formula_calc._parse(text[1:], sheet)  # noqa: SLF001 - the calculator's own parse
-            except Exception:  # noqa: BLE001 - a formula the calculator trips on is counted, never a reason to fail
+                parsed = formula_calc._parse(text[1:], sheet)
+            except Exception:
                 out.unsupported += 1
                 out.unsupported_at.append(place)
                 continue
@@ -197,7 +197,7 @@ def _template_faults(template: Path, _changed: int) -> frozenset:
     """Worked out once per template file: every save of a run reads the same blank template."""
     try:
         found = work_out(template)
-    except Exception:  # noqa: BLE001 - a template the calculator cannot read blames nothing
+    except Exception:
         return frozenset()
     return frozenset(found.errors | found.short)
 

@@ -526,7 +526,7 @@ class Calculator:
         value = self.eval(node)
         return value.rows if isinstance(value, Range) else [[value]]
 
-    def call(self, name, args):  # noqa: C901, PLR0911, PLR0912 - one branch per Excel function
+    def call(self, name, args):
         n = len(args)
         one = lambda i: self.scalar(args[i])  # noqa: E731
         num = lambda i, default=None: _number(one(i)) if i < n else default  # noqa: E731
@@ -737,7 +737,7 @@ def shown_value(cell, typed, calc: 'Calculator', sheet: str, row: int, col: int)
         return (cell.value if cell.value is not None else typed), None
     try:
         value = calc.result(sheet, row, col)
-    except Exception:  # noqa: BLE001 - a formula the calculator cannot work out keeps its text, and never stops the preview
+    except Exception:
         return typed, None
     code = getattr(cell, 'number_format', None)
     if isinstance(value, (int, float)) and not isinstance(value, bool) and code and is_date_format(code):

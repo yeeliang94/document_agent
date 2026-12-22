@@ -6,8 +6,6 @@ import { $, icon, state } from './core.js';
 
 const STEPS = [25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400];
 const [LOWEST, HIGHEST] = [STEPS[0], STEPS[STEPS.length - 1]];
-// Kept unrounded, so the many small steps of a slow pinch add up; rounded only where it is shown.
-const clamp = (level) => Math.min(HIGHEST, Math.max(LOWEST, level));
 // Fit may go below the lowest step, so a very wide sheet or a tall page still fits whole.
 const FIT_LOWEST = 5;
 const fitClamp = (level) => Math.min(HIGHEST, Math.max(FIT_LOWEST, level));

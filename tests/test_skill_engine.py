@@ -226,7 +226,7 @@ def review_with_fake_sandbox(monkeypatch, spec, tmp_path):
     store = RunStore(tmp_path / 'runs')
     job = SimpleNamespace(
         store=store, settings=Endpoint(api_key='unused'), spec=spec, zip_parts=[spec.zip], files=[], effort='low', condense_at=0,
-        card=goal_card(spec, REMOTE, 'row'), answerer=SimpleNamespace(log=[]), review_usage=[], skills_read={}, added=[],
+        card=goal_card(spec, REMOTE, 'row'), answerer=SimpleNamespace(log=[]), notes_settled=['- note 1, "Pay": "4200"'], review_usage=[], skills_read={}, added=[],
         proof='row',
         skills_packed=engine_skills.load_skills(spec) if spec.skills else b'',
     )  # fmt: skip
@@ -240,6 +240,7 @@ def test_the_reviewer_gets_the_skills_too(tmp_path, monkeypatch):
     assert seen['run_config'] is engine.RUN_CONFIG  # the reviewer's pictures are made to fit too
     assert 'read_skill' in [getattr(t, 'name', '') for t in seen['agent'].tools]
     assert "The user's skills on the goal card apply to the deliverables" in seen['agent'].instructions
+    assert '- note 1, "Pay": "4200"' in seen['agent'].instructions  # what the person settled is not a claim to check
     assert 'a skill that was not followed' in seen['agent'].instructions and seen['max_turns'] == 22
     # Its goal card names the files where its own sandbox has them, not where the lead's kit put them.
     told = seen['agent'].instructions
@@ -355,7 +356,7 @@ def run_program(source: bytes, tmp_path, monkeypatch, name='__main__'):
     monkeypatch.setattr(engine_skills, 'RUN_LOG', str(log))
     made = engine_skills.instrument('pay', 'scripts/calc.py', source)
     scope = {'__name__': name}
-    exec(compile(made, 'calc.py', 'exec'), scope)  # noqa: S102 - the program under test
+    exec(compile(made, 'calc.py', 'exec'), scope)
     return made.decode(), scope, log.read_text() if log.exists() else ''
 
 

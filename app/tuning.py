@@ -24,6 +24,7 @@ from openai.types.shared import Reasoning
 from pydantic import BaseModel
 
 from .cleaning import clean, now
+from .files import atomic_json
 from .playbooks import MAX_TEXT, StaleVersion
 
 MAX_ASK = 2000
@@ -54,9 +55,7 @@ def _folder(store, playbook_id: str) -> Path:
 
 
 def _write(store, record: dict) -> None:
-    folder = _folder(store, record['playbook_id'])
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / f'{record["id"]}.json').write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding='utf-8')
+    atomic_json(_folder(store, record['playbook_id']) / f'{record["id"]}.json', record)
 
 
 def read(store, playbook_id: str, proposal_id: str) -> dict:
@@ -144,7 +143,7 @@ async def propose(store, endpoint, playbook_id: str, ask: str, based_on: int) ->
             raise TuningFailed('The agent returned empty instructions.')
         if len(text) > MAX_TEXT:
             raise TuningFailed(f'The rewrite came back longer than {MAX_TEXT:,} characters. Ask for something shorter.')
-    except Exception as error:  # noqa: BLE001 - every failure is recorded and told to the user the same way
+    except Exception as error:
         reason = clean(f'{type(error).__name__}: {error}')[:500]
         record.update(status='failed', error=reason, seconds=round(time.monotonic() - started, 1), attempts=attempts,
                       usage=usage, reply=reply)  # fmt: skip

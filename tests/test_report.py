@@ -57,7 +57,7 @@ def test_an_older_run_with_one_paragraph_still_reads():
 
 def test_the_agent_is_asked_for_each_part():
     fields = JobSummary.model_json_schema()['properties']
-    assert {'headline', 'done', 'decisions', 'to_check', 'open_questions'} <= set(fields)
+    assert {'headline', 'done', 'notes', 'smaller_points'} <= set(fields)
     assert 'headline' in JobSummary.model_json_schema()['required']
 
 

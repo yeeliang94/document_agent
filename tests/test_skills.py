@@ -319,7 +319,7 @@ def test_many_uploads_of_one_skill_at_once_leave_the_record_matching_the_files(t
     def one(data):
         try:
             skills.add('payroll', data)
-        except Exception as error:  # noqa: BLE001 - any failure fails the test
+        except Exception as error:
             errors.append(error)
 
     threads = [threading.Thread(target=one, args=(data,)) for data in versions]

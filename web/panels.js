@@ -4,6 +4,7 @@
 // Sizes and the hidden and folded states are kept in this browser, and a kept size that no longer fits is fitted.
 
 import { $, icon, state } from './core.js';
+import { reviewing } from './notes.js';
 
 const KEY = 'di-widths';
 const GRIP = 8; // the divider's own width, as in styles.css
@@ -52,7 +53,8 @@ function setGrip(grip, now, low, high) {
 // Called after every redraw and when the window changes size.
 export function applyWidths() {
   const app = $('.app');
-  app.classList.toggle('slim', !!kept.hidden);
+  app.classList.toggle('slim', !!kept.hidden || reviewing());
+  app.classList.toggle('reviewing', reviewing()); // the review screen takes the whole window
   if (!wide()) return;
   const side = clamp(kept.side ?? SIDE.start, SIDE.min, sideMax());
   app.style.setProperty('--side', side + 'px');
