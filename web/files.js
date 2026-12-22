@@ -391,7 +391,8 @@ function sourcesHtml({ rail, template }) {
   const kind = state.itemKind || 'item';
   const excTotal = state.workspace?.exceptions?.length || 0;
   const excOpen = state.workspace?.progress?.exceptions_open || 0;
-  const hasAttention = excTotal > 0;
+  // A run with notes lists these under its result instead (notes.js), and one still working has not weighed them yet.
+  const hasAttention = excTotal > 0 && !state.job.notes && !isActive();
   let group = state.sourceGroup;
   if (group === 'attention' && !hasAttention) group = null;
   if (group === 'items' && !grouped) group = null;
@@ -428,7 +429,7 @@ const NOTES = ':notes'; // the Agent's notes fold, kept open or shut with the fo
 function groupsHtml(job, { rail = false } = {}) {
   const outputs = (job.artifacts || []).filter((a) => !HIDDEN_OUTPUTS.includes(a.name));
   const made = outputs.filter((a) => isDeliverable(a.name));
-  const notes = outputs.filter((a) => isNote(a.name));
+  const notes = outputs.filter((a) => !isDeliverable(a.name)); // its notes and its own checks
   const template = (job.files || []).find((f) => f.role === 'template');
   // A draft is marked once, in the result card. Only a finished run has one: a run that stopped, waits for an answer
   // or is working again marks its draft here instead.
@@ -520,14 +521,16 @@ function cell(value, { spot = '', changed = false, mark = '', look = {}, css = '
   return `<td${cls ? ` class="${cls}"` : ''}${style ? ` style="${style}"` : ''}${spot ? ` data-cell="${spot}"` : ''}${title}>${mark}${before}${marked(shown)}</td>`;
 }
 
-function sheetHtml(view) {
+// `marks` is given by the review screen (notes.js): it draws the notes' own pins ({A1: html}) and what each changed
+// cell held before (`was`), in place of the comments, the row's sources and the sheet's own controls.
+function sheetHtml(view, marks = null) {
   const { data, path } = view;
-  const picks = data.row_sources && Object.keys(data.row_sources).length > 0;
-  const latest = !view.version; // an older version takes no comments and shows none: they are on the latest
+  const picks = !marks && data.row_sources && Object.keys(data.row_sources).length > 0;
+  const latest = !marks && !view.version; // an older version takes no comments and shows none: they are on the latest
   const spots = canComment() && latest;
   const changed = latest ? changedSpots(path) : new Set();
   const waiting = latest ? pinsOn(path, { sheet: data.sheet }) : [];
-  const pins = {}; // a block's pin sits on its first cell, beside any other pin there
+  const pins = { ...marks?.pins }; // a block's pin sits on its first cell, beside any other pin there
   // Sent comments keep their pin, in the colour of the code's verdict, while open and with Changes off.
   if (latest && !changesOn(view)) {
     for (const t of sentPinsOn(path, { sheet: data.sheet })) {
@@ -563,7 +566,7 @@ function sheetHtml(view) {
     return held.has(`${row},${col}`) ? 'held' : '';
   };
   const css = (data.styles || []).map(lookStyle);
-  const diff = changesOn(view)?.cells || null; // what each changed cell showed before, with Changes on
+  const diff = marks ? marks.was : changesOn(view)?.cells || null; // what each changed cell showed before, with Changes on
   const places = columnPlaces(data);
   const startRow = data.start_row || 1;
   const one = (r, i, c) => {
@@ -585,7 +588,7 @@ function sheetHtml(view) {
     });
   };
   // With "Changed rows only", the first row stays as the heading.
-  const only = changedOnly(view);
+  const only = !marks && changedOnly(view);
   const kept = (i) => !only || i === 0 || data.columns.some((c) => diff[`${c}${startRow + i}`]);
   const hidden = data.sheets.find((s) => s.name === data.sheet)?.hidden;
   const endRow = startRow + data.rows.length - 1;
@@ -596,7 +599,8 @@ function sheetHtml(view) {
           ${data.more ? `<button type="button" class="btn text small" data-preview-row="${startRow + 500}">Next 500</button>` : ''}</span>`
       : '';
   const meta = [hidden ? '<span>Hidden sheet</span>' : '', pager].filter(Boolean).join('');
-  const tabs = data.sheets.length > 1 ? tabsHtml(view) : '';
+  const own = view === state.preview; // a source beside the sheet has no sheets or rows to step through
+  const tabs = own && data.sheets.length > 1 ? tabsHtml(view) : '';
   const grid = data.rows.length
     ? `<div class="sheet-wrap"><div class="sheet"><table class="grid ${picks ? 'pick' : ''} ${commenting() ? 'spots' : ''}"><thead><tr><th></th>${data.columns.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>
         ${data.rows.map((r, i) => {
@@ -606,7 +610,7 @@ function sheetHtml(view) {
         }).join('')}
       </tbody></table></div>${tabs}</div>`
     : `<p class="empty">This sheet is empty.</p>${tabs}`;
-  return `${meta ? `<div class="meta">${meta}</div>` : ''}${grid}<div class="proof list" id="proof">${picks ? proofHtml() : ''}</div>`;
+  return `${meta && own ? `<div class="meta">${meta}</div>` : ''}${grid}${marks ? '' : `<div class="proof list" id="proof">${picks ? proofHtml() : ''}</div>`}`;
 }
 
 // The uploaded files behind the selected row of an output sheet: which of its values came from which file, and
@@ -640,21 +644,21 @@ export function proofHtml() {
   return `${head}<table class="came-from">${rows.join('')}</table>`;
 }
 
-function bodyHtml(view) {
+export function bodyHtml(view, marks = null) {
   if (view.error) return `<p class="empty problem">${esc(view.error)}</p>`;
   const data = view.data;
   if (!data) return '<p class="empty">Loading</p>';
-  if (data.kind === 'sheet') return sheetHtml(view);
+  if (data.kind === 'sheet') return sheetHtml(view, marks);
   if (data.kind === 'text') {
     // Each line can take a comment, so each is its own piece.
-    const latest = !view.version;
-    const diff = changesOn(view);
+    const latest = !marks && !view.version;
+    const diff = marks ? null : changesOn(view);
     const pins = {};
     if (latest && !diff) for (const t of sentPinsOn(view.path)) if (t.root.c.line) pins[t.root.c.line] = (pins[t.root.c.line] || '') + sentPin(t);
     if (latest) for (const c of pinsOn(view.path)) pins[c.line] = (pins[c.line] || '') + pin(c);
     const changed = latest ? changedSpots(view.path) : new Set();
     const ringLine = diff ? changeInFocus(view) : view.ring?.line ? String(view.ring.line) : null;
-    const only = changedOnly(view);
+    const only = !marks && changedOnly(view);
     // Lines the agent took out show, struck through, where they were.
     const removed = {};
     for (const r of diff?.removed || []) (removed[r.after] ||= []).push(`<span class="ln gone"><s>${esc(r.text)}</s></span>`);
@@ -689,12 +693,12 @@ function bodyHtml(view) {
     // A drawn box shows its outline, with its pin on the top-left corner.
     const area = (a, cls) => `<span class="area ${cls}" style="left:${a.x * 100}%;top:${a.y * 100}%;width:${a.w * 100}%;height:${a.h * 100}%"></span>`;
     const at = (c) => `left:${c.x * 100}%;top:${c.y * 100}%`;
-    const sent = sentPinsOn(view.path, where)
+    const sent = (marks ? [] : sentPinsOn(view.path, where))
       .filter((t) => t.root.c.x != null)
       .map((t) => sentPin(t, at(t.root.c)))
       .join('');
     const ring = view.ring && view.ring.x != null && (view.ring.page || null) === (where.page || null) && isBox(view.ring) ? area(view.ring, 'ring') : '';
-    const pins = sent + ring + pinsOn(view.path, where)
+    const pins = sent + ring + (marks ? [] : pinsOn(view.path, where))
       .map((c) => (isBox(c) ? area(c, 'held') : '') + pin(c).replace('class="pin"', `class="pin" style="${at(c)}"`))
       .join('');
     const draft = state.commentDraft;
@@ -703,7 +707,7 @@ function bodyHtml(view) {
     const shot = `<div class="shot">${view.image ? picture : '<span class="empty">Loading</span>'}</div>`;
     // Quick clicks count on from the page last asked for, not the one still showing while it loads.
     const asked = view.wanted || view.page;
-    const pager = data.kind === 'pages' && data.pages > 1
+    const pager = data.kind === 'pages' && data.pages > 1 && view === state.preview
       ? `<div class="pager"><button class="icon-btn" data-page="${asked - 1}" aria-label="Previous page" ${asked <= 1 ? 'disabled' : ''}>${icon('back')}</button>
           Page ${asked} of ${data.pages}<button class="icon-btn" data-page="${asked + 1}" aria-label="Next page" ${asked >= data.pages ? 'disabled' : ''}>${icon('chev')}</button></div>`
       : '';
@@ -885,7 +889,7 @@ export async function openFile(path, draw, { sheet = null, row = null, startRow 
   dropImage();
   const pageStart = startRow || (row && row > 500 ? Math.floor((row - 1) / 500) * 500 + 1 : 1);
   // Back to a row brings that row into view again, as it was when the person left it.
-  const view = { path, data: null, page: 1, image: null, error: '', back, found, hits: null, changes: null, version, ring: ring && { ...ring, jump: true }, rowJump: Boolean(row), seen: version ? undefined : versionsOf(path)[0]?.number };
+  const view = { path, data: null, page: 1, image: null, error: '', back, found, hits: null, changes: null, version, ring: ring && { ...ring, jump: true }, rowJump: Boolean(row), seen: version ? undefined : newestOf(path) };
   state.menu = null;
   if (state.open !== path) resetZoom();
   state.open = path;
@@ -929,13 +933,16 @@ export function backFile(draw) {
 
 const versionOf = (view) => (view.version ? `&version=${view.version}` : '');
 
+// What tells one save of an output from the next: its version, or when it was written if no version was kept.
+const newestOf = (path) => versionsOf(path)[0]?.number || state.job?.artifacts?.find((a) => a.path === path)?.modified;
+
 // An output open at its latest version is fetched again when the run saves a newer one, so the panel never shows an
 // older version's contents under the newer version's label. The sheet and page on show stay; a workbook or text file
 // is swapped in place, so it is not closed or blanked while the new contents load.
 export async function freshenOpenFile(draw) {
   const view = state.preview;
   if (!view?.data || view.error || view.version || !String(view.path).startsWith('outputs/')) return;
-  const newest = versionsOf(view.path)[0]?.number;
+  const newest = newestOf(view.path);
   if (!newest || newest === view.seen) return; // seen: the version it was opened at, or last fetched
   if (view.data.kind === 'pages' || view.data.kind === 'image') {
     return openFile(view.path, draw, { sheet: view.data.sheet || null, back: view.back, page: view.page });

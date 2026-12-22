@@ -21,7 +21,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from .. import clients, feedback, lessons, plain_errors, preview
+from .. import clients, feedback, lessons, notes, plain_errors, preview
 from ..jobstatus import FINISHED, stop_status
 from ..modules import MODULE_LABELS
 from ..store import clean
@@ -111,6 +111,7 @@ MESSAGES = {
     'question.asked': lambda d: f'Question for you: {d.get("question")}',
     'question.answered': lambda d: 'Answer received',
     'review.started': lambda d: 'An independent reviewer is checking the result',
+    'review.failed': lambda d: 'The second-agent review could not finish; the result had only the automatic checks',
     'review.skipped': lambda d: f'No review: {d.get("reason")}',
     'review.finished': lambda d: f'The reviewer finished: {d.get("verdict")}, {count(d.get("doubts"), "doubt")}',
     'skill.read': lambda d: f'Reading skill {d.get("skill")}' if d.get('first') else None,  # once per skill
@@ -135,12 +136,16 @@ MESSAGES = {
     # No size: one reply can grow past the limit by itself, so the size it started at says little.
     'history.condensed': lambda d: 'Condensed the older conversation to keep it small',
     'model.retry': lambda d: 'OpenAI dropped a reply; carrying on',
+    'report.unreadable': lambda d: "The agent's report could not be read; asking for it again",
+    'sandbox.lost': lambda d: "The agent's workspace was lost; opening a new one from the last saved work",
+    'sandbox.replaced': lambda d: f'Opened a new workspace in {d.get("seconds")} s; carrying on',
+    'outputs.not_taken': lambda d: 'A script was cut off part way, so its unfinished changes were not saved',
     'model.item_refused': lambda d: (
         'OpenAI could not find an earlier sandbox step; it is sent as a note and the run carries on'
     ),
+    'model.refused': lambda d: 'The AI service refused to carry on; saved work is kept',
     'model.unavailable': lambda d: 'The AI service stopped answering; saved work is kept',
     'outputs.versioned': lambda d: f'Kept version {d.get("number")}: {d.get("description")}',
-    'output.looked': lambda d: f'Looking at {d.get("file")} as Excel shows it',  # run records from before look_at_file
     'file.looked': lambda d: f'Looking at {d.get("file")}',
     # Kept in the Technical log; the run itself shows no thinking then, and the Settings page says why that can be.
     'thinking.refused': lambda d: (
@@ -155,9 +160,10 @@ MESSAGES = {
     ),
 }
 WARNINGS = {'limit.near', 'tool.failed', 'scans.failed', 'scout.failed', 'sandbox.keepalive_failed', 'model.unavailable',
-            'thinking.refused', 'condense.refused', 'model.no_answer'}  # fmt: skip
+            'thinking.refused', 'condense.refused', 'model.no_answer', 'model.refused', 'review.failed',
+            'outputs.not_taken'}  # fmt: skip
 # Tools whose work the feed already says in its own words (a save, a look at a file, the plan), so "Using ..." is not.
-OWN_LINE = {'update_plan', 'save_outputs', 'look_at_file', 'look_at_output', 'ask_about_page'}
+OWN_LINE = {'update_plan', 'save_outputs', 'look_at_file', 'ask_about_page'}
 STAGE_NAMES = {'reading': 'Reading files', 'filling': 'Filling in', 'checking': 'Checking'}
 # The steps before the agent starts, which the run screen lists with how far each has got (web/startup.js).
 SETTING_UP = {'run.started', 'sandbox.opening', 'sandbox.opened', 'sandbox.reused', 'scans.reading', 'scans.read',
@@ -229,7 +235,7 @@ def picture_of(path: Path) -> dict | None:
                 image.convert('RGB').save(out, 'JPEG', quality=85)
                 kind = 'image/jpeg'
         return {'name': path.name, 'data': out.getvalue(), 'type': kind}
-    except Exception:  # noqa: BLE001 - a picture that does not open is still in the packet for the agent to read
+    except Exception:
         return None
 
 
@@ -328,7 +334,7 @@ class AppControl(Control):
         """After comments, tell the agent what its save changed where they asked and what else changed."""
         try:
             report = feedback.change_report(self.store, self.job_id)
-        except Exception as error:  # noqa: BLE001 - say so to the agent; its save worked
+        except Exception as error:
             return {
                 'comment_changes': {
                     'unavailable': f'The comparison could not be made ({type(error).__name__}: {error}).'
@@ -499,9 +505,9 @@ def resume_card(store, job: dict, new: list[str] = ()) -> str | None:
     check = last.get('final_check') or {}
     if check.get('issues'):
         parts.append('The last check listed:\n' + '\n'.join(f'- {i}' for i in some_issues(check['issues'], total=check.get('issue_count'))))
-    notes = root / 'outputs' / 'notes.md'
-    if notes.exists():
-        parts.append('Your notes so far:\n' + notes.read_text(encoding='utf-8', errors='replace')[:NOTES_LIMIT])
+    own_notes = root / 'outputs' / 'notes.md'
+    if own_notes.exists():
+        parts.append('Your notes so far:\n' + own_notes.read_text(encoding='utf-8', errors='replace')[:NOTES_LIMIT])
     steps = (job.get('plan') or {}).get('steps')
     if steps:
         parts.append(
@@ -528,7 +534,9 @@ def why_stopped(last: dict) -> str:
     if cut in ('turns', 'tokens', 'time'):
         return f', because it reached a limit ({error or cut})'
     if cut == 'service':
-        return ', because the AI service stopped answering'
+        return ', because its sandbox expired' if 'sandbox' in (error or '') else ', because the AI service stopped answering'
+    if cut == 'report':
+        return ', because its final report could not be read; its files are as it left them'
     if status == 'waiting':
         return ', because it was waiting for an answer to its question'
     if status == 'paused':
@@ -566,6 +574,7 @@ def _still_holds(job: dict, new, fresh: bool = False) -> list[str]:
             "Questions you asked and the user's answers, numbered as a row that rests on one cites it "
             '({"question": n}):\n' + '\n'.join(_asked(q, n) for n, q in enumerate(asked, 1))
         )
+    parts += notes.card(job)
     if new and fresh:
         parts.append('New from the user since that run ended. Take it into account as you do the job:\n' + '\n'.join(new))
     elif new:
@@ -823,6 +832,7 @@ class SandboxEngine:
                 timeout_seconds=options['time_limit_minutes'] * 60,
                 thinking=options['thinking_summaries'],
                 plan=None if job.get('start_over') or job.get('resume_from') else (job.get('plan') or {}).get('steps'),
+                notes_settled=notes.settled(job),
                 rules_held_before=job.get('rules_held') if resume and not job.get('start_over') else None,  # as read before run() cleared it
                 # A follow-up carries on in the sandbox the last run left open, unless the user set the work aside.
                 warm_key=spec.id,
@@ -854,7 +864,7 @@ class SandboxEngine:
         summary = (final_report or {}).get('headline', '')
         if (final_report or {}).get('to_check'):
             summary += ' Check before sending: ' + ' '.join(final_report['to_check'])
-        unresolved = (record.get('summary') or {}).get('open_questions', [])
+        unresolved = (record.get('summary') or {}).get('open_questions', [])  # runs from before notes
         status = {
             'complete': 'completed',  # run_job already turns a complete claim with failing checks into partial
             'partial': 'partial',
@@ -864,6 +874,13 @@ class SandboxEngine:
         }.get(record['status'], 'failed')
         if waiting:
             status = 'waiting'
+        artifacts = self.artifacts(job_id, status == 'completed')
+        try:
+            found = notes.read(store.path(job_id), [a['path'] for a in artifacts], record.get('summary'))
+        except Exception as fault:
+            found = None
+            store.event(job_id, 'notes.failed', f'The notes could not be kept ({type(fault).__name__}).', type='job',
+                        level='WARN', error=str(fault))  # fmt: skip
         raw = clean(record.get('error') or '') or None  # kept for the Technical log
         error = plain_errors.sentence(raw)
         added = error if status == 'partial' and error else ''
@@ -884,6 +901,7 @@ class SandboxEngine:
                 'summary': check.get('summary') or {},
                 'reviews': len(reviews),
                 'doubts': sum(len(r.get('doubts') or []) for r in reviews),
+                'review_failed': bool(record.get('review_failed')),
             }
             if check
             else None,
@@ -891,8 +909,8 @@ class SandboxEngine:
             # Why a partly done run stopped, in a sentence, for its report on the run screen.
             'stopped_because': error if status == 'partial' else None,
             'error_detail': raw,
-            'cut_short': record.get('cut_short'),  # turns, tokens, day, time or service: the agent did not finish
-            'artifacts': self.artifacts(job_id, status == 'completed'),
+            'cut_short': record.get('cut_short'),  # turns, tokens, day, time, service or report: the agent did not finish
+            'artifacts': artifacts,
             'summary': summary,
             # None for a run that ended without one; older runs have only the summary. Lines to keep for a client are
             # offered once per run: a run continued after they were saved or put away does not offer them again.
@@ -910,6 +928,12 @@ class SandboxEngine:
             # A cancel the run did not see in time still wins; nothing the run reports overrides it.
             final['status'] = 'cancelled' if job['status'] == 'cancelled' else status
             job.update(updates, status=final['status'])
+            # A run parked on a question has not finished: its notes come with its result.
+            if found is not None and final['status'] in FINISHED:
+                notes.merge(job, found)
+                if open_now := len(notes.unanswered(job)):
+                    final['summary'] = f'{summary} {open_now} note{"" if open_now == 1 else "s"} to review.'.strip()
+                    job['summary'] = final['summary']
             # Where a run started from is said once, by a run that got going: one paused before its agent started
             # leaves it for the run that continues it.
             if record['status'] != 'failed' and record.get('agent_started', True):
@@ -930,7 +954,7 @@ class SandboxEngine:
         if record['status'] in ('complete', 'partial') and not waiting:
             try:
                 feedback.close_rounds(store, job_id)
-            except Exception as error:  # noqa: BLE001 - a report that cannot be made never changes how the run ended
+            except Exception as error:
                 message = f'The report on your comments could not be made ({type(error).__name__}).'
                 store.event(job_id, 'feedback.report_failed', message, type='job', level='WARN', error=str(error))
         store.mutate(job_id, apply)
@@ -944,7 +968,7 @@ class SandboxEngine:
             outcome = 'failed'
         try:
             lessons.settle(store, job_id, outcome)
-        except Exception as error:  # noqa: BLE001 - a lesson that cannot be kept never changes how the run ended
+        except Exception as error:
             message = f'What the agent learned could not be kept ({type(error).__name__}).'
             store.event(job_id, 'lesson.failed', message, type='job', level='WARN', error=str(error))
         level = 'ERROR' if final['status'] == 'failed' else 'INFO'

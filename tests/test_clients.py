@@ -45,7 +45,7 @@ def test_a_client_keeps_its_notes_as_versions_and_an_earlier_one_can_be_restored
         ]
         assert client.patch(f'/api/clients/{acme}', json={'name': 'Acme Sdn Bhd'}).json()['name'] == 'Acme Sdn Bhd'
         assert [c['name'] for c in client.get('/api/clients').json()] == ['Acme Sdn Bhd']
-        assert [e['name'] for e in client.get(f'/api/clients/{acme}/events').json()][0] == 'client.renamed'
+        assert [e['name'] for e in client.app.state.store.clients.recent(acme)][0] == 'client.renamed'
         assert client.get('/api/clients/nobody').status_code == 404
 
 

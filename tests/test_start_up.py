@@ -187,13 +187,12 @@ def test_a_start_over_or_chosen_version_survives_a_run_paused_before_its_agent_s
 def test_scan_reading_paid_for_before_a_pause_is_counted(monkeypatch, tmp_path):
     control = Asks()
 
-    async def read_all(settings, pages, keep, on_progress=None, budget=None, spent_log=None):
+    async def read_batched(settings, zip_path, files, keep, on_progress=None, budget=None, spent_log=None):
         spent_log.append({'requests': 1, 'input_tokens': 900, 'cached_input_tokens': 0, 'output_tokens': 100})
         control.asked = 'paused'
         await asyncio.sleep(60)
 
-    monkeypatch.setattr(engine.reader, 'collect', lambda zip_path, files: (['a page'], []))
-    monkeypatch.setattr(engine.reader, 'read_all', read_all)
+    monkeypatch.setattr(engine.reader, 'read_batched', read_batched)
     store, held, took = run(monkeypatch, tmp_path, box=FakeBox, control=control)
     assert store.record['status'] == 'paused' and store.record['usage']['readers'][0]['input_tokens'] == 900
 

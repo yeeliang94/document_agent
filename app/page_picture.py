@@ -258,7 +258,7 @@ def _with_word(source: Path, target: Path) -> None:
 def _word_installed() -> bool:
     if platform.system() != 'Windows':
         return False
-    import winreg  # noqa: PLC0415 - Windows only
+    import winreg
 
     try:
         winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r'Word.Application\CLSID'))

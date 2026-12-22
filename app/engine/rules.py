@@ -44,7 +44,7 @@ def blank(value) -> bool:
 def stored(ws) -> list:
     """The cells a sheet really holds. Walking the sheet's whole rectangle instead visits millions of empty cells
     when one far-away cell carries only formatting."""
-    return list(ws._cells.values())  # noqa: SLF001 - openpyxl has no public list of stored cells
+    return list(ws._cells.values())
 
 
 def filled_rows(ws) -> dict[int, dict[int, object]]:

@@ -479,7 +479,7 @@ def test_a_slow_scout_is_cut_off_and_the_rest_still_return(tmp_path, monkeypatch
     monkeypatch.setattr(agent_module, 'SCOUT_TIMEOUT_SECONDS', 0.2)
     files = [{'path': 'slow/a.csv'}, {'path': 'fast/b.csv'}]
     job = SimpleNamespace(files=files, max_scouts=8, scouts_started=0, store=RunStore(tmp_path), usage=[],
-                          scout_usage=[], review_usage=[], max_tokens=10_000)  # fmt: skip
+                          scout_usage=[], review_usage=[], reader_usage=[], max_tokens=10_000)  # fmt: skip
     out = asyncio.run(agent_module.scout_many(job, ['slow', 'fast'], ''))
     assert out[0]['folder'] == 'slow' and 'took over 0.2 s' in out[0]['error']
     assert out[1] == {'folder': 'fast', 'files': []}
@@ -635,9 +635,10 @@ class StopAfter(SimpleNamespace):
 
 
 def _drive_job(tmp_path, **limits):
-    defaults = dict(usage=[], scout_usage=[], review_usage=[], turns_used=0, max_turns=60, files=[],
+    defaults = dict(usage=[], scout_usage=[], review_usage=[], reader_usage=[], turns_used=0, max_turns=60, files=[],
                     max_tokens=10_000, tools_running=[], warned=set(), clock=None, time_limit=0,
-                    store=RunStore(tmp_path / 'progress'), calls=0, stage='reading', waits=0)  # fmt: skip
+                    store=RunStore(tmp_path / 'progress'), calls=0, stage='reading', waits=0,
+                    settings=Settings(api_key='k'))  # fmt: skip
     return SimpleNamespace(**{**defaults, **limits})
 
 
@@ -843,15 +844,12 @@ class FakeSandbox:
 
 
 def _run_with_fakes(tmp_path, monkeypatch, box, drive, review=None, context='', **options):
-    import contextlib
-
     import app.engine.agent as engine
 
-    @contextlib.asynccontextmanager
-    async def opened(*_, **__):
-        yield box
+    async def created(*_, **__):
+        return box
 
-    monkeypatch.setattr(engine.Sandbox, 'open', opened)
+    monkeypatch.setattr(engine.Sandbox, 'create', created)
     monkeypatch.setattr(engine, '_drive', drive)
     if review:
         monkeypatch.setattr(engine, 'review', review)
@@ -952,11 +950,15 @@ def test_a_dropped_reply_is_retried_from_the_finished_items(tmp_path, monkeypatc
     result = asyncio.run(engine._drive(None, 'go', _drive_job(tmp_path), store, print, StopAfter(stop=None)))
     assert result.final_output.status == 'complete' and prompts[1] == [{'role': 'user', 'content': 'so far'}]
     assert (store.dir / 'events.jsonl').read_text(encoding='utf-8').count('model.retry') == 2
-    assert waits == [2, 10]  # a longer pause each time, so a busy service is given room
-    streams[:] = [Dropping()] * 4
+    assert waits == [2, 2]  # each reply got somewhere before it dropped, so the count starts afresh
+
+    class Stuck(Dropping):
+        new_items = []
+
+    streams[:] = [Stuck(), Stuck(), Stuck(), Stuck()]
     with pytest.raises(APIError):  # three retries, then the error stands
         asyncio.run(engine._drive(None, 'go', _drive_job(tmp_path), store, print, StopAfter(stop=None)))
-    assert waits[2:] == [2, 10, 30]
+    assert waits[2:] == [2, 10, 30]  # a longer pause each time, so a busy service is given room
 
     class Refused(Dropping):
         async def stream_events(self):
@@ -1082,7 +1084,7 @@ def test_no_scout_starts_once_the_token_limit_is_used_up(tmp_path):
     live = SimpleNamespace(requests=1, input_tokens=9_000, output_tokens=1_001, input_tokens_details=None,
                            output_tokens_details=None)  # fmt: skip
     job = SimpleNamespace(files=[{'path': 'a/b.csv'}], max_scouts=8, scouts_started=0, store=RunStore(tmp_path),
-                          usage=[], scout_usage=[], review_usage=[], max_tokens=10_000)  # fmt: skip
+                          usage=[], scout_usage=[], review_usage=[], reader_usage=[], max_tokens=10_000)  # fmt: skip
     out = asyncio.run(agent_module.scout_many(job, ['a'], '', live))
     assert 'token limit' in out[0]['error'] and job.scouts_started == 0
 

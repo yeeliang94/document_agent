@@ -130,7 +130,7 @@ class Runner:
                     self.pending.pop(playbook_id, None)
         except asyncio.CancelledError:
             raise
-        except Exception as error:  # noqa: BLE001 - a failed follow-up never touches the saved version
+        except Exception as error:
             self.store.playbooks.event(playbook_id, 'check.not_started', 'The tests could not be reviewed or replayed', 'WARN',
                                        reason=clean(f'{type(error).__name__}: {error}')[:300])  # fmt: skip
 
@@ -191,7 +191,7 @@ class Runner:
                 await self.next_job()
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 - see above
+            except Exception:
                 log.exception('The run queue hit a fault; it carries on with the next job')
                 await asyncio.sleep(1)
 
@@ -246,7 +246,7 @@ class Runner:
             await self.resume_if_answered(job_id)
             try:
                 await self.replay_ended(job_id)
-            except Exception as error:  # noqa: BLE001 - scoring a replay never stops the queue
+            except Exception as error:
                 self.store.event(
                     job_id, 'replay.not_scored', clean(f'{type(error).__name__}: {error}'), level='WARN', type='job'
                 )

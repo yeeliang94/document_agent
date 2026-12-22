@@ -1,6 +1,6 @@
 # Implementation Plan: A steadier agent, clearer runs, and client notes
 
-**Overall Progress:** `93%` (71 of 76 steps) (Phases 1-11 and 14-20 done; Phase 12 built, Step 40 gateway timing/cost left; Phase 13 KIV/paused)
+**Overall Progress:** `94%` (81 of 86 steps) (Phases 1-11 and 14-21 done; Phase 12 built, Step 40 gateway timing/cost left; Phase 13 KIV/paused)
 **Builds on:** `docs/PLAN.md` and `docs/PLAN-NEXT.md` (both built), and the chat-and-zoom branch (PR yeeliang94/document_agent#1)
 **Design reference:** `prototype/improvements/index.html`, six batches, and `prototype/comment-answers/index.html`, batch 7, both on the `prototypes` branch (there is no PRD)
 **Last Updated:** 2026-12-14
@@ -459,6 +459,17 @@ Asked 10 Dec 2026: cut the wait from upload to answer without lowering answer qu
 - [x] 🟩 **Step 77: Thinking depth stays at medium.** Tried live at low on the same three packets: 25 to 45% faster, but the payment journal missed rows (81% of rows found, against 100%) and the consolidation got a third of its file decisions wrong. One run each.
 
 Not done, for the owner to decide: sending the files to the workspace while the goal is still being typed (saves most of the remaining start-up wait; costs a workspace for each draft that is abandoned, and reads scans before Start is pressed). Needs a prototype.
+
+### Phase 21: The agent points at what it is unsure of (prototype approved 2026-12-14)
+
+The long report at the end of a run is hard to act on. Each point the person should look at becomes a note pinned to its cell, with the source beside it and the answers to pick from. Their answers go back as one round of comments (Phase 9), so the agent reworks the file and says what it changed. Prototype: `docs/local/prototypes/agent-notes/` (not in git).
+
+- [x] 🟩 **Step 78: The agent ends with notes, not lists.** A note is a question, a decision or a blank to fill in, each once, on its output cell, with up to two sources. Smaller points are one line each. The app checks every spot; a note it cannot place is kept without a pin. Notes replace "Decisions", "Still open" and "Check before you send", which could say the same thing twice. Older runs keep their report.
+- [x] 🟩 **Step 79: Answers are kept, and changes are sent together.** Confirming what the file holds sends nothing. Any other answer waits until the person sends them all as one round. Settled answers are given to every later run, so the agent does not ask again. A note nobody answered stays until it is answered or the agent says it no longer applies.
+- [x] 🟩 **Step 80: The review screen.** Notes on the left, the sheet with the note on its cell in the middle, the source on the right. The run page shows the headline, the notes and the file.
+- [x] 🟩 **Step 81: "Needs attention" goes.** For runs with notes, what the app found in the files (hard-to-read pages, copies) folds under the notes instead.
+  - **Verify:** tests for each step; every state opened in a browser at 1440 and 1280 wide; one live run, after telling the owner what it costs.
+  - **Checked (2026-12-14):** tests for each step; every state opened at 1440 and 1280 against a pretend agent; one live job on eight made-up files. The agent left four notes, all on real cells; two answers went back as one round, and it changed both spots and the total and replied to each. It had put an invoice it left out among the smaller points, so the briefing now asks for a note on anything left out; that wording has not been tried live yet. A second agent then tested the screens and Codex reviewed the code; what they found was fixed and checked again at 1280 against the pretend agent.
 
 ## Risks
 

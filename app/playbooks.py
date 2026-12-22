@@ -9,7 +9,7 @@ from __future__ import annotations
 from .cleaning import now
 from .modules import DEFAULT_CONTEXT, MODULE_LABELS
 from .skills import Skills
-from .versioned import MAX_NAME, MAX_TEXT, SOURCES, StaleVersion, Versioned  # noqa: F401 - imported from here too
+from .versioned import MAX_NAME, MAX_TEXT, StaleVersion, Versioned  # noqa: F401 - imported from here too
 
 
 class Playbooks(Versioned):

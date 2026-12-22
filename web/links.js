@@ -21,7 +21,7 @@ function current() {
 
 // One text as HTML, with each link found in it as a button. Until the server has answered, the text is plain.
 export function linked(text) {
-  const shown = String(text ?? '');
+  const shown = String(text ?? '').replace(/`([^`]+)`/g, '$1'); // the screen makes the links itself, so the agent's marks go
   const found = current().found[shown];
   if (found === undefined) {
     if (shown.trim() && state.job) wanted.add(shown);

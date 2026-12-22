@@ -75,12 +75,6 @@ body {
   background: var(--scroll-hover);
   background-clip: padding-box;
 }
-@supports not selector(::-webkit-scrollbar) {
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: #d4d4d8 transparent;
-  }
-}
 button,
 input,
 select,
@@ -3190,18 +3184,6 @@ dialog > h3 {
     padding: 16px;
   }
 }
-@media (max-width: 560px) {
-  .live-line .file {
-    display: none;
-  }
-  .detail {
-    grid-template-columns: 1fr;
-    gap: 4px;
-  }
-  .detail dd + dt {
-    margin-top: 8px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -3668,11 +3650,6 @@ button.chip:hover {
   }
   .files-head h2 {
     min-width: 32px;
-  }
-}
-@media (max-width: 560px) {
-  .files-head .zoom {
-    display: none;
   }
 }
 
@@ -5139,13 +5116,6 @@ dialog,
   min-height: auto;
 }
 
-/* Document preview mat for crisp page separation */
-.page-wrap {
-  background: var(--desk);
-  padding: 16px;
-  border-radius: 6px;
-}
-.page-img,
 .doc {
   background: var(--bg);
   border: 1px solid var(--edge);
@@ -5294,4 +5264,449 @@ dialog,
   align-items: center;
   gap: 8px;
   font-variant-numeric: tabular-nums;
+}
+
+/* The agent's notes (notes.js): the list under a run's headline, and the review screen that puts each on its cell. */
+.notecard {
+  gap: 8px;
+}
+.notecard .top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 28px;
+}
+.nrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 4px;
+  text-align: left;
+  transition: background 0.15s;
+}
+.nrow:hover {
+  background: var(--hover-grey);
+}
+.nrow .t,
+.nrow .r {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nrow .t {
+  flex: 1;
+  min-width: 0;
+}
+.nrow .r {
+  max-width: 45%;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.npin {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: var(--fs-4);
+  font-weight: 600;
+  line-height: 1;
+  flex: none;
+}
+.npin.did {
+  background: var(--grey-bg);
+  color: var(--text);
+}
+/* No cell to sit on */
+.npin.off {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--edge-ctrl);
+}
+.nitem.on .npin.did {
+  background: var(--bg);
+}
+.npin svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+.note-folds:empty {
+  display: none;
+}
+.small-points {
+  margin: 0;
+  padding: 4px 0 8px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.small-points .file {
+  color: var(--text);
+  text-align: left;
+}
+.small-points .file:hover {
+  text-decoration: underline;
+}
+
+.app.reviewing {
+  grid-template-columns: 0 0 minmax(0, 1fr);
+}
+.app.reviewing .grip {
+  visibility: hidden; /* it keeps its column, so the screen beside it stays in place */
+}
+.app.reviewing .side-show {
+  display: none;
+}
+.rv {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.rv-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 20px 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.rv-head h1 {
+  flex: 1;
+  min-width: 0;
+  line-height: 32px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-cols {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 288px minmax(0, 1fr) clamp(304px, 26vw, 440px);
+}
+.rv-cols.nosrc {
+  grid-template-columns: 288px minmax(0, 1fr);
+}
+.rv-cols.bare {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rv-cols.nosrc .rv-src,
+.rv-cols.bare .rv-src,
+.rv-cols.bare .rv-rail {
+  display: none;
+}
+.rv-rail {
+  background: var(--side);
+  border-right: 1px solid var(--edge);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.rv-list {
+  flex: 1;
+  overflow: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.rv-list h3 {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+}
+.nitem {
+  position: relative;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 8px;
+  border-radius: 4px;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 8px;
+  transition: background 0.15s;
+}
+.nitem:not(.open):hover,
+.nitem.on {
+  background: var(--grey-bg);
+}
+.nitem > [data-note] {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+/* The whole row opens its note; Undo sits above that. */
+.nitem > [data-note]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.nitem .btn {
+  position: relative;
+}
+.nitem.open {
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--edge-ctrl);
+  border-radius: 6px;
+  margin-block: 4px;
+}
+.nitem h4 {
+  margin: 0 0 4px;
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nsaid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nsaid > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nsaid > span + span {
+  flex: none;
+}
+.nsaid .btn {
+  flex: none;
+  margin-right: -8px;
+}
+.nitem:not(.open) > .nsaid {
+  grid-column: 2;
+  color: var(--muted);
+}
+.nitem:not(.open) > .nsaid > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nitem:not(.open) > .nsaid .btn {
+  min-height: 24px;
+  padding: 0 8px;
+}
+.rv-foot {
+  border-top: 1px solid var(--edge);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rv-foot .btn {
+  width: 100%;
+}
+.rv-foot .count {
+  color: var(--muted);
+}
+.rv-foot .notice {
+  margin: 0;
+  width: 100%;
+  max-width: none;
+}
+.rv-mid {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+/* The space round the sheet is inside what scrolls, so its headings and row numbers stay at the pane's edge. */
+#rv-sheet {
+  padding: 16px 20px 24px;
+  width: max-content;
+  min-width: 100%;
+}
+.rv-mid .sheet-wrap {
+  overflow: visible;
+  width: max-content;
+  min-width: 100%;
+}
+.rv-mid .sheet {
+  overflow: visible;
+}
+.rv-mid .grid td,
+.rv-mid .grid th {
+  padding: 0 8px;
+  height: 36px;
+  max-width: 200px;
+}
+.rv-mid .grid .npin {
+  margin-right: 8px;
+  vertical-align: middle;
+}
+.rv-mid .grid s.was {
+  margin-right: 8px;
+}
+.callout {
+  position: absolute;
+  width: 344px;
+  background: var(--bg);
+  border: 1px solid var(--edge-ctrl);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  padding: 16px;
+  z-index: 5;
+}
+.callout::before {
+  content: '';
+  position: absolute;
+  right: 24px;
+  top: -6px;
+  width: 10px;
+  height: 10px;
+  background: var(--bg);
+  border: 1px solid var(--edge-ctrl);
+  border-width: 1px 0 0 1px;
+  transform: rotate(45deg);
+}
+.callout.above::before {
+  top: auto;
+  bottom: -6px;
+  border-width: 0 1px 1px 0;
+}
+.callout.left::before {
+  right: auto;
+  left: 24px;
+}
+.nbody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.nbody h2 {
+  font-size: var(--fs-3);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.nbody .words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.nbody .opts {
+  gap: 4px;
+}
+.nbody .opt {
+  border: 1px solid var(--edge-ctrl);
+  border-radius: 4px;
+  padding: 4px 8px;
+  min-height: 36px;
+  gap: 8px;
+}
+.nbody .opt:hover:not(:disabled) {
+  background: var(--panel);
+}
+.nbody .opt kbd {
+  width: 20px;
+  height: 20px;
+  line-height: 20px;
+  border-radius: 4px;
+}
+.nbody form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.nbody textarea {
+  width: 100%;
+  min-height: 72px;
+  border: 1px solid var(--edge-ctrl);
+  border-radius: 4px;
+  padding: 8px;
+  background: var(--bg);
+  resize: none;
+  display: block;
+}
+.nbody textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.nbody form .line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--muted);
+}
+.nbody .ends {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.walk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -8px -8px;
+}
+.walk > span:last-child {
+  display: flex;
+}
+.walk .count {
+  color: var(--muted);
+  padding-left: 8px;
+}
+.walk .icon-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.rv-src {
+  background: var(--desk);
+  border-left: 1px solid var(--edge);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.rv-srchead {
+  padding: 16px 20px 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--edge);
+}
+.rv-srchead.one {
+  padding-bottom: 16px;
+}
+.rv-srchead .fname,
+.rv-srchead .group-by button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-srchead .group-by {
+  border-bottom: 0;
+  margin: 0;
+}
+.rv-page {
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rv-page .sheet-wrap,
+.rv-page .shot {
+  flex: none;
+}
+.rv-page .doc {
+  padding: 16px;
 }

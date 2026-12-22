@@ -13,7 +13,7 @@ import hashlib
 import io
 import re
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 from PIL import Image
 
@@ -50,7 +50,7 @@ def _check_bytes(path: str, data: bytes) -> dict:
 
             with preview.PDF_LOCK, pdfium.PdfDocument(data) as doc:
                 info['pages'] = len(doc)
-        except Exception as error:  # noqa: BLE001 - corrupt or encrypted PDF
+        except Exception as error:
             msg = str(error).lower()
             if 'password' in msg or 'encrypt' in msg:
                 info['status'] = 'password_protected'
@@ -74,7 +74,7 @@ def _check_bytes(path: str, data: bytes) -> dict:
         except Image.DecompressionBombError:
             # Very large high-resolution scan; readable, not corrupt.
             pass
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             info['status'] = 'unreadable'
             info['issue'] = f'Image could not be opened ({type(error).__name__}).'
     return info
@@ -164,7 +164,7 @@ def _expand_zip(
             except RuntimeError as error:
                 issues.append({'path': member_path, 'kind': 'password_protected', 'reason': str(error)})
                 continue
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:
                 issues.append({'path': member_path, 'kind': 'unreadable', 'reason': f'Could not unpack ({type(error).__name__}).'})
                 continue
             if PurePosixPath(member_path).suffix.lower() == '.zip':
@@ -314,33 +314,4 @@ def inspect_uploads(items: list[tuple[str, bytes]], max_files: int = 2000, max_b
     if over_bytes:
         extra = f' ({over_bytes} extra files skipped)' if over_bytes > 1 else ''
         issues.append({'path': first_over_bytes, 'kind': 'limit', 'reason': f'Upload exceeds the expanded upload size limit{extra}.'})
-    return _summarise(records, issues)
-
-
-def inspect_job(root: Path, manifest: list[dict]) -> dict:
-    """Build the same intake overview for a job whose input files are already stored under root/inputs/."""
-    records: list[dict] = []
-    issues: list[dict] = []
-    for entry in manifest:
-        if entry.get('role') != 'inputs':
-            continue
-        rel = entry['path']
-        try:
-            full = file_rules.within(root, rel)
-            data = full.read_bytes()
-        except Exception as error:  # noqa: BLE001
-            issues.append({'path': rel, 'kind': 'unreadable', 'reason': f'File could not be read ({type(error).__name__}).'})
-            continue
-        checked = _check_bytes(rel, data)
-        records.append(
-            {
-                'path': rel,
-                'name': PurePosixPath(rel).name,
-                'folder': _folder_of(rel),
-                'size': entry.get('size', len(data)),
-                'sha256': entry.get('sha256') or hashlib.sha256(data).hexdigest(),
-                'from_zip': None,
-                **checked,
-            }
-        )
     return _summarise(records, issues)

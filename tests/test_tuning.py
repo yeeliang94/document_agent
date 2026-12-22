@@ -81,7 +81,7 @@ def test_a_proposal_is_returned_and_recorded_but_nothing_is_saved(tmp_path, monk
         assert (book['version'], book['text']) == (1, DEFAULT_CONTEXT['payroll'])
         # The record sits beside the playbook, and the activity log tells the story.
         kept = json.loads((tmp_path / 'playbooks' / 'payroll' / 'tuning' / f'{record["id"]}.json').read_text())
-        assert kept == record == client.get(f'/api/playbooks/payroll/tune/{record["id"]}').json()
+        assert kept == record == tuning.read(client.app.state.store, 'payroll', record['id'])
         log = client.get('/api/playbooks/payroll/events').json()
         assert names(log) == ['tune.asked', 'tune.proposed']
         assert log[0]['ask'] == record['ask'] and log[0]['proposal_id'] == record['id'] == log[1]['proposal_id']
@@ -102,7 +102,7 @@ def test_accepting_saves_through_the_ordinary_save_and_discarding_saves_nothing(
         newest = client.get(url + '/versions').json()[0]
         assert (newest['source'], newest['change']) == ('tuned', 'Be stricter about bank details.')
         assert newest['detail'] == {'proposal_id': second['id'], 'edited_by_user': False}
-        accepted = client.get(f'{url}/tune/{second["id"]}').json()
+        accepted = tuning.read(client.app.state.store, 'payroll', second['id'])
         assert (accepted['status'], accepted['version']) == ('accepted', 2)
         # A proposal is decided once.
         again = client.post(url + '/versions', json={'text': NEW_TEXT, 'based_on': 2, 'proposal_id': second['id']})
@@ -143,7 +143,7 @@ def test_a_stale_request_or_accept_is_refused_before_anything_is_spent_or_saved(
             )
             assert stale.status_code in (400, 409), named
         assert client.get(url).json()['text'] == 'Edited meanwhile, with a new rule'
-        assert client.get(f'{url}/tune/{made["id"]}').json()['status'] == 'outdated'
+        assert tuning.read(client.app.state.store, 'payroll', made['id'])['status'] == 'outdated'
         assert 'tune.outdated' in names(client.get(url + '/events').json())
         # Asking again from the old version costs nothing: no model call is made.
         late = client.post(url + '/tune', json={'ask': 'Tidy this up.', 'based_on': 1})
@@ -245,7 +245,7 @@ def test_an_acceptance_the_record_missed_is_read_from_the_history(tmp_path, monk
             json.loads((tmp_path / 'playbooks' / 'payroll' / 'tuning' / f'{made["id"]}.json').read_text())['status']
             == 'proposed'
         )
-        record = client.get(f'{url}/tune/{made["id"]}').json()
+        record = tuning.read(store, 'payroll', made['id'])
         assert (record['status'], record['version']) == ('accepted', 2)
         assert client.post(f'{url}/tune/{made["id"]}/discard').json()['status'] == 'accepted'  # cannot be discarded now
         again = client.post(url + '/versions', json={'text': NEW_TEXT, 'based_on': 2, 'proposal_id': made['id']})

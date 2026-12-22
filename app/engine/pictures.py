@@ -110,7 +110,7 @@ def smaller(url: str) -> str | None:
                 shortest = min(shortest or len(fitted), len(fitted))
             # The size grows with the area, so the sides shrink by the square root of how far over it still is.
             scale *= min(0.8, (MAX_URL / shortest) ** 0.5) if shortest else 0.5
-    except Exception:  # noqa: BLE001 - a picture that will not open cannot be sent either
+    except Exception:
         return None
     return None
 

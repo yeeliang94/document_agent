@@ -71,7 +71,7 @@ def warnings(path: Path, rows: dict[str, set[int]], format_spec: dict | None = N
     return found[:MAX_WARNINGS] + ([f'... and {more} more.'] if more > 0 else [])
 
 
-def _sheet(ws, wv, calc, wanted: list[int], types: dict[int, str]) -> list[str]:  # noqa: C901 - one pass, four findings
+def _sheet(ws, wv, calc, wanted: list[int], types: dict[int, str]) -> list[str]:
     title = ws.title
     hashes, as_text, unformatted, hidden = [], defaultdict(list), defaultdict(list), []
     real_numbers = defaultdict(int)
@@ -79,7 +79,7 @@ def _sheet(ws, wv, calc, wanted: list[int], types: dict[int, str]) -> list[str]:
     merged = {(r, c) for block in ws.merged_cells.ranges for r, c in block.cells}  # once per sheet, not per cell
     held = defaultdict(list)  # the stored cells of each wanted row, read in one pass
     wanted_set = set(wanted)
-    for cell in ws._cells.values():  # noqa: SLF001 - openpyxl has no public list of stored cells
+    for cell in ws._cells.values():
         if cell.row in wanted_set and cell.value not in (None, ''):
             held[cell.row].append(cell)
     for r in wanted:

@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 
 from . import app_settings
-from .cleaning import clean, now  # noqa: F401 - clean is re-exported for the modules that log through the store
+from .cleaning import clean, now
 from .clients import Clients
 from .playbooks import Playbooks
 

@@ -38,11 +38,11 @@ def _sheets_of(root: Path, relative: str) -> dict[str, tuple[int, int]]:
         path = preview.job_file(root, relative)
         info = path.stat()
         return _sheets(str(path), info.st_mtime_ns, info.st_size)
-    except Exception:  # noqa: BLE001 - a file that cannot be read gives no links, never an error
+    except Exception:
         return {}
 
 
-def _inside(cell: str, size: tuple[int, int]) -> bool:
+def inside(cell: str, size: tuple[int, int]) -> bool:
     rows, columns = size
     for part in cell.replace('$', '').split(':'):
         try:
@@ -81,7 +81,7 @@ class Matcher:
         for match in CELL.finditer(text):
             sheet, cell = match['quoted'] or match['plain'], match['cell']
             holders = [p for p, sheets in self.books.items() if sheet in sheets]
-            if len(holders) == 1 and _inside(cell, self.books[holders[0]][sheet]):
+            if len(holders) == 1 and inside(cell, self.books[holders[0]][sheet]):
                 found.append({'start': match.start(), 'end': match.end(), 'path': holders[0], 'sheet': sheet,
                               'cell': cell.replace('$', '')})  # fmt: skip
         if self.file_pattern is not None:

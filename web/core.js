@@ -68,7 +68,13 @@ export function nameHtml(name, query = '') {
 // and the two files the app reads for itself, not listed at all.
 export const HIDDEN_OUTPUTS = ['document_map.json', 'provenance.json'];
 export const isNote = (name) => name === 'notes.md' || /(^|_)processing_summary\.txt$/i.test(name);
-export const isDeliverable = (name) => !HIDDEN_OUTPUTS.includes(name) && !isNote(name);
+// A check the agent wrote for itself (check_report.json) is not a result either: data files count as one only when
+// nothing else was made.
+const isData = (name) => /\.json$/i.test(name);
+export const isDeliverable = (name) => {
+  if (HIDDEN_OUTPUTS.includes(name) || isNote(name)) return false;
+  return !isData(name) || !(state.job?.artifacts || []).some((a) => !isData(a.name) && !isNote(a.name));
+};
 
 // Facts read as one line, joined by commas: "Reads monthly payslips, 2 programs". A full stop ending a fact goes.
 export const facts = (...parts) =>
@@ -84,10 +90,6 @@ export const pill = (tone, label) => `<span class="pill ${tone}">${esc(label)}</
 const STATUS_ICONS = { ok: 'tick', warn: 'warn', bad: 'bad', live: 'spin', paused: 'paused', idle: 'idle', read: 'read' };
 export const status = (tone, words) =>
   `<span class="status ${tone}" role="img" aria-label="${esc(words)}" title="${esc(words)}"${tone === 'warn' || tone === 'bad' ? ' tabindex="0"' : ''}>${icon(STATUS_ICONS[tone] || 'idle')}</span>`;
-
-const monthParts = new Intl.DateTimeFormat('en', { year: 'numeric', month: '2-digit' }).formatToParts(new Date());
-const currentPeriod =
-  monthParts.find((p) => p.type === 'year').value + '-' + monthParts.find((p) => p.type === 'month').value;
 
 // Whether the plan at the top of a run shows every step: closed unless the person opened it, kept in this browser.
 const PLAN_KEY = 'di-plan-open';
@@ -128,6 +130,8 @@ export const state = {
   showVersions: false, // the stopped card shows the list of earlier versions
   sending: null, // the round of comments being sent, kept until the server has it
   reply: null, // the reply being written under a sent comment: { to: '1.2', text, round_id }
+  review: null, // the review of the agent's notes, while open: the note on show, its source, the answer being written; see notes.js
+  notesOpen: new Set(), // the folds under the result that are open: smaller points, files, what was done
   activeComment: '', // the sent comment last opened from the chat or the list, as '1.2'
   showResolved: false, // the file panel lists the resolved comments too
   menu: null, // the dropdown open in the file panel: 'version', 'since' or 'more'

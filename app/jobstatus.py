@@ -19,8 +19,6 @@ ACCEPTS_MESSAGES = ACTIVE | FINISHED | {'paused', 'failed', 'cancelled'}
 # that has stopped, a completed one included, starts again to act on them. A run waiting for an answer needs the
 # answer first.
 ACCEPTS_COMMENTS = ACTIVE | FINISHED | {'paused', 'failed', 'cancelled'}
-# Nothing will change until the user acts, so live streams can close.
-IDLE = FINISHED | {'failed', 'cancelled', 'paused', 'waiting'}
 
 GROUPS = {
     'active': ACTIVE,
@@ -30,7 +28,6 @@ GROUPS = {
     'stopped': STOPPED,
     'accepts_messages': ACCEPTS_MESSAGES,
     'accepts_comments': ACCEPTS_COMMENTS,
-    'idle': IDLE,
 }
 
 

@@ -78,7 +78,7 @@ async def take(key: str, memory: str) -> Parked | None:
     except asyncio.CancelledError:  # the run was paused or stopped meanwhile: it stays parked for the next one
         park(key, parked)
         raise
-    except Exception:  # noqa: BLE001 - a sandbox that cannot be asked is treated as gone
+    except Exception:
         alive = False
     if not alive:
         await delete(parked.box)

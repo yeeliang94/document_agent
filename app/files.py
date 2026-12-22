@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 import re
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -49,6 +50,10 @@ def atomic_bytes(path: Path, data: bytes):
         temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def atomic_json(path: Path, data) -> None:
+    atomic_bytes(path, json.dumps(data, indent=2, ensure_ascii=False).encode('utf-8'))
 
 
 def add_file(root, role, name, data, manifest):

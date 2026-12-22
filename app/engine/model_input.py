@@ -46,16 +46,24 @@ def _is_step(item) -> bool:
 
 def note_for(item: dict) -> dict:
     """A refused step as a note the agent reads: what the code was and what it printed."""
-    printed = '\n'.join(o.get('logs', '') for o in item.get('outputs') or () if o.get('type') == 'logs').strip()
-    code = (item.get('code') or '').strip()
     text = (
         'One of your earlier sandbox steps could not be sent back to you, so it is shown here as a note. '
         'Any picture it showed is left out; show it again if you still need it.'
     )
-    if code:
-        text += f'\nIts code:\n{code}'
-    text += f'\nWhat it printed:\n{printed or "(nothing)"}'
-    return {'role': 'user', 'content': text}
+    return {'role': 'user', 'content': text + script_text(item.get('code'), printed(item.get('outputs')))}
+
+
+def printed(outputs) -> str:
+    """What a script printed, from the outputs of its step (dicts, or the SDK's own objects)."""
+    logs = ((o.get('type'), o.get('logs')) if isinstance(o, dict) else (getattr(o, 'type', ''), getattr(o, 'logs', ''))
+            for o in outputs or ())  # fmt: skip
+    return '\n'.join(text or '' for kind, text in logs if kind == 'logs').strip()
+
+
+def script_text(code: str | None, output: str | None) -> str:
+    """A script in words the agent can read: its code, then what it printed (None: it is not known)."""
+    text = f'\nIts code:\n{code.strip()}' if (code or '').strip() else ''
+    return text if output is None else text + f'\nWhat it printed:\n{output or "(nothing)"}'
 
 
 def without_refused(items: list, refused) -> list:

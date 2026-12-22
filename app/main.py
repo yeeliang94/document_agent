@@ -33,6 +33,7 @@ from . import (
     intake,
     jobstatus,
     links,
+    notes,
     plain_errors,
     preview,
     replay,
@@ -47,7 +48,7 @@ from .engine.checks import DOCUMENT_MAP, normal_decision, read_map
 from .engine.rules import check_format_definition
 from .engine.runstore import lead_scripts, read_code
 from .engine.service import DAY_USED_UP
-from .files import add_file, add_zip, added_name, is_junk, within
+from .files import add_file, add_zip, added_name, is_junk
 from .playbooks import MAX_NAME, MAX_TEXT, StaleVersion
 from .runtime import Runner
 from .skills import MAX_ZIP_BYTES
@@ -72,13 +73,6 @@ def mark_duplicates(manifest):
             entry['duplicate_of'] = first_seen[entry['sha256']]
         else:
             first_seen[entry['sha256']] = entry['path']
-
-
-def last_event_id(request: Request) -> int:
-    try:
-        return int(request.headers.get('last-event-id', '0'))
-    except ValueError:
-        return 0
 
 
 def create_app(settings_override: Settings | None = None):
@@ -258,10 +252,6 @@ def create_app(settings_override: Settings | None = None):
         except tuning.TuningFailed as error:
             raise HTTPException(502, str(error)) from None
 
-    @api.get('/api/playbooks/{playbook_id}/tune/{proposal_id}')
-    def playbook_proposal(playbook_id, proposal_id):
-        return playbook_call(lambda: tuning.read(store, playbook_id, proposal_id))
-
     @api.post('/api/playbooks/{playbook_id}/tune/{proposal_id}/discard')
     def playbook_discard(playbook_id, proposal_id):
         return playbook_call(lambda: tuning.discard(store, playbook_id, proposal_id))
@@ -386,10 +376,6 @@ def create_app(settings_override: Settings | None = None):
     @api.post('/api/clients/{client_id}/restore')
     def client_restore(client_id, body: RestoreInput):
         return client_call(lambda: clients.restore(client_id, body.version, body.based_on))
-
-    @api.get('/api/clients/{client_id}/events')
-    def client_events(client_id, recent: int = Query(100, ge=1, le=500)):
-        return client_call(lambda: clients.recent(client_id, recent))
 
     class SettingsInput(BaseModel):
         values: dict = Field(default_factory=dict)
@@ -892,7 +878,8 @@ def create_app(settings_override: Settings | None = None):
         except OSError as error:
             store.update(job_id, status=before['status'])
             raise HTTPException(409, plain_errors.sentence(error)) from None
-        store.update(job_id, start_over=True, resume_from=None, error=None, artifacts=[], plan=None, rules_held=None)
+        fresh = {'start_over': True, 'resume_from': None, 'error': None, 'artifacts': [], 'plan': None, 'rules_held': None}
+        store.mutate(job_id, lambda j: (j.update(fresh), notes.set_aside(j)))
         store.event(job_id, 'user.start_over', 'Starting over from the beginning', type='user')
         await runner.enqueue(job_id)
         return get(job_id)
@@ -923,8 +910,15 @@ def create_app(settings_override: Settings | None = None):
 
     @api.post('/api/jobs/{job_id}/comments', status_code=201)
     async def comment_round(job_id, body: RoundInput):
+        if any(not c.text.strip() for c in body.comments):
+            raise HTTPException(400, 'Enter a comment')
+        comments = [c.model_dump() for c in body.comments]
+        return await send_round(job_id, body.round_id, lambda: feedback.create_round(store, job_id, body.round_id, comments))
+
+    async def send_round(job_id, round_id, create):
+        """Make one round of comments with create() and see that a run picks it up. The same round sent twice is one."""
         j = get(job_id)
-        known = next((r for r in j.get('feedback') or [] if r['id'] == body.round_id), None)
+        known = next((r for r in j.get('feedback') or [] if r['id'] == round_id), None)
         if known:
             return {'round': {**known, 'duplicate': True}, 'job': j}
         if j['status'] not in jobstatus.ACCEPTS_COMMENTS or j.get('legacy'):
@@ -936,12 +930,8 @@ def create_app(settings_override: Settings | None = None):
                 raise HTTPException(503, 'Add OPENAI_API_KEY to .env and restart the application.')
             if runner.is_running(job_id):
                 raise HTTPException(409, 'The previous operation is still finishing')
-        if any(not c.text.strip() for c in body.comments):
-            raise HTTPException(400, 'Enter a comment')
         try:
-            made = await asyncio.to_thread(
-                feedback.create_round, store, job_id, body.round_id, [c.model_dump() for c in body.comments]
-            )
+            made = await asyncio.to_thread(create)
         except ValueError as error:
             raise HTTPException(400, clean(str(error))) from None
         # Queue the job unless a run is going and will pick the comments up itself. The comments were saved first,
@@ -955,6 +945,46 @@ def create_app(settings_override: Settings | None = None):
     def comment_rounds(job_id):
         get(job_id)
         return feedback.rounds(store, job_id)
+
+    # --- The agent's notes on its files (app/notes.py) --------------------------------------------------------
+
+    class NoteVersion(BaseModel):
+        revision: int = Field(ge=0)
+
+    class NoteAnswerInput(NoteVersion):
+        choice: int | None = Field(default=None, ge=0, le=100)  # its place in the note's list
+        text: str = Field(default='', max_length=feedback.MAX_TEXT)  # or the person's own words
+        remember: bool = False
+        remember_to: Literal['client', 'playbook'] | None = None
+        leave: bool = False  # keep the file as it is after the agent's reply
+
+    class NotesSendInput(BaseModel):
+        round_id: str = Field(pattern=r'^[A-Za-z0-9-]{8,64}$')  # made by the browser, so a repeat is one round
+
+    @api.post('/api/jobs/{job_id}/notes/send', status_code=201)
+    async def send_notes(job_id, body: NotesSendInput):
+        """Send every answer that changes something to the agent, as one round of comments."""
+        return await send_round(job_id, body.round_id, lambda: notes.send(store, job_id, body.round_id))
+
+    @api.post('/api/jobs/{job_id}/notes/{number}/answer')
+    def answer_note(job_id, number: int, body: NoteAnswerInput):
+        get(job_id)
+        try:
+            return job_view(notes.answer(store, job_id, number, **body.model_dump()))
+        except notes.StaleNote as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
+    @api.post('/api/jobs/{job_id}/notes/{number}/undo')
+    def undo_note(job_id, number: int, body: NoteVersion):
+        get(job_id)
+        try:
+            return job_view(notes.undo(store, job_id, number, body.revision))
+        except notes.StaleNote as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
 
     class LinksInput(BaseModel):
         texts: list[str] = Field(max_length=200)
@@ -1007,12 +1037,6 @@ def create_app(settings_override: Settings | None = None):
                     raise HTTPException(400, f'Upload exceeds {conf.max_upload_mb} MB limit')
                 items.append((upload_file.filename or '', data))
             return await asyncio.to_thread(intake.inspect_uploads, items, conf.max_files, max_bytes)
-
-    @api.get('/api/jobs/{job_id}/intake')
-    async def job_intake(job_id):
-        """Local intake overview for an existing job's uploaded inputs."""
-        j = get(job_id)
-        return await asyncio.to_thread(intake.inspect_job, store.path(job_id), j['files'])
 
     @api.get('/api/jobs/{job_id}/workspace')
     def job_workspace(job_id):
@@ -1112,34 +1136,6 @@ def create_app(settings_override: Settings | None = None):
         except KeyError:
             raise HTTPException(404, 'The code of this step was not kept.') from None
 
-    @api.get('/api/jobs/{job_id}/stream')
-    async def stream(job_id, request: Request, after: int = 0):
-        get(job_id)
-        cursor = max(after, last_event_id(request))
-
-        async def generate():
-            nonlocal cursor
-            while not await request.is_disconnected():
-                while True:
-                    batch = store.events(job_id, cursor)
-                    if not batch:
-                        break
-                    for event in batch:
-                        cursor = event['seq']
-                        yield f'id: {cursor}\nevent: activity\ndata: {json.dumps(event)}\n\n'
-                    if await request.is_disconnected():
-                        return
-                j = get(job_id)
-                yield f'event: state\ndata: {json.dumps(j)}\n\n'
-                if j['status'] in jobstatus.IDLE:
-                    break
-                yield ': keepalive\n\n'
-                await asyncio.sleep(1)
-
-        return StreamingResponse(
-            generate(), media_type='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'}
-        )
-
     @api.get('/api/jobs/{job_id}/logs')
     async def logs(job_id):
         job = get(job_id)
@@ -1171,17 +1167,6 @@ def create_app(settings_override: Settings | None = None):
             media_type='application/x-ndjson',
             headers={'Content-Disposition': f'attachment; filename="{job_id}-events.jsonl"'},
         )
-
-    @api.get('/api/jobs/{job_id}/artifacts/{filename}')
-    async def artifact(job_id, filename):
-        get(job_id)
-        try:
-            path = within(store.path(job_id) / 'outputs', filename)
-        except ValueError:
-            raise HTTPException(400, 'Invalid output name') from None
-        if not path.is_file() or path.name.endswith('.pending'):
-            raise HTTPException(404, 'Output not found')
-        return FileResponse(path, filename=path.name)
 
     # The Files panel: look inside an upload, the template or an output without downloading it.
     def job_file_error(error):
@@ -1223,7 +1208,7 @@ def create_app(settings_override: Settings | None = None):
             hits, more, text = preview.find_in_pdf(store.path(job_id), path, [q], version=version)
         except (FileNotFoundError, ValueError) as error:
             raise job_file_error(error) from None
-        except Exception as error:  # noqa: BLE001 - a damaged PDF
+        except Exception as error:
             raise HTTPException(422, clean(f'This file cannot be searched: {error}')) from None
         return {'hits': [{k: h[k] for k in ('page', 'x', 'y', 'w', 'h')} for h in hits], 'more': more, 'text': text}
 
@@ -1239,7 +1224,7 @@ def create_app(settings_override: Settings | None = None):
             return preview.locate_values(store.path(job_id), body.path, [v for v in body.values if v.strip()])
         except (FileNotFoundError, ValueError) as error:
             raise job_file_error(error) from None
-        except Exception as error:  # noqa: BLE001 - a damaged PDF
+        except Exception as error:
             raise HTTPException(422, clean(f'This file cannot be searched: {error}')) from None
 
     @api.get('/api/jobs/{job_id}/page')
@@ -1249,7 +1234,7 @@ def create_app(settings_override: Settings | None = None):
             image = preview.page_png(store.path(job_id), path, page, version)
         except (FileNotFoundError, ValueError) as error:
             raise job_file_error(error) from None
-        except Exception as error:  # noqa: BLE001 - a damaged PDF
+        except Exception as error:
             raise HTTPException(422, clean(f'This page cannot be shown: {error}')) from None
         return Response(image, media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
 

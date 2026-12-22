@@ -58,6 +58,8 @@ def note(store, job_id: str, comment: str, lesson: str, scope: str = 'playbook')
         return f'The lesson is {len(lesson)} characters. Keep it to one rule, at most {MAX_LESSON} characters.'
     if found.get('remember'):
         return "The user already asked for this comment to be remembered. It is kept in the user's words."
+    if found.get('note'):
+        return 'This is the user answering your own note. They say on the note itself when it should be kept for next time.'
     scope = found.get('remember_to') or scope  # the place the user chose on the comment wins
     if not _target(store, job, scope):
         return 'This run has no client. Keep the rule in the playbook (scope "playbook"), or leave it.'
@@ -178,7 +180,7 @@ def _save_round(store, job: dict, record: dict, scope: str, kept: list[dict]) ->
         try:
             case = cases.capture(store, job, record, x['comment'], x['lesson'], version)
             x['case'] = case['id'] if case else None
-        except Exception as error:  # noqa: BLE001 - a test that cannot be kept never undoes the lesson
+        except Exception as error:
             store.playbooks.event(target, 'case.skipped', f'No test kept ({type(error).__name__})', 'WARN', job_id=job_id, round=number, n=x['n'])  # fmt: skip
 
 
