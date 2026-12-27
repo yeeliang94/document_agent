@@ -11,6 +11,7 @@
 ## Run and check
 
 - **Checks:** `.venv/bin/python -m pytest` and `.venv/bin/ruff check .` must both pass before work is done. If pytest or ruff is missing, run `.venv/bin/python -m pip install -r requirements-dev.txt` (`./start.sh` skips it). Leave `ruff format` off: it would rewrite dozens of files you did not touch.
+- **On GitHub:** `.github/workflows/checks.yml` runs both on every pull request from a fresh install, and scans for unsafe packages and leaked keys. A failure there that passes here usually means this Mac holds older packages.
 - **See your change:** `web/` edits need only a browser refresh. Python edits need a restart, because `./start.sh` leaves a running server on the old code. `./start.sh --restart` stops any run in progress, so check for one first.
 - **Test beside the owner's app:** port 8003 and `data/` hold the owner's real runs. Use your own: `DI_PORT=8013 DI_DATA_DIR=<temp folder> ./start.sh --no-browser`. On a shared port, a second checkout reports "already running" and shows the other checkout's app.
 - **Live runs cost money:** a run in the app or in `prototype/sandbox_agent`, and `scripts/check_openai.py`, call OpenAI with the key in `.env`. Tell the owner the rough cost before each one.

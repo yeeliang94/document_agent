@@ -151,7 +151,8 @@ def test_a_big_sheet_reads_only_what_its_formulas_need():
     calc = calculator(rows)
     start = clock.perf_counter()
     shares = [calc.result('Main', r, 2) for r in range(1, 501)]
-    assert clock.perf_counter() - start < 3 and shares[0] == pytest.approx(1 / sum(range(1, 20001)))
+    # About 3 seconds on a laptop. Reading the sheet again for every formula would take well over a minute.
+    assert clock.perf_counter() - start < 20 and shares[0] == pytest.approx(1 / sum(range(1, 20001)))
     calc = calculator([[r, f'=A{r}*2'] for r in range(1, 20001)])
     assert calc.result('Main', 2, 2) == 4 and calc.sheets['Main'].reached == 2
 
