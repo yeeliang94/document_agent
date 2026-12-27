@@ -301,6 +301,7 @@ def wait_for_runner_idle(client, timeout=5):
     deadline = time.monotonic() + timeout
     while client.app.state.runner.running and time.monotonic() < deadline:
         time.sleep(0.02)
+    assert not client.app.state.runner.running, 'the run never let go'
 
 
 def test_pause_cancel_and_new_instructions_reach_the_engine(tmp_path, monkeypatch):
@@ -670,7 +671,7 @@ def test_pause_stop_and_messages_are_accepted_only_when_they_can_take_effect(tmp
         [waiting] = client.get(url).json()['pending_messages']
         assert waiting['text'] == 'Leave out contractors.' and waiting['files'] == []
         assert client.post(url + '/pause').json()['status'] == 'pausing'
-        release.set()
+        client.portal.call(release.set)  # on the app's own thread, or its event loop may not wake
         assert wait_for_job(client, job['id'], statuses=('paused',))['status'] == 'paused'
         wait_for_runner_idle(client)
         assert client.post(url + '/cancel').json()['status'] == 'cancelled'
@@ -699,7 +700,7 @@ def test_a_message_waits_until_a_cancelled_run_has_let_go(tmp_path, monkeypatch)
         refused = client.post(url + '/message', data={'message': 'Also check October.'})
         assert refused.status_code == 409 and 'still finishing' in refused.json()['detail']
         assert client.get(url).json()['status'] == 'cancelled'
-        release.set()
+        client.portal.call(release.set)  # on the app's own thread, or its event loop may not wake
         wait_for_runner_idle(client)
         assert client.get(url).json()['status'] == 'cancelled'
         assert client.post(url + '/message', data={'message': 'Also check October.'}).status_code == 200
@@ -915,7 +916,7 @@ def test_files_sent_with_a_message_are_checked_before_anything_is_kept(tmp_path,
         assert message['text'] == 'Files the user added to the packet: Added/rates.csv.' and message['images'] == []
         assert message['files'][0]['local'].read_bytes() == b'MYR,4.4'
         assert not control.interrupt_requested() and not client.get(url).json()['interrupt']
-        release.set()
+        client.portal.call(release.set)  # on the app's own thread, or its event loop may not wake
 
 
 def test_a_run_waiting_for_an_answer_takes_the_answer_first(tmp_path):

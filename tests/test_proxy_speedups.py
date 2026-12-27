@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import httpx
 from agents.tool_context import ToolContext
-from openai import APIStatusError
+from openai import APIStatusError, Timeout
 from openpyxl import Workbook
 from PIL import Image
 
@@ -24,7 +24,7 @@ from app.engine.runstore import RunStore
 
 def test_endpoint_uses_split_timeout_for_proxy_connects():
     client = Endpoint(api_key='sk-test', base_url='https://proxy.example/v1').client()
-    assert isinstance(client.timeout, httpx.Timeout)
+    assert isinstance(client.timeout, Timeout)
     assert client.timeout.connect == 30.0
     assert client.timeout.write == 120.0
     assert client.timeout.read == 600.0

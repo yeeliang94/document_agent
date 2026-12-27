@@ -7,9 +7,8 @@ the same .env plus sandbox_settings.json and flags.
 from dataclasses import dataclass, field
 from functools import cached_property
 
-import httpx
 from agents.models.openai_responses import OpenAIResponsesModel
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, Timeout
 
 DEFAULT_MODEL = 'gpt-6-luna'
 DEFAULT_BASE_URL = 'https://api.openai.com/v1'
@@ -29,7 +28,7 @@ class Settings:
     def _client(self) -> AsyncOpenAI:
         headers = {'custom-llm-provider': self.provider} if self.provider else None
         # Keep the 10-minute read limit for long thinking streams, while failing fast on a stalled proxy connect.
-        timeout = httpx.Timeout(600.0, connect=30.0, write=120.0)
+        timeout = Timeout(600.0, connect=30.0, write=120.0)
         return AsyncOpenAI(
             api_key=self.api_key, base_url=self.base_url, default_headers=headers, max_retries=3, timeout=timeout
         )
