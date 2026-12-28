@@ -7,7 +7,7 @@ and, depending on the Settings page, replayed (app/replay.py). Replays are ordin
 import asyncio
 import logging
 
-from . import cases, curator, feedback, jobstatus, plain_errors, replay, tidy
+from . import cases, curator, feedback, jobstatus, lessons, plain_errors, replay, tidy
 from .config import Settings
 from .engine import runstore
 from .engine.service import SandboxEngine
@@ -82,6 +82,7 @@ class Runner:
             except OSError:
                 log.warning('Could not inspect or recover outputs for job %s on startup', job['id'])
             feedback.recover(self.store, job)
+            lessons.recover(self.store, job)
             if job.get('waiting_for_slot'):  # the line itself does not survive a restart
                 self.store.update(job['id'], waiting_for_slot=None)
             if not job.get('legacy') and (self.store.path(job['id']) / 'working' / 'history.json').exists():
@@ -160,6 +161,7 @@ class Runner:
             # Only spend a paid curation call when automatic replay is actually enabled and triggered for this change.
             if source != 'learned' and will_replay:
                 await curator.curate(self.store, self.engine.endpoint(self.store.settings()), playbook_id)
+            tidy_started = False
             if source in tidy.LESSONS:
                 lock = self.tidy_locks.setdefault(playbook_id, asyncio.Lock())
                 if not lock.locked():
@@ -167,9 +169,13 @@ class Runner:
                         if await asyncio.to_thread(tidy.due, self.store, playbook_id):
                             wanted = await tidy.begin(self.store, self.engine.endpoint(self.store.settings()), playbook_id)
                             if wanted:
-                                await self.start_check(playbook_id, 'tidy', text=wanted['text'], based_on=wanted['based_on'],
-                                                       extra={'tidy': wanted['proposal']})  # fmt: skip
-            elif will_replay:
+                                tidy_started = bool(
+                                    await self.start_check(
+                                        playbook_id, 'tidy', text=wanted['text'], based_on=wanted['based_on'],
+                                        extra={'tidy': wanted['proposal']},
+                                    )
+                                )
+            if not tidy_started and will_replay:
                 # Noted before asking, so a check that closes at this very moment still finds it; a check that
                 # starts here is for this change, and the note goes.
                 self.pending[playbook_id] = source

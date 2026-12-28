@@ -12,8 +12,12 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import threading
 
 from . import cases, clients, feedback
+
+_IN_FLIGHT: set[tuple[str, int, int]] = set()
+_IN_FLIGHT_GUARD = threading.Lock()
 
 MAX_LESSON = 600  # characters; a lesson is one rule, not a report
 MAX_PER_ROUND = 5
@@ -152,6 +156,21 @@ def decide(store, job_id: str, round_number: int, n: int, action: str) -> dict:
     """Atomically accept ('save') or reject ('dismiss') an offered lesson. Idempotent on matching retries."""
     if action not in ('save', 'dismiss'):
         raise ValueError('Action must be save or dismiss.')
+    key = (job_id, round_number, n)
+    with _IN_FLIGHT_GUARD:
+        if key in _IN_FLIGHT:
+            raise ValueError('That lesson is already being saved.')
+        _IN_FLIGHT.add(key)
+    try:
+        # Self-heal any orphaned 'saving' state left by an earlier storage error before claiming.
+        recover(store, store.get(job_id))
+        return _decide_claimed(store, job_id, round_number, n, action)
+    finally:
+        with _IN_FLIGHT_GUARD:
+            _IN_FLIGHT.discard(key)
+
+
+def _decide_claimed(store, job_id: str, round_number: int, n: int, action: str) -> dict:
     claimed = {}
 
     def claim(j):
@@ -204,38 +223,106 @@ def decide(store, job_id: str, round_number: int, n: int, action: str) -> dict:
 
         store.mutate(job_id, put_back)
 
-    record = next((r for r in feedback.rounds(store, job_id) if r['number'] == round_number), None)
-    if not record:
-        revert_offer()
-        raise ValueError('The comment round for this lesson is missing.')
-    comment = next((c for c in record.get('comments') or [] if c['n'] == n), None)
-    if not comment:
-        revert_offer()
-        raise ValueError('The comment for this lesson is missing.')
-    item = {**found, 'comment': comment}
-    _save_round(store, job, record, scope, [item], log_drop=False)
-    if item.get('status') != 'saved':
-        revert_offer()
-        raise ValueError(item.get('reason') or 'The lesson could not be saved.')
+    try:
+        record = next((r for r in feedback.rounds(store, job_id) if r['number'] == round_number), None)
+        if not record:
+            raise ValueError('The comment round for this lesson is missing.')
+        comment = next((c for c in record.get('comments') or [] if c['n'] == n), None)
+        if not comment:
+            raise ValueError('The comment for this lesson is missing.')
+        item = {**found, 'comment': comment}
+        _save_round(store, job, record, scope, [item], log_drop=False)
+        if item.get('status') != 'saved':
+            raise ValueError(item.get('reason') or 'The lesson could not be saved.')
+        saved_item = {k: v for k, v in item.items() if k not in ('comment', 'snapshot')}
+
+        def write(j):
+            j['lessons'] = [saved_item if (x.get('round'), x.get('n')) == (round_number, n) else x for x in j.get('lessons') or []]
+            for entry in j.get('feedback') or []:
+                if entry['number'] != round_number:
+                    continue
+                key = 'learned_client_version' if scope == 'client' else 'learned_version'
+                entry[key] = saved_item['version']
+                existing = [x for x in entry.get('learned') or [] if x.get('n') != n]
+                entry['learned'] = [*existing, {'n': n, 'lesson': saved_item['lesson'], 'scope': scope}]
+
+        store.mutate(job_id, write)
+    except Exception:
+        # Only reopen if no playbook/client version was written; otherwise finish recovery on next startup or retry.
+        if not _version_written(store, job, round_number, n, scope):
+            revert_offer()
+        raise
+    # Keep the snapshot on disk until the saved decision is durably written to the job record.
     if snap_dir.is_dir():
         shutil.rmtree(snap_dir, ignore_errors=True)
-    saved_item = {k: v for k, v in item.items() if k not in ('comment', 'snapshot')}
-
-    def write(j):
-        j['lessons'] = [saved_item if (x.get('round'), x.get('n')) == (round_number, n) else x for x in j.get('lessons') or []]
-        for entry in j.get('feedback') or []:
-            if entry['number'] != round_number:
-                continue
-            key = 'learned_client_version' if scope == 'client' else 'learned_version'
-            entry[key] = saved_item['version']
-            existing = [x for x in entry.get('learned') or [] if x.get('n') != n]
-            entry['learned'] = [*existing, {'n': n, 'lesson': saved_item['lesson'], 'scope': scope}]
-
-    store.mutate(job_id, write)
     playbook_id = _playbook_id(job)
     if scope == 'playbook' and playbook_id and store.playbooks.on_change:
         store.playbooks.on_change(playbook_id, saved_item['version'], 'learned')
     return saved_item
+
+
+def _version_written(store, job: dict, round_number: int, n: int, scope: str) -> dict | None:
+    """Return the playbook/client version record if this lesson was already written, else None."""
+    target_pair = _target(store, job, scope)
+    if not target_pair:
+        return None
+    books, target = target_pair
+    record = next((r for r in feedback.rounds(store, job['id']) if r['number'] == round_number), None)
+    if not record:
+        return None
+    detail = {'job_id': job['id'], 'round': round_number, 'round_id': record['id'], 'learned': True, 'n': n}
+    try:
+        return next((v for v in books.versions(target) if v['detail'] == detail), None)
+    except KeyError:
+        return None
+
+
+def recover(store, job: dict) -> None:
+    """Recover any lesson left in 'saving' after a crash or temporary storage error: finish recording it if its
+    playbook/client version was already written, or reopen it as 'offered' if nothing was written."""
+    stuck = [dict(x) for x in job.get('lessons') or [] if x.get('status') == 'saving']
+    if not stuck:
+        return
+    job_id = job['id']
+    rounds_by_num = {r['number']: r for r in feedback.rounds(store, job_id)}
+    for entry in stuck:
+        round_number, n = entry['round'], entry['n']
+        scope = entry.get('scope') or 'playbook'
+        written = _version_written(store, job, round_number, n, scope)
+        record = rounds_by_num.get(round_number)
+        comment = next((c for c in (record or {}).get('comments') or [] if c['n'] == n), None)
+        if written and record and comment:
+            item = {**entry, 'comment': comment}
+            _save_round(store, job, record, scope, [item], log_drop=False)
+            if item.get('status') == 'saved':
+                saved_item = {k: v for k, v in item.items() if k not in ('comment', 'snapshot')}
+
+                def finish_write(j, rn=round_number, num=n, sc=scope, si=saved_item):
+                    j['lessons'] = [si if (x.get('round'), x.get('n')) == (rn, num) else x for x in j.get('lessons') or []]
+                    for fb in j.get('feedback') or []:
+                        if fb['number'] != rn:
+                            continue
+                        key = 'learned_client_version' if sc == 'client' else 'learned_version'
+                        fb[key] = si['version']
+                        existing = [x for x in fb.get('learned') or [] if x.get('n') != num]
+                        fb['learned'] = [*existing, {'n': num, 'lesson': si['lesson'], 'scope': sc}]
+
+                store.mutate(job_id, finish_write)
+                snap_dir = store.path(job_id) / 'working' / 'lesson_snapshots' / f'{round_number}-{n}'
+                if snap_dir.is_dir():
+                    shutil.rmtree(snap_dir, ignore_errors=True)
+                continue
+
+        # No version written: reopen as offered so Save and Dismiss are available again.
+        reopened = {**entry, 'status': 'offered'}
+
+        def reopen(j, rn=round_number, num=n, rep=reopened):
+            j['lessons'] = [
+                rep if (x.get('round'), x.get('n')) == (rn, num) and x.get('status') == 'saving' else x
+                for x in j.get('lessons') or []
+            ]
+
+        store.mutate(job_id, reopen)
 
 
 def _save_round(store, job: dict, record: dict, scope: str, kept: list[dict], log_drop: bool = True) -> None:
@@ -269,6 +356,13 @@ def _save_round(store, job: dict, record: dict, scope: str, kept: list[dict], lo
                     round=number, n=x['n'], version=version, scope=scope, **where)  # fmt: skip
         if scope != 'playbook':
             continue  # a test replays a playbook's instructions; a client's notes have none yet
+        existing_case = next(
+            (c for c in cases.cases(store, target, None) if c.get('job_id') == job_id and c.get('round') == number and c.get('n') == x['n']),
+            None,
+        )
+        if existing_case:
+            x['case'] = existing_case['id']
+            continue
         try:
             case = cases.capture(
                 store, job, record, x['comment'], x['lesson'], version, snap=x.get('snapshot'), require_snapshot=True

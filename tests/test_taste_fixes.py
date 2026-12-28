@@ -207,3 +207,69 @@ def test_css_has_no_side_width_collision_or_legacy_8px_12px_corners():
     assert "setProperty('--side'," not in panels
     assert 'var(--side-width' in css
     assert not re.search(r'border-radius\s*:\s*(?:8px|12px)\b', css)
+
+
+def test_every_change_replays_saved_lessons_when_no_tidy_is_due(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    store.save_settings({'replay_tests': 'every'})
+    monkeypatch.setattr(cases, 'cases', lambda _s, _pid: [{'id': 'c1', 'lesson': 'Rule'}])
+    replayed = []
+
+    async def fake_start_check(self, playbook_id, reason, **candidate):
+        replayed.append((playbook_id, reason))
+        return {'id': 'chk-1', 'cases': []}
+
+    monkeypatch.setattr(Runner, 'start_check', fake_start_check)
+    runner = Runner(store, Settings(data_dir=tmp_path, api_key='sk-test'))
+
+    # No tidy is due (only 1 lesson), so 'learned' under 'every' must fall through to ordinary replay.
+    asyncio.run(runner.after_change('payroll', 'learned'))
+    assert replayed == [('payroll', 'learned')]
+
+
+def test_interrupted_lesson_save_recovers_on_startup_both_before_and_after_version_write(tmp_path):
+    from app import feedback
+
+    # Case 1: crashed while 'saving' BEFORE playbook version was written -> reopened as 'offered', snapshot kept.
+    store1, job1 = job_with_outputs(tmp_path / 'before_write')
+    feedback.create_round(store1, job1['id'], ROUND, [CELL])
+    service.AppControl(store1, job1['id']).new_messages()
+    lessons.note(store1, job1['id'], '1.1', 'Pro-rate joiners from signed start date.')
+    workbook(store1.path(job1['id']) / 'outputs' / 'upload.xlsx', basic=1960)
+    record = {'status': 'complete', 'final_check': {'passed': True, 'issues': []}}
+    service.SandboxEngine(store1, SimpleNamespace(api_key='', base_url='', model='m')).settle(job1['id'], record, False)
+    store1.mutate(job1['id'], lambda j: j['lessons'][0].update(status='saving'))
+
+    lessons.recover(store1, store1.get(job1['id']))
+    assert store1.get(job1['id'])['lessons'][0]['status'] == 'offered'
+    assert lessons.decide(store1, job1['id'], 1, 1, 'save')['status'] == 'saved'
+    assert cases.cases(store1, 'payroll')[0]['expected'] == '1960'
+
+    # Case 2: crashed while 'saving' AFTER playbook version was written -> finishes recording 'saved' + captures test.
+    store2, job2 = job_with_outputs(tmp_path / 'after_write')
+    feedback.create_round(store2, job2['id'], ROUND, [CELL])
+    service.AppControl(store2, job2['id']).new_messages()
+    lessons.note(store2, job2['id'], '1.1', 'Pro-rate joiners from signed start date.')
+    workbook(store2.path(job2['id']) / 'outputs' / 'upload.xlsx', basic=1960)
+    service.SandboxEngine(store2, SimpleNamespace(api_key='', base_url='', model='m')).settle(job2['id'], record, False)
+    store2.playbooks.save(
+        'payroll',
+        'Pro-rate joiners from signed start date.',
+        'learned',
+        'Pro-rate joiners from signed start date.',
+        append=True,
+        announce=False,
+        job_id=job2['id'],
+        round=1,
+        round_id=ROUND,
+        learned=True,
+        n=1,
+    )
+    store2.mutate(job2['id'], lambda j: j['lessons'][0].update(status='saving'))
+
+    lessons.recover(store2, store2.get(job2['id']))
+    done2 = store2.get(job2['id'])
+    assert done2['lessons'][0]['status'] == 'saved'
+    assert done2['lessons'][0]['version'] == 2
+    assert cases.cases(store2, 'payroll')[0]['expected'] == '1960'
+    assert not (store2.path(job2['id']) / 'working' / 'lesson_snapshots' / '1-1').exists()
