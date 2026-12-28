@@ -162,8 +162,8 @@ def decide(store, job_id: str, round_number: int, n: int, action: str) -> dict:
             raise ValueError('That lesson is already being saved.')
         _IN_FLIGHT.add(key)
     try:
-        # Self-heal any orphaned 'saving' state left by an earlier storage error before claiming.
-        recover(store, store.get(job_id))
+        # Self-heal any orphaned 'saving' state on this lesson left by an earlier storage error before claiming.
+        recover(store, store.get(job_id), only=(round_number, n))
         return _decide_claimed(store, job_id, round_number, n, action)
     finally:
         with _IN_FLIGHT_GUARD:
@@ -277,13 +277,22 @@ def _version_written(store, job: dict, round_number: int, n: int, scope: str) ->
         return None
 
 
-def recover(store, job: dict) -> None:
+def recover(store, job: dict, only: tuple[int, int] | None = None) -> None:
     """Recover any lesson left in 'saving' after a crash or temporary storage error: finish recording it if its
-    playbook/client version was already written, or reopen it as 'offered' if nothing was written."""
-    stuck = [dict(x) for x in job.get('lessons') or [] if x.get('status') == 'saving']
+    playbook/client version was already written, or reopen it as 'offered' if nothing was written.
+    Skips lessons actively being saved in this process."""
+    job_id = job['id']
+    with _IN_FLIGHT_GUARD:
+        active = {k for k in _IN_FLIGHT if k[0] == job_id}
+    stuck = [
+        dict(x)
+        for x in job.get('lessons') or []
+        if x.get('status') == 'saving'
+        and (only is None or (x.get('round'), x.get('n')) == only)
+        and (only is not None or (job_id, x.get('round'), x.get('n')) not in active)
+    ]
     if not stuck:
         return
-    job_id = job['id']
     rounds_by_num = {r['number']: r for r in feedback.rounds(store, job_id)}
     for entry in stuck:
         round_number, n = entry['round'], entry['n']

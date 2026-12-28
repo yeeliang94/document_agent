@@ -155,6 +155,7 @@ def snapshot(store, job: dict, round_number: int, comment: dict) -> dict | None:
             'expected_row': row,
             'row_key': key,
             'file': saved_copy.relative_to(root).as_posix(),
+            'files': [dict(entry) for entry in job.get('files') or []],
         }
     except (ValueError, OSError, IndexError):
         return None
@@ -184,7 +185,8 @@ def capture(
         )
         return None
     root = store.path(job['id'])
-    size = sum((root / entry['path']).stat().st_size for entry in job['files'] if (root / entry['path']).is_file())
+    manifest_files = snap['files'] if snap and 'files' in snap else job['files']
+    size = sum((root / entry['path']).stat().st_size for entry in manifest_files if (root / entry['path']).is_file())
     if size > MAX_CASE_BYTES:
         log(playbook_id, 'case.skipped', f'No test kept: the run has more than {MAX_CASE_BYTES // 1024**2} MB of input files', **where)  # fmt: skip
         return None
@@ -217,12 +219,12 @@ def capture(
         'expected': expected,
         'expected_row': row,
         'row_key': key,
-        'files': job['files'],  # the run's own manifest: a replay starts from exactly these
+        'files': manifest_files,  # the run's manifest at offer/capture time: a replay starts from exactly these
         'replays': [],
     }
     home = folder(store, playbook_id, case['id'])
     try:
-        for entry in job['files']:
+        for entry in manifest_files:
             target = home / 'files' / entry['path']
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / entry['path'], target)

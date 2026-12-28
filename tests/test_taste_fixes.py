@@ -146,8 +146,12 @@ def test_lessons_are_offered_for_explicit_save_or_dismiss_via_api(tmp_path):
     assert done['lessons'][0]['status'] == 'offered'
     assert store.playbooks.get('payroll')['version'] == 1
 
-    # Even if a later edit changes the output workbook before Save is clicked, the test captures the offered snapshot (1960).
+    # Even if a later edit changes the output workbook AND adds a new source file before Save is clicked,
+    # the test captures the offered output snapshot (1960) and the offer-time input manifest.
     workbook(store.path(job['id']) / 'outputs' / 'upload.xlsx', basic=9999)
+    extra = store.path(job['id']) / 'inputs' / 'later_revision.txt'
+    extra.write_text('later revision', encoding='utf-8')
+    store.mutate(job['id'], lambda j: j['files'].append({'path': 'inputs/later_revision.txt', 'role': 'inputs', 'bytes': 14}))
 
     with TestClient(create_app(Settings(data_dir=tmp_path, api_key='')), base_url=LOCAL) as client:
         resp = client.post(f'/api/jobs/{job["id"]}/lessons/1/1', json={'action': 'save'})
@@ -157,7 +161,9 @@ def test_lessons_are_offered_for_explicit_save_or_dismiss_via_api(tmp_path):
         assert client.post(f'/api/jobs/{job["id"]}/lessons/1/1', json={'action': 'save'}).status_code == 200
         assert client.post(f'/api/jobs/{job["id"]}/lessons/1/1', json={'action': 'dismiss'}).status_code == 400
     assert store.playbooks.get('payroll')['version'] == 2
-    assert cases.cases(store, 'payroll')[0]['expected'] == '1960'
+    saved_case = cases.cases(store, 'payroll')[0]
+    assert saved_case['expected'] == '1960'
+    assert all(f['path'] != 'inputs/later_revision.txt' for f in saved_case['files'])
 
     # Dismissing an offered lesson uses event type 'job' (never a user chat bubble) and blocks subsequent Save.
     store2, job2 = job_with_outputs(tmp_path / 'dismiss_case')
@@ -273,3 +279,18 @@ def test_interrupted_lesson_save_recovers_on_startup_both_before_and_after_versi
     assert done2['lessons'][0]['version'] == 2
     assert cases.cases(store2, 'payroll')[0]['expected'] == '1960'
     assert not (store2.path(job2['id']) / 'working' / 'lesson_snapshots' / '1-1').exists()
+
+    # Case 3: recovery skips a lesson actively in-flight in this process so concurrent decisions cannot race.
+    store3, job3 = job_with_outputs(tmp_path / 'in_flight')
+    feedback.create_round(store3, job3['id'], ROUND, [CELL])
+    service.AppControl(store3, job3['id']).new_messages()
+    lessons.note(store3, job3['id'], '1.1', 'Pro-rate joiners from signed start date.')
+    workbook(store3.path(job3['id']) / 'outputs' / 'upload.xlsx', basic=1960)
+    service.SandboxEngine(store3, SimpleNamespace(api_key='', base_url='', model='m')).settle(job3['id'], record, False)
+    store3.mutate(job3['id'], lambda j: j['lessons'][0].update(status='saving'))
+    lessons._IN_FLIGHT.add((job3['id'], 1, 1))
+    try:
+        lessons.recover(store3, store3.get(job3['id']))
+        assert store3.get(job3['id'])['lessons'][0]['status'] == 'saving'
+    finally:
+        lessons._IN_FLIGHT.discard((job3['id'], 1, 1))
