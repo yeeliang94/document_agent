@@ -55,9 +55,12 @@ export function applyWidths() {
   const app = $('.app');
   app.classList.toggle('slim', !!kept.hidden || reviewing());
   app.classList.toggle('reviewing', reviewing()); // the review screen takes the whole window
-  if (!wide()) return;
+  if (!wide()) {
+    app.style.removeProperty('--side-width');
+    return;
+  }
   const side = clamp(kept.side ?? SIDE.start, SIDE.min, sideMax());
-  app.style.setProperty('--side', side + 'px');
+  app.style.setProperty('--side-width', side + 'px');
   const grip = $('#side-grip');
   setGrip(grip, kept.hidden ? 0 : side, 0, sideMax());
   grip.setAttribute('aria-valuetext', kept.hidden ? 'Run list hidden' : `${side} pixels`);

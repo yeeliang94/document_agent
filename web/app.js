@@ -3,7 +3,7 @@
 
 import {
   $, api, attr, baseName, btn, currentPlaybook, dateText, download, duration, esc, fileUrl, icon, inGroup, isActive, jobStatus, jobTitle, telling,
-  jobUrl, keepPlanOpen, playbooks, SELECT_BUTTON, state, toast,
+  jobUrl, keepPlanOpen, playbooks, savedCommentDraft, saveDrafts, SELECT_BUTTON, state, toast,
 } from './core.js'; // prettier-ignore
 import {
   MAX_BLOCK, blockCells, chooseRemember, columnName, commentAction, commenting, dropComment, editPin, forget, keepComment,
@@ -144,14 +144,40 @@ function slide(key, open) {
 // Bring a part just opened at the foot of the conversation into view, once it has slid open.
 function inView(selector) {
   const el = $(selector);
-  const show = () => el?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return show();
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const show = () => el?.scrollIntoView({ block: 'end', behavior: reduced ? 'auto' : 'smooth' });
+  if (!el || reduced) return show();
   el.querySelector('.slide')?.addEventListener('animationend', show, { once: true });
 }
 
+function focusSelector(el) {
+  if (!(el instanceof Element)) return '';
+  if (el.id) return '#' + CSS.escape(el.id);
+  for (const attr of ['data-menu', 'data-book-tab', 'data-client-tab', 'data-filter', 'data-source-group', 'data-toggle', 'data-job']) {
+    const val = el.getAttribute(attr);
+    if (val != null) return `[${attr}="${CSS.escape(val)}"]`;
+  }
+  if (el.dataset?.segment && el.dataset?.value) {
+    return `[data-segment="${CSS.escape(el.dataset.segment)}"][data-value="${CSS.escape(el.dataset.value)}"]`;
+  }
+  if (el.dataset?.step && el.dataset?.delta) {
+    return `[data-step="${CSS.escape(el.dataset.step)}"][data-delta="${CSS.escape(el.dataset.delta)}"]`;
+  }
+  return '';
+}
+
+let dialogReturn = '';
+$('#details')?.addEventListener('close', () => {
+  if (!dialogReturn) return;
+  const sel = dialogReturn;
+  dialogReturn = '';
+  $(sel)?.focus();
+});
+
 function render() {
-  const focused = document.activeElement?.id;
-  const selection = focused ? document.activeElement.selectionStart : null;
+  const active = document.activeElement;
+  const focusedSel = focusSelector(active);
+  const selection = active?.id ? active.selectionStart : null;
   paint('#side', sideHtml());
   paint('#topnav', topnavHtml());
   document.body.classList.toggle('loading', !!state.loading);
@@ -216,7 +242,7 @@ function render() {
   syncVoice(); // the recording clock, and the box it writes into locked while it listens
   loadLinks(render); // cells and files named in what was just drawn become links once the server has checked them
 
-  const el = focused && $('#' + focused);
+  const el = focusedSel && $(focusedSel);
   if (el && el !== document.activeElement) {
     el.focus();
     if (typeof selection === 'number' && ['textarea', 'search', 'text'].includes(el.type)) el.setSelectionRange(selection, selection);
@@ -280,9 +306,11 @@ async function loadOpenScript() {
 
 async function refreshSettings() {
   try {
+    const dirty = state.settings && state.settingsDraft && settingsChanged();
+    const prior = dirty ? { ...state.settingsDraft } : null;
     state.settings = await api('/api/settings');
-    state.settingsDraft = { ...state.settings.values };
-    state.settingsErrors = {};
+    state.settingsDraft = prior || { ...state.settings.values };
+    if (!dirty) state.settingsErrors = {};
     state.settingsError = '';
   } catch (e) {
     state.settingsError = `Settings could not be loaded: ${e.message}`;
@@ -319,7 +347,8 @@ async function loadJob(id) {
     const [job, events] = await Promise.all([api(`/api/jobs/${encodeURIComponent(id)}`), allEvents(id)]);
     if (ticket !== loads || state.view !== from) return false; // the person went elsewhere meanwhile
     leaveRun();
-    Object.assign(state, { job, events, view: 'run', notice: '' });
+    const keptComment = savedCommentDraft(id);
+    Object.assign(state, { job, events, view: 'run', notice: '', ...(keptComment ? { commentDraft: keptComment } : {}) });
     state.seen = events.at(-1)?.seq || 0; // an opened run appears whole, without animating in
     await Promise.all([loadMap(), loadWorkspace(), loadRounds(), loadVersions()]);
     return true;
@@ -460,6 +489,7 @@ async function uploadAndStart() {
     leaveRun();
     Object.assign(state, { job, files: [], template: null, runClient: '', clientSuggestion: null, clientDecided: false });
     Object.assign(state, { instructions: '', period: '', runName: '' }); // the next New run starts blank
+    saveDrafts();
   }
   if (state.config?.configured) await api(jobUrl('/start'), { method: 'POST' });
   else toast('Files uploaded. Add OPENAI_API_KEY to .env and restart to run.');
@@ -545,6 +575,19 @@ const localActions = {
   'wrap-up': () => state.wrapped.add(`${state.job.id}:${nearLimits()[0]?.seq}`),
   'show-versions': () => (state.showVersions = true),
   'hide-versions': () => (state.showVersions = false),
+  'clear-files-search': () => {
+    state.fileQuery = '';
+    $('#files-q')?.focus();
+  },
+  'clear-intake-search': () => {
+    state.intakeQuery = '';
+    $('#intake-q')?.focus();
+  },
+  'clear-log-filters': () => {
+    state.filter = 'all';
+    state.search = '';
+    $('#log-search')?.focus();
+  },
   ...playbookDialogs,
   ...clientDialogs,
   ...offerLocal,
@@ -577,8 +620,8 @@ const serverActions = {
       return showSettingError();
     }
     state.settingsDraft = { ...state.settings.values };
+    state.settingsSaved = true;
     await refreshConfig(); // the run screen names the More steps amount from it
-    toast('Settings saved.');
   },
   ...playbookActions,
   ...clientActions,
@@ -738,6 +781,7 @@ async function answerWith(text) {
   try {
     await api(jobUrl('/answer'), { method: 'POST', body: JSON.stringify({ answer: text }) });
     state.drafts[state.job.id] = ''; // a half-typed answer is no longer wanted
+    saveDrafts();
     await refreshJob();
   } finally {
     state.busy = false;
@@ -754,8 +798,10 @@ async function sendText() {
   const files = answering ? [] : attached().slice();
   if (!text && !files.length) return;
   state.drafts[id] = '';
+  saveDrafts();
   if (!answering) state.attachments[id] = [];
   render();
+  let sent = false;
   try {
     if (answering) await api(jobUrl('/answer'), { method: 'POST', body: JSON.stringify({ answer: text }) });
     else {
@@ -765,12 +811,18 @@ async function sendText() {
       for (const f of files) form.append('files', f, f.name);
       await api(jobUrl('/message'), { method: 'POST', body: form });
     }
+    sent = true;
     await refreshJob();
     state.jobs = await api('/api/jobs');
   } catch (e) {
-    state.drafts[id] = text; // keep what they typed and added
-    if (!answering) state.attachments[id] = files;
-    throw e;
+    if (!sent) {
+      state.drafts[id] = text; // keep what they typed and added only if the send itself failed
+      saveDrafts();
+      if (!answering) state.attachments[id] = files;
+    } else {
+      state.notice = `Your message was sent, but the screen could not refresh: ${e.message}`;
+    }
+    if (!sent) throw e;
   } finally {
     render();
     wake();
@@ -794,13 +846,20 @@ document.addEventListener('click', async (e) => {
     else if ((el = target('[data-mic]'))) await toggleVoice(el.dataset.mic);
     else if (target('[data-voice-dismiss]')) dismissVoiceNote();
     else if ((el = target('[data-menu]'))) {
-      state.menu = state.menu === el.dataset.menu ? null : el.dataset.menu;
+      const opening = state.menu !== el.dataset.menu;
+      state.menu = opening ? el.dataset.menu : null;
       render();
+      if (opening && e.detail === 0) {
+        // Opened via keyboard (Enter/Space): move focus straight into the first menu item so ArrowDown works immediately.
+        $(`[data-menu="${CSS.escape(state.menu)}"]`)?.closest('.menu-wrap')?.querySelector('.drop button:not(:disabled)')?.focus();
+      }
     } else if ((el = target('[data-run-rename]')) || (el = target('[data-run-delete]'))) {
+      const id = el.dataset.runRename || el.dataset.runDelete;
+      dialogReturn = `[data-menu="run:${CSS.escape(id)}"]`;
       state.menu = null;
       render();
-      if (el.dataset.runRename) renameRun(el.dataset.runRename);
-      else deleteRun(el.dataset.runDelete);
+      if (el.dataset.runRename) renameRun(id);
+      else deleteRun(id);
     } else if ((el = target('[data-pick-version]'))) await pickVersion(el.dataset.pickVersion);
     else if ((el = target('[data-compare]'))) {
       Object.assign(state.changes, { since: el.dataset.compare ? Number(el.dataset.compare) : null, step: 0, jump: true });
@@ -952,19 +1011,39 @@ document.addEventListener('click', async (e) => {
       if (name === 'deliverable') {
         state.deliverable = value;
         state.template = null;
-      } else state.settingsDraft[name] = value;
+        saveDrafts();
+      } else {
+        state.settingsDraft[name] = value;
+        state.settingsSaved = false;
+      }
       render();
     } else if ((el = target('[data-toggle]'))) {
       const name = el.dataset.toggle;
       const [on, off] = state.settings.options[name].choices; // a two-way choice shown as a switch
       const v = state.settingsDraft;
       v[name] = on === undefined ? !v[name] : v[name] === on ? off : on;
-      render();
+      state.settingsSaved = false;
+      // Update switches that don't reveal/hide rows in place so the knob slide transition actually plays.
+      if (name !== 'voice_live' && name !== 'notify') {
+        const isOn = on === undefined ? Boolean(v[name]) : v[name] === on;
+        el.classList.toggle('on', isOn);
+        el.setAttribute('aria-checked', String(isOn));
+        const save = $('[data-action="save-settings"]');
+        if (save) {
+          const changed = settingsChanged();
+          save.disabled = state.busy || !changed;
+          save.title = changed ? '' : 'No unsaved changes';
+        }
+        $('.page-head .controls [role="status"]')?.remove();
+      } else {
+        render();
+      }
       if (name === 'notify' && v[name]) await askPermission(render); // the browser asks once, on this click
     } else if ((el = target('[data-step]'))) {
       const { step: name, delta } = el.dataset;
       const option = state.settings.options[name];
       state.settingsDraft[name] = Math.min(option.high, Math.max(option.low, state.settingsDraft[name] + Number(delta)));
+      state.settingsSaved = false;
       render();
     } else if ((el = target('[data-fold]'))) {
       const name = el.dataset.fold;
@@ -978,15 +1057,21 @@ document.addEventListener('click', async (e) => {
         version: state.preview?.version,
       });
     } else if ((el = target('[data-ws-rename]'))) {
+      dialogReturn = focusSelector(el);
       renameRecord(el.dataset.wsRename, el.dataset.wsLabel);
-    } else if ((el = target('[data-ws-decide]'))) {
-      if (state.wsBusy) return;
-      state.wsBusy = el.dataset.wsTarget;
+    } else if ((el = target('[data-lesson-save]')) || (el = target('[data-lesson-dismiss]'))) {
+      const [round, n] = (el.dataset.lessonSave || el.dataset.lessonDismiss).split(':');
+      const act = el.dataset.lessonSave ? 'save' : 'dismiss';
+      state.busy = true;
       render();
       try {
-        await decideWorkspace(el.dataset.wsTarget, el.dataset.wsDecide);
+        await api(jobUrl(`/lessons/${encodeURIComponent(round)}/${encodeURIComponent(n)}`), {
+          method: 'POST',
+          body: JSON.stringify({ action: act }),
+        });
+        await Promise.all([refreshJob(), refreshConfig(), refreshClients()]);
       } finally {
-        state.wsBusy = '';
+        state.busy = false;
         render();
       }
     } else if ((el = target('[data-intake-folder]'))) {
@@ -1044,7 +1129,44 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && (state.commentDraft || drag)) {
     dropPick();
     state.commentDraft = null;
-    return render();
+    saveDrafts();
+    render();
+    return $('.comment-btn')?.focus();
+  }
+  // Arrow-key navigation inside open custom menus (.drop) and tab bars (.filter, .group-by, .output-bar, .sheet-tabs).
+  if (e.target instanceof Element) {
+    if (e.key === 'ArrowDown' && e.target.matches('[data-menu]')) {
+      const menuId = e.target.dataset.menu;
+      if (state.menu !== menuId) {
+        state.menu = menuId;
+        render();
+      }
+      const first = $(`[data-menu="${CSS.escape(menuId)}"]`)?.closest('.menu-wrap')?.querySelector('.drop button:not(:disabled)');
+      if (first) {
+        e.preventDefault();
+        return first.focus();
+      }
+    }
+    const menu = e.target.closest('.drop[role="menu"]');
+    if (menu && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+      const items = [...menu.querySelectorAll('button:not(:disabled)')];
+      const i = items.indexOf(e.target);
+      if (items.length && i !== -1) {
+        e.preventDefault();
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        return items[next].focus();
+      }
+    }
+    const bar = e.target.closest('.filter, .group-by, .output-bar, .sheet-tabs');
+    if (bar && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+      const tabs = [...bar.querySelectorAll('button:not(:disabled)')];
+      const i = tabs.indexOf(e.target);
+      if (tabs.length && i !== -1) {
+        e.preventDefault();
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        return tabs[next].focus();
+      }
+    }
   }
   if (e.key === 'Escape' && e.target?.id === 'files-q' && state.fileQuery) {
     state.fileQuery = ''; // Esc in the find box clears it first
@@ -1068,12 +1190,49 @@ document.addEventListener('keydown', (e) => {
     if (zoomAction(zoomKey)) render();
     return;
   }
-  // C flips the preview between View and Comment, unless the person is typing.
+  // C flips the preview between View and Comment; Shift+C while in Comment mode pins a comment at a valid spot by keyboard.
   const writing = e.target instanceof Element && e.target.matches('input, textarea, select, [contenteditable]');
-  if (e.key?.toLowerCase() === 'c' && !writing && !e.metaKey && !e.ctrlKey && !e.altKey && $('.comment-btn') && !state.commentDraft) {
+  if (e.key === 'C' && e.shiftKey && !writing && !e.metaKey && !e.ctrlKey && !e.altKey && commenting() && state.preview?.data && !state.commentDraft) {
+    const view = state.preview;
+    const kind = view.data.kind;
+    let spot = null;
+    let anchorEl = null;
+    if (kind === 'sheet' || kind === 'csv') {
+      anchorEl = $('.grid tr.sel td[data-cell]') || $('.grid td[data-cell]');
+      if (anchorEl) spot = { path: view.path, cell: anchorEl.dataset.cell, ...(view.data.sheet ? { sheet: view.data.sheet } : {}) };
+    } else if (kind === 'text' || kind === 'markdown' || kind === 'docx') {
+      anchorEl = $('.doc .ln[data-line]');
+      if (anchorEl) spot = { path: view.path, line: Number(anchorEl.dataset.line) };
+    } else if (kind === 'pages' || kind === 'image') {
+      anchorEl = $('.stage');
+      spot = { path: view.path, x: 0.5, y: 0.5, ...(kind === 'pages' ? { page: view.page } : {}) };
+    }
+    if (!spot) return;
+    e.preventDefault();
+    const box = anchorEl?.getBoundingClientRect();
+    writeAt(spot, box ? box.left + 24 : 240, box ? box.top + 24 : 200);
+    return render();
+  }
+  if (e.key?.toLowerCase() === 'c' && !e.shiftKey && !writing && !e.metaKey && !e.ctrlKey && !e.altKey && $('.comment-btn') && !state.commentDraft) {
     return setMode(state.previewMode === 'view' ? 'comment' : 'view');
   }
   if (!(e.target instanceof Element)) return;
+  if (e.key === 'Enter' && e.target.matches('tr[data-row]') && commenting() && state.preview?.data && !state.commentDraft) {
+    const td = e.target.querySelector('td[data-cell]');
+    if (td) {
+      e.preventDefault();
+      const rect = td.getBoundingClientRect();
+      writeAt({ path: state.preview.path, cell: td.dataset.cell, ...(state.preview.data.sheet ? { sheet: state.preview.data.sheet } : {}) }, rect.left + 24, rect.top + 16);
+      return render();
+    }
+  }
+  if (e.key === 'Enter' && e.target.matches('.doc .ln[data-line]') && commenting() && state.preview?.data && !state.commentDraft) {
+    e.preventDefault();
+    const rect = e.target.getBoundingClientRect();
+    writeAt({ path: state.preview.path, line: Number(e.target.dataset.line) }, rect.left + 24, rect.top + 16);
+    saveDrafts();
+    return render();
+  }
   if (e.key === 'Enter' && e.target.matches('tr[data-event], tr[data-row]')) e.target.click();
   // Enter sends a comment or a request to the agent; Shift+Enter starts a new line in a comment.
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.id === 'note') {
@@ -1243,13 +1402,18 @@ document.addEventListener('input', (e) => {
   if (e.target.matches?.('#details input[aria-invalid="true"]')) clearDialogProblem(e.target);
   if (id === 'msg') {
     state.drafts[state.job.id] = value;
+    saveDrafts();
     syncComposer();
   }
   if (id === 'run-instructions') {
     state.instructions = value;
+    saveDrafts();
     syncSetup(); // a goal in words is enough to start, so the marks and Start run follow the typing
   }
-  if (id === 'note' && state.commentDraft) state.commentDraft.text = value;
+  if (id === 'note' && state.commentDraft) {
+    state.commentDraft.text = value;
+    saveDrafts();
+  }
   if (id === 'note-own' && state.review?.reply) typeOwn(value);
   if (id === 'reply-text' && state.reply) {
     state.reply.text = value;
@@ -1269,18 +1433,31 @@ document.addEventListener('input', (e) => {
   }
   if (id === 'playbook-text') startDraft(state.book, value);
   if (id === 'client-notes') typeNotes(value);
-  if (id === 'tune') state.book.ask = value;
+  if (id === 'tune') {
+    state.book.ask = value;
+    saveDrafts();
+  }
   if (id === 'playbook-text' || id === 'tune') syncPlaybook();
   if (id === 'period') {
     state.period = value;
+    saveDrafts();
     syncSetup();
   }
-  if (id === 'run-name') state.runName = value;
+  if (id === 'run-name') {
+    state.runName = value;
+    saveDrafts();
+  }
   if (e.target.dataset.setting) {
     state.settingsDraft[e.target.dataset.setting] = value;
+    state.settingsSaved = false;
+    $('.page-head .controls [role="status"]')?.remove();
     syncSettings(e.target.dataset.setting, value);
     const save = $('[data-action="save-settings"]'); // Save is lit once something differs from what is saved
-    if (save) save.disabled = state.busy || !settingsChanged();
+    if (save) {
+      const changed = settingsChanged();
+      save.disabled = state.busy || !changed;
+      save.title = changed ? '' : 'No unsaved changes';
+    }
   }
   if (id === 'log-search') {
     state.search = value;
@@ -1291,7 +1468,10 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', async (e) => {
-  if (e.target.matches('[data-playbook]')) state.playbook = e.target.value;
+  if (e.target.matches('[data-playbook]')) {
+    state.playbook = e.target.value;
+    saveDrafts();
+  }
   else if (e.target.matches('[data-run-client]')) chooseRunClient(e.target.value);
   else if (e.target.dataset.setting && state.settingsErrors) {
     // A number is checked once it has been typed, and its message shown beside it.
@@ -1369,7 +1549,7 @@ document.addEventListener('submit', async (e) => {
       if (e.target.dataset.does === 'rename-record') {
         const label = e.target.elements.name.value.trim();
         await decideWorkspace(e.target.dataset.id, 'rename', { label });
-        document.getElementById('run-dialog')?.close();
+        $('#details')?.close();
         return render();
       }
       const starting = e.target.dataset.does === 'start-over';
@@ -1487,7 +1667,7 @@ async function fetchJob() {
   state.events.push(...fresh);
   // The agent added a lesson to the playbook: its new version is needed at once, to offer Undo beside the lesson.
   if (fresh.some((ev) => ev.name === 'lesson.saved')) [state.config] = await Promise.all([api('/api/config'), refreshClients()]);
-  await Promise.all([loadMap(), loadWorkspace(true), loadRounds(), loadVersions()]);
+  await Promise.all([loadMap(), loadWorkspace(false), loadRounds(), loadVersions()]);
   await freshenOpenFile(render); // a file on show follows the run's newest save
   if (statusChanged) state.jobs = await api('/api/jobs');
 }

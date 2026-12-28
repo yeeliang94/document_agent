@@ -41,6 +41,74 @@ def _saving(outputs: Path) -> threading.Lock:
         return _SAVING.setdefault(str(outputs.resolve()), threading.Lock())
 
 
+def _restore_previous(outputs: Path) -> bool:
+    """Restore outputs.previous into outputs when outputs has no files. Caller must hold _saving(outputs)."""
+    previous = outputs.with_name(outputs.name + '.previous')
+    has_outputs = outputs.is_dir() and any(p.is_file() and not _helper(p) for p in outputs.rglob('*'))
+    if previous.is_dir() and not has_outputs:
+        if outputs.is_dir():
+            shutil.rmtree(outputs, ignore_errors=True)
+        _rename(previous, outputs)
+        return True
+    return False
+
+
+def recover_outputs(outputs: Path) -> bool:
+    """Restore outputs/ from outputs.previous if a process crash interrupted replace_outputs between renames.
+    Returns True when a stranded previous copy was restored."""
+    with _saving(outputs):
+        staging = outputs.with_name(outputs.name + '.staging')
+        restored = _restore_previous(outputs)
+        if staging.is_dir():
+            shutil.rmtree(staging, ignore_errors=True)
+        return restored
+
+
+TRACE_RETENTION_DAYS = 30  # fixed default: keep raw debug transcripts/scripts for 30 days on finished runs
+
+
+def sweep_traces(runs_root: Path, max_age_days: int = TRACE_RETENTION_DAYS, now_ts: float | None = None) -> int:
+    """Remove raw debug traces (transcript.json, code/, scouts/) from old run folders while keeping run.json,
+    events.jsonl and deliverables intact. Returns the number of run folders cleaned."""
+    if not runs_root.is_dir():
+        return 0
+    cutoff = (now_ts if now_ts is not None else time.time()) - max_age_days * 86400
+    cleaned = 0
+    try:
+        entries = list(runs_root.iterdir())
+    except OSError:
+        return 0
+    for run_dir in entries:
+        if not run_dir.is_dir():
+            continue
+        marker = run_dir / 'run.json'
+        try:
+            mtime = (marker if marker.is_file() else run_dir).stat().st_mtime
+        except OSError:
+            continue
+        if mtime >= cutoff:
+            continue
+        removed = False
+        transcript = run_dir / 'transcript.json'
+        if transcript.is_file():
+            try:
+                transcript.unlink(missing_ok=True)
+                removed = True
+            except OSError:
+                pass
+        for sub in ('code', 'scouts'):
+            folder = run_dir / sub
+            try:
+                if folder.is_dir() and any(folder.iterdir()):
+                    shutil.rmtree(folder, ignore_errors=True)
+                    removed = True
+            except OSError:
+                pass
+        if removed:
+            cleaned += 1
+    return cleaned
+
+
 class RunStore:
     def __init__(self, root: Path, run_id: str | None = None, outputs: Path | None = None, on_event=None):
         """outputs: where saved outputs live, when not in the run folder (the app keeps them in the job folder).
@@ -100,6 +168,9 @@ class RunStore:
             return self._replace(files)
 
     def _replace(self, files: dict[str, bytes]) -> list[str]:
+        # If a previous process crashed between the two renames, restore outputs.previous before overwriting it.
+        _restore_previous(self.outputs)
+        previous = self.outputs.with_name(self.outputs.name + '.previous')
         if self._holds(files):
             return sorted(files)
         staging = self.outputs.with_name(self.outputs.name + '.staging')
@@ -112,7 +183,6 @@ class RunStore:
                 raise ValueError(f'Refusing to save outside the outputs folder: {relative}')
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-        previous = self.outputs.with_name(self.outputs.name + '.previous')
         shutil.rmtree(previous, ignore_errors=True)
         try:
             _rename(self.outputs, previous)

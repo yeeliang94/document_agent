@@ -1,4 +1,4 @@
-# Working on Document Agent
+# Working on Document Intelligence
 
 - **Taste:** before any building, writing, design, architecture, agent-prompt or analysis work, read `~/.agents/taste/README.md` and the file it names for that work. It holds the owner's principles; this project's own files win where they are more specific. If that folder is not on this machine, say so and continue with this project's files.
 - **Ask before adding a setting.** For each new feature switch or limit, ask the owner first: a setting on the Settings page, or a fixed default the app decides? Prefer a fixed default when the app can decide well by itself.

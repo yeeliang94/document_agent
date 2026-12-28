@@ -1,4 +1,4 @@
-# Document Agent
+# Document Intelligence
 
 Local web app where an AI agent turns a folder of source files into a filled Excel workbook. Python, FastAPI, SQLite.
 

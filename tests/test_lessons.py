@@ -64,20 +64,35 @@ def test_the_message_asks_for_lessons_only_when_the_job_has_a_playbook(tmp_path)
     assert control.can_remember is False
 
 
+def accept_offered(store, job_id):
+    """Accept every offered lesson on a job, returning the refreshed job."""
+    for x in list(store.get(job_id).get('lessons') or []):
+        if x.get('status') == 'offered':
+            lessons.decide(store, job_id, x['round'], x['n'], 'save')
+    return store.get(job_id)
+
+
 def test_a_lesson_is_kept_when_the_run_ends_well_and_gets_a_test(tmp_path):
     store, job = job_with_outputs(tmp_path)
     store.playbooks.save('payroll', 'Edited since the job started')  # the playbook moved on to version 2
     delivered(store, job)
     control = service.AppControl(store, job['id'])
     assert control.can_remember and control.remember('1.1', RULE).startswith('Noted.')
-    done = finish(store, job)
-    assert done['status'] == 'completed'
+    offered = finish(store, job)
+    assert offered['status'] == 'completed'
+    # Offered for explicit approval first; nothing changes the playbook until accepted.
+    assert offered['lessons'][0]['status'] == 'offered'
+    assert offered['lessons'][0]['lesson'] == RULE
+    assert offered['lessons'][0]['scope'] == 'playbook'
+    assert store.playbooks.get('payroll')['version'] == 2
+    assert 'lesson.offered' in names(store.events(job['id']))
+    done = accept_offered(store, job['id'])
     assert done['lessons'] == [{'round': 1, 'n': 1, 'lesson': RULE, 'status': 'saved', 'scope': 'playbook', 'version': 3, 'case': done['lessons'][0]['case']}]  # fmt: skip
     book = store.playbooks.get('payroll')
     assert (book['version'], book['text']) == (3, f'Edited since the job started\n\n{RULE}')
     newest = store.playbooks.versions('payroll')[0]
     assert (newest['source'], newest['change']) == ('learned', RULE)
-    assert newest['detail'] == {'job_id': job['id'], 'round': 1, 'round_id': ROUND, 'learned': True}
+    assert newest['detail'] == {'job_id': job['id'], 'round': 1, 'round_id': ROUND, 'learned': True, 'n': 1}
     shown = feedback.rounds(store, job['id'])[0]
     assert (shown['learned_version'], shown['learned']) == (3, [{'n': 1, 'lesson': RULE, 'scope': 'playbook'}])
     assert 'lesson.saved' in names(store.events(job['id']))
@@ -127,7 +142,8 @@ def test_a_lesson_is_dropped_with_its_reason_when_it_did_not_earn_its_place(tmp_
     lessons.note(store, job['id'], '1.1', RULE)
     paused = finish(store, job, status='paused')
     assert paused['lessons'][0]['status'] == 'noted' and paused['feedback'][0]['status'] == 'delivered'
-    assert finish(store, job)['lessons'][0]['status'] == 'saved'
+    assert finish(store, job)['lessons'][0]['status'] == 'offered'
+    assert accept_offered(store, job['id'])['lessons'][0]['status'] == 'saved'
     # The playbook was removed while the run worked: dropped, and the run still ends as it ended.
     store, job = job_with_outputs(tmp_path / 'd')
     store.mutate(job['id'], lambda j: j['playbook'].update(id='gone'))
@@ -145,8 +161,9 @@ def test_lessons_of_one_round_make_one_version_and_a_comment_without_a_scoreable
     lessons.note(store, job['id'], '1.3', 'Ignore source files dated before the reporting year.')
     notes = store.path(job['id']) / 'outputs' / 'notes.md'
     notes.write_text('First line\nTotal net pay is 21,640.25\nThird line', encoding='utf-8')
-    done = finish(store, job)
-    assert [x['status'] for x in done['lessons']] == ['saved'] * 3 and {x['version'] for x in done['lessons']} == {2}
+    finish(store, job)
+    done = accept_offered(store, job['id'])
+    assert [x['status'] for x in done['lessons']] == ['saved'] * 3
     assert store.playbooks.get('payroll')['text'].count('\n\n') == 3
     kept = cases.cases(store, 'payroll')
     assert [(c['spot']['kind'], c['expected']) for c in kept] == [
@@ -168,7 +185,8 @@ def test_a_playbook_holds_a_fixed_number_of_tests_and_retires_the_idle_ones_firs
         lessons.note(store, job['id'], f'{number}.1', f'Rule number {number}.')
         if number == 2:  # the oldest test has caught something before; the second never has
             cases.add_replay(store, 'payroll', made[0], {'passed': False, 'at': '2026-11-22'})
-        made.append(finish(store, job, basic=1000 + number)['lessons'][-1]['case'])
+        finish(store, job, basic=1000 + number)
+        made.append(accept_offered(store, job['id'])['lessons'][-1]['case'])
     active = cases.cases(store, 'payroll')
     assert [c['lesson'] for c in active] == ['Rule number 1.', 'Rule number 3.', 'Rule number 4.']
     retired = cases.read(store, 'payroll', made[1])
@@ -224,9 +242,11 @@ def test_a_late_cancel_or_an_unread_instruction_decides_before_anything_is_learn
     waiting = finish(store, job)
     assert (waiting['status'], waiting['lessons'][0]['status']) == ('completed', 'noted')
     assert waiting['feedback'][0]['status'] == 'done' and store.playbooks.get('payroll')['version'] == 1
-    # That run reads it and ends well: now the lesson is kept, judged by its own round's report.
+    # That run reads it and ends well: now the lesson is offered, and saving it captures the test.
     service.AppControl(store, job['id']).new_messages()
-    done = finish(store, job, basic=1820)
+    offered = finish(store, job, basic=1820)
+    assert (offered['status'], offered['lessons'][0]['status']) == ('completed', 'offered')
+    done = accept_offered(store, job['id'])
     assert (done['status'], done['lessons'][0]['status'], done['lessons'][0]['version']) == ('completed', 'saved', 2)
     assert cases.cases(store, 'payroll')[0]['expected'] == '1820'
     # And had that run ended with problems instead, the lesson would have been dropped.

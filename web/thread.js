@@ -7,7 +7,7 @@ import {
 } from './core.js'; // prettier-ignore
 import { micButton, voiceNote } from './voice.js';
 import { followingHtml } from './clients.js';
-import { learnedHtml, roundHtml } from './comments.js';
+import { learnedHtml, offeredLessonHtml, roundHtml } from './comments.js';
 import { linked } from './links.js';
 import { hasNotes, notesCard, notesFolds, notesWait } from './notes.js';
 import { versionRows, versionWhat } from './versions.js';
@@ -174,6 +174,7 @@ export function threadItems() {
       ];
       push({ kind: 'note', ...base, text: said.filter(Boolean).join(' ') });
     } else if (e.name === 'lesson.saved') push({ kind: 'learned', ...base, lesson: e.lesson, version: e.version, scope: e.scope || 'playbook' });
+    else if (e.name === 'lesson.offered') push({ kind: 'lesson-offer', ...base, lesson: e.lesson, round: e.round, n: e.n, scope: e.scope || 'playbook' });
     else if (e.name === 'user.more_steps') push({ kind: 'note', ...base, text: `Gave the agent ${e.added} more steps.` });
     else if (['user.continue_from', 'user.start_over'].includes(e.name)) push({ kind: 'note', ...base, text: e.message + '.' });
     else if (e.type === 'user') push({ kind: 'me', ...base, text: e.message, files: e.files || [], id: e.message_id });
@@ -606,9 +607,27 @@ function checksHtml(job) {
   }
   if (s.files !== undefined) add('Every file decided', `${s.files_decided} of ${s.files}`, s.files_decided === s.files);
   if (s.rows_written != null) add('Rows with a source', `${s.rows_sourced} of ${s.rows_written}`, s.rows_sourced === s.rows_written && s.rows_written > 0);
-  if (s.figures_checked) add('Figures found where cited', `${s.figures_found} of ${s.figures_checked}`, s.figures_found === s.figures_checked);
+  if (s.figures_checked) add('Figures found where cited', `${s.figures_found} of ${s.figures_checked} (PDF text)`, s.figures_found === s.figures_checked);
+  else if (s.rows_written > 0) add('Figures found where cited', 'Not checked automatically', null);
   if (check.review_failed) add('Reviewer', 'Could not finish', false);
-  else if (check.reviews) add('Reviewer', check.doubts ? `${plural(check.doubts, 'doubt')} checked` : 'No doubts', true);
+  else if (check.review_unresolved) {
+    const serious = check.serious_doubts || check.doubts || 0;
+    add('Reviewer', serious ? `${plural(serious, 'serious doubt')} not finished` : 'Follow-up not finished', false);
+  } else if (check.reviews) {
+    const hasSplit = check.serious_doubts !== undefined;
+    const serious = check.serious_doubts || 0;
+    const minor = check.minor_doubts || 0;
+    const text = hasSplit
+      ? serious
+        ? `${plural(serious, 'serious doubt')} followed up${minor ? `, ${minor} minor not followed up` : ''}`
+        : minor
+          ? `${plural(minor, 'minor doubt')} not followed up`
+          : 'No doubts'
+      : check.doubts
+        ? `${plural(check.doubts, 'doubt')} checked`
+        : 'No doubts';
+    add('Reviewer', text, true);
+  }
   if (!rows.length && check.passed) return '';
   const bad = rows.filter((r) => r.good === false).length;
   const passed = rows.filter((r) => r.good).length;
@@ -642,8 +661,8 @@ function reportCard(job) {
       : meta;
   const noted = hasNotes(job); // the run left notes: they take the place of the report's lists
   const parts = [
-    noted ? '' : reportPart('What I did', report?.done),
-    reportPart('Decisions I made', report?.decisions),
+    noted ? '' : reportPart('What the agent did', report?.done),
+    reportPart('Decisions made', report?.decisions),
     reportPart('Still to fix', left),
     reportPart('Still open', job.unresolved),
     reportPart('Check before you send', report?.to_check),
@@ -721,6 +740,10 @@ export function threadHtml() {
     if (it.kind === 'round') return roundHtml(it.event, fresh(it.seq));
     // Undo sits on the last lesson of a version: one version holds every lesson of a round.
     if (it.kind === 'learned') return learnedHtml(it, !items.slice(i + 1).some((x) => x.kind === 'learned' && x.version === it.version && x.scope === it.scope), fresh(it.seq));
+    if (it.kind === 'lesson-offer') {
+      const live = (state.job?.lessons || []).find((x) => x.round === it.round && x.n === it.n);
+      return live?.status === 'offered' ? offeredLessonHtml(it, fresh(it.seq)) : '';
+    }
     if (it.kind === 'me') return meHtml(it, waiting, it === lastWaiting);
     if (it.kind === 'limit') return limitCard(nearLimits());
     // What the agent says can name cells and files, which open the spot; notes are the app's own words.

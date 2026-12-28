@@ -3,7 +3,7 @@
 // to tell the agent what is there, so nothing here has to be trusted.
 
 import { runClient } from './clients.js';
-import { $, api, attr, baseName, esc, icon, inGroup, jobUrl, playbooks, plural, state } from './core.js';
+import { $, api, attr, baseName, esc, icon, inGroup, jobUrl, playbooks, plural, saveDrafts, state } from './core.js';
 import { micButton, voiceNote } from './voice.js';
 import { linked } from './links.js';
 
@@ -117,7 +117,7 @@ function spotRect(d) {
   };
   const files = $('#files');
   const els = !files ? [] : d.cell ? [...files.querySelectorAll('td.sel')] : d.line ? [files.querySelector(`[data-line="${d.line}"]`)] : isBox(d) ? [files.querySelector('.area.live')] : [];
-  const [x, y] = d.at;
+  const [x, y] = d.at || [240, 200];
   return box(els.filter(Boolean)) || { top: y - 12, left: x - 12, bottom: y + 12, right: x + 12, el: null };
 }
 
@@ -230,10 +230,13 @@ export function commentAction(name) {
   if (!d) return;
   // A click elsewhere keeps what was typed as a comment; only Cancel throws it away.
   else if (name === 'away' && d.text.trim()) keepComment();
-  else if (name === 'cancel' || name === 'away') state.commentDraft = null;
-  else if (name === 'delete') {
+  else if (name === 'cancel' || name === 'away') {
+    state.commentDraft = null;
+    saveDrafts();
+  } else if (name === 'delete') {
     state.comments[state.job.id] = pending().filter((c) => c.id !== d.id);
     state.commentDraft = null;
+    saveDrafts();
   }
 }
 
@@ -245,6 +248,7 @@ export function keepComment() {
   if (comment.id) state.comments[state.job.id] = list.map((c) => (c.id === comment.id ? comment : c));
   else state.comments[state.job.id] = [...list, { ...comment, id: Date.now() + Math.random() }];
   state.commentDraft = null;
+  saveDrafts();
 }
 
 // The comments waiting to be sent, in the Files list: where each points, and a way to take one out without
@@ -262,6 +266,7 @@ export function pendingHtml() {
 
 export function dropComment(id) {
   state.comments[state.job.id] = pending().filter((c) => String(c.id) !== String(id));
+  saveDrafts();
 }
 
 // --- Sending ----------------------------------------------------------------
@@ -286,6 +291,7 @@ export async function sendComments() {
   // and the server takes it as the same round. Anything written or changed meanwhile waits for the next round.
   if (state.sending?.job !== job.id) {
     state.sending = { job: job.id, round_id: crypto.randomUUID(), comments: pending().map(({ at, ...c }) => ({ ...c })) };
+    saveDrafts();
   }
   const round = state.sending;
   try {
@@ -296,14 +302,19 @@ export async function sendComments() {
   } catch (error) {
     // A refusal means the round was not taken, so the next send is a new round with the comments as they are
     // then. A lost reply or a server fault leaves it unknown, and the same round is sent again.
-    if (error.status >= 400 && error.status < 500) state.sending = null;
+    if (error.status >= 400 && error.status < 500) {
+      state.sending = null;
+      saveDrafts();
+    }
     throw error;
   }
   state.sending = null;
   const sent = new Map(round.comments.map((c) => [c.id, c]));
   const same = (c) => sent.has(c.id) && sent.get(c.id).text === c.text && rememberedTo(sent.get(c.id)) === rememberedTo(c);
   state.comments[job.id] = (state.comments[job.id] || []).filter((c) => !same(c));
+  saveDrafts();
   state.commentDraft = null;
+  saveDrafts();
 }
 
 // --- What was sent ----------------------------------------------------------
@@ -527,7 +538,15 @@ export async function resolveComment(key, resolved) {
   if (resolved && state.reply?.to === key) state.reply = null;
 }
 
-// A lesson the agent took from a comment and added to the playbook by itself, with the way to take it back.
+// A lesson the agent suggested from a comment, waiting for the person to save or dismiss it.
+export function offeredLessonHtml(item, cls = '') {
+  const scope = item.scope === 'client' ? 'client' : 'playbook';
+  const { who } = keptIn(scope);
+  const key = `${item.round}:${item.n}`;
+  return `<div class="saved learned ${cls}"><span>Suggested for ${who}: ${esc(item.lesson)}</span><span class="row-end"><button type="button" class="btn quiet small" data-lesson-save="${esc(key)}" ${attr('disabled', state.busy)}>Save lesson</button><button type="button" class="btn text small" data-lesson-dismiss="${esc(key)}" ${attr('disabled', state.busy)}>Dismiss</button></span></div>`;
+}
+
+// A lesson the agent took from a comment and added to the playbook, with the way to take it back.
 export function learnedHtml(item, last, cls = '') {
   const scope = item.scope === 'client' ? 'client' : 'playbook';
   const { name, who, latest } = keptIn(scope);

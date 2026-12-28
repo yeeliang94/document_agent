@@ -322,62 +322,10 @@ function itemsHtml(all, shown, fileRow, forced, kind) {
   return names.map((name) => group(`item:${name}`, name, items.get(name))).join('') + (loose.length ? group('item:', `Not in ${article(kind)} ${kind}`, loose) : '');
 }
 
-const EXC_KIND = {
-  ocr_doubt: 'Uncertain reading',
-  document_issue: 'Unclear document',
-  duplicate: 'Exact duplicate',
-  unreadable: 'Unreadable file',
-};
-const DECISION_LABEL = {
-  approve: 'Approved',
-  hold: 'Held',
-  exclude: 'Excluded',
-  dismiss: 'Dismissed',
-};
-
-function attentionHtml(query) {
-  const list = state.workspace?.exceptions || [];
-  const q = query.trim().toLowerCase();
-  const shown = q
-    ? list.filter((e) => (e.reason || '').toLowerCase().includes(q) || (e.files || []).some((f) => f.toLowerCase().includes(q)))
-    : list;
-  if (!shown.length) return `<div class="empty">${list.length ? 'No exception matches.' : 'Nothing needs attention.'}</div>`;
-  return `<div class="exc-list">${shown
-    .map((e) => {
-      const tone = e.is_open ? 'warn' : 'ok';
-      const kindLabel = EXC_KIND[e.kind] || e.kind;
-      const conf = e.confidence && !['exact', 'agent'].includes(e.confidence) ? `, ${e.confidence} confidence` : '';
-      const stateLabel = DECISION_LABEL[e.decision] || '';
-      const stateTag = stateLabel ? `<span class="meta ${e.decision === 'hold' ? 'warn-text' : ''}">${esc(stateLabel)}</span>` : '';
-      const busy = state.wsBusy === e.id;
-      const fileLinks = (e.files || [])
-        .map((p) => {
-          const pageNum = e.page != null ? esc(String(e.page)) : '';
-          const spot = e.page != null ? ` data-spot="${esc(JSON.stringify({ page: e.page }))}"` : '';
-          return `<button type="button" class="file" data-open="${esc(p)}"${spot} title="${esc(p)}">${esc(baseName(p))}${pageNum ? ` (p. ${pageNum})` : ''}</button>`;
-        })
-        .join(', ');
-      const undoBtn =
-        e.decision !== 'open'
-          ? `<button type="button" class="btn text small" data-ws-decide="undo" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Undo</button>`
-          : '';
-      const actions = e.is_open
-        ? `<button type="button" class="btn quiet small" data-ws-decide="approve" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Approve</button>
-           <button type="button" class="btn ${e.decision === 'hold' ? 'primary' : 'quiet'} small" data-ws-decide="hold" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Hold</button>
-           <button type="button" class="btn text small" data-ws-decide="dismiss" data-ws-target="${esc(e.id)}" ${attr('disabled', busy)}>Dismiss</button>${undoBtn}`
-        : undoBtn;
-      return `<div class="exc-item ${e.is_open ? '' : 'resolved'}">
-        <div class="exc-head">${status(tone, kindLabel)}<span class="exc-kind">${esc(kindLabel + conf)}</span>${stateTag}</div>
-        <div class="exc-reason">${esc(e.reason)}</div>
-        ${fileLinks ? `<div class="exc-files">${fileLinks}</div>` : ''}
-        <div class="exc-actions">${actions}</div>
-      </div>`;
-    })
-    .join('')}</div>`;
-}
+const EMPTY_CLEAR = (action, label = 'Clear search') => `<button type="button" class="btn text small" data-action="${action}">${label}</button>`;
 
 // Your files: the template first (it is what the result is built on, and says so on the right), then the sources with
-// a find box and, when the agent named records or exceptions exist, underline tabs for grouping.
+// a find box and, when the agent named records, underline tabs for grouping.
 function sourcesHtml({ rail, template }) {
   const all = sources();
   const seen = state.map ? new Set() : touched(); // read marks matter only until the agent decides each file
@@ -389,12 +337,7 @@ function sourcesHtml({ rail, template }) {
   const forced = (files) => !!q || files.some((f) => linked.has(f.path));
   const grouped = all.some((f) => state.map?.[f.path]?.items?.length);
   const kind = state.itemKind || 'item';
-  const excTotal = state.workspace?.exceptions?.length || 0;
-  const excOpen = state.workspace?.progress?.exceptions_open || 0;
-  // A run with notes lists these under its result instead (notes.js), and one still working has not weighed them yet.
-  const hasAttention = excTotal > 0 && !state.job.notes && !isActive();
   let group = state.sourceGroup;
-  if (group === 'attention' && !hasAttention) group = null;
   if (group === 'items' && !grouped) group = null;
   if (!group) group = grouped ? 'items' : 'folders';
   const fileRow = (f) => {
@@ -405,21 +348,18 @@ function sourcesHtml({ rail, template }) {
   const find = all.length > 8
     ? `<label class="source-find">${icon('find')}<input id="files-q" type="search" value="${esc(state.fileQuery)}" placeholder="Find a file${grouped ? ` or ${article(kind)} ${esc(kind)}` : ''}" aria-label="Find a file" autocomplete="off"></label>`
     : '';
-  const showTabs = grouped || hasAttention;
-  const choose = showTabs
-    ? `<div class="group-by" role="group" aria-label="Group your files">${grouped ? choice('items', `By ${kind}`) : ''}${choice('folders', 'By folder')}${hasAttention ? choice('attention', `Needs attention (${excOpen})`) : ''}</div>`
+  const choose = grouped
+    ? `<div class="group-by" role="group" aria-label="Group your files">${choice('items', `By ${kind}`)}${choice('folders', 'By folder')}</div>`
     : '';
   const body =
-    group === 'attention'
-      ? attentionHtml(query)
-      : group === 'items'
-        ? itemsHtml(all, shown, fileRow, forced, kind)
-        : foldersHtml(all, shown, fileRow, forced);
+    group === 'items'
+      ? itemsHtml(all, shown, fileRow, forced, kind)
+      : foldersHtml(all, shown, fileRow, forced);
   const lead = template ? row(template.path, baseName(template.path), { right: `<span class="meta">${/\.json$/i.test(template.path) ? 'Format' : 'Template'}</span>` }) : '';
   const total = all.length + (template ? 1 : 0);
   return `<div class="list sources"><h3>Your files${total > 8 ? count(total) : ''}</h3>
     ${lead}${find || choose ? `<div class="sift">${find}${choose}</div>` : ''}
-    ${body || (all.length ? '<div class="empty">No file matches.</div>' : lead ? '' : '<div class="empty">No files.</div>')}</div>`;
+    ${body || (all.length ? `<div class="empty">No file matches. ${EMPTY_CLEAR('clear-files-search')}</div>` : lead ? '' : '<div class="empty">No files.</div>')}</div>`;
 }
 
 // Every file of the run, in the order a person looks for them: what they get, what they gave, then what the agent kept
@@ -681,7 +621,7 @@ export function bodyHtml(view, marks = null) {
       const cls = ['ln', look.cls, changed.has(`line ${n}`) || (diff && n in diff.lines) ? 'changed' : '', view.found && isFound(view, line) ? 'found' : '', n === ringLine ? 'ring' : ''].filter(Boolean).join(' ');
       const was = diff?.lines[n] ? ` title="Was: ${esc(diff.lines[n])}"` : '';
       const shown = md ? inline(marked(roles[i].text), plain || roles[i].role === 'code' || roles[i].role === 'table') : marked(line);
-      return [`<span class="${cls}"${look.attrs}${was} ${canComment() && latest ? `data-line="${n}"` : ''}>${pins[n] || ''}${look.before}${shown}</span>`, ...after];
+      return [`<span class="${cls}"${look.attrs}${was} ${canComment() && latest ? `data-line="${n}"${commenting() ? ' tabindex="0"' : ''}` : ''}>${pins[n] || ''}${look.before}${shown}</span>`, ...after];
     }));
     const more = data.more ? '<p class="meta">The rest of the file is not shown.</p>' : '';
     if (md) return `<div class="doc md ${commenting() ? 'spots' : ''}">${lines.join('')}</div>${more}`;

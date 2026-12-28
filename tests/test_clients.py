@@ -138,14 +138,21 @@ def test_a_lesson_goes_to_the_client_or_the_playbook_and_each_can_be_undone(tmp_
     store, job, acme = with_client(tmp_path)
     delivered(store, job)
     control = service.AppControl(store, job['id'])
-    assert control.remember('1.1', RULE, 'playbook').startswith('Noted. It is added to the playbook')
+    assert control.remember('1.1', RULE, 'playbook').startswith('Noted. It will be offered to the user to save into the playbook')
     assert control.remember('1.2', 'Acme wants totals in bold.', 'client').startswith(
-        "Noted. It is added to Acme's notes"
+        "Noted. It will be offered to the user to save into Acme's notes"
     )
     (store.path(job['id']) / 'outputs' / 'notes.md').write_text(
         'First line\nTotal net pay is 24,000.00', encoding='utf-8'
     )
-    done = finish(store, job)
+    offered = finish(store, job)
+    assert {(x['n'], x['scope'], x['status']) for x in offered['lessons']} == {
+        (1, 'playbook', 'offered'),
+        (2, 'client', 'offered'),
+    }
+    lessons.decide(store, job['id'], 1, 1, 'save')
+    lessons.decide(store, job['id'], 1, 2, 'save')
+    done = store.get(job['id'])
     assert {(x['n'], x['scope'], x['status']) for x in done['lessons']} == {
         (1, 'playbook', 'saved'),
         (2, 'client', 'saved'),

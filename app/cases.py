@@ -110,11 +110,69 @@ def scoreable(comment: dict) -> bool:
     return in_outputs and (sheet_cell or comment['kind'] == 'line')
 
 
-def capture(store, job: dict, round_record: dict, comment: dict, lesson: str, version: int) -> dict | None:
+def _read_spot(root: Path, spot: dict) -> tuple[str, list | None, dict | None]:
+    """Read the accepted value, row cells and row key at `spot` in `root`."""
+    from . import feedback
+
+    feedback.locate(root, [spot])  # refuses a spot that is not there
+    row, key = None, None
+    # The accepted value in full, read the way a replay's is (app/replay.py): what the screen shows is cut short.
+    if spot['kind'] == 'line':
+        expected = lines(preview.job_file(root, spot['path']))[spot['line'] - 1]
+    else:
+        number, column = feedback._row_column(spot['cell'])
+        sheet = grid(preview.job_file(root, spot['path']), spot)
+        cells = sheet.get(number, {})
+        expected = cells.get(column, '')
+        row = [cells[c] for c in sorted(cells)]
+        # Which record the spot belongs to: the leftmost cell of its row whose value no other row has in that
+        # column (an ID, a name; not a department that many rows share). A replay may lay rows out in another
+        # order; the record is found by this. A row with no such cell has no key.
+        for candidate in sorted(cells):
+            shared = sum(other.get(candidate) == cells[candidate] for other in sheet.values())
+            if candidate != column and shared == 1 and not cells[candidate].startswith('='):
+                key = {'column': candidate, 'value': cells[candidate]}
+                break
+    return expected, row, key
+
+
+def snapshot(store, job: dict, round_number: int, comment: dict) -> dict | None:
+    """Capture the corrected spot's expected value and output file at the moment a lesson is offered, so a later
+    round moving or editing rows before the user clicks Save cannot change the test's expected answer."""
+    if not scoreable(comment):
+        return None
+    root = store.path(job['id'])
+    spot = {k: comment[k] for k in ('path', 'kind', 'sheet', 'cell', 'line', 'where') if k in comment}
+    try:
+        expected, row, key = _read_spot(root, spot)
+        rel = spot['path'].removeprefix('outputs/')
+        saved_copy = root / 'working' / 'lesson_snapshots' / f'{round_number}-{comment["n"]}' / rel
+        saved_copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(preview.job_file(root, spot['path']), saved_copy)
+        return {
+            'spot': spot,
+            'expected': expected,
+            'expected_row': row,
+            'row_key': key,
+            'file': saved_copy.relative_to(root).as_posix(),
+            'files': [dict(entry) for entry in job.get('files') or []],
+        }
+    except (ValueError, OSError, IndexError):
+        return None
+
+
+def capture(
+    store,
+    job: dict,
+    round_record: dict,
+    comment: dict,
+    lesson: str,
+    version: int,
+    snap: dict | None = None,
+    require_snapshot: bool = False,
+) -> dict | None:
     """Keep one corrected spot of a finished run as a case of its playbook. Returns the case, or None (with the
     reason logged on the playbook) when this correction cannot be turned into one."""
-    from . import feedback  # imported here: feedback reads the files, and nothing in it needs cases
-
     playbook_id = (job.get('playbook') or {}).get('id') or job.get('module') or ''
     log = store.playbooks.event
     where = {'job_id': job['id'], 'round': round_record['number'], 'n': comment['n']}
@@ -127,34 +185,24 @@ def capture(store, job: dict, round_record: dict, comment: dict, lesson: str, ve
         )
         return None
     root = store.path(job['id'])
-    size = sum((root / entry['path']).stat().st_size for entry in job['files'] if (root / entry['path']).is_file())
+    manifest_files = snap['files'] if snap and 'files' in snap else job['files']
+    size = sum((root / entry['path']).stat().st_size for entry in manifest_files if (root / entry['path']).is_file())
     if size > MAX_CASE_BYTES:
         log(playbook_id, 'case.skipped', f'No test kept: the run has more than {MAX_CASE_BYTES // 1024**2} MB of input files', **where)  # fmt: skip
         return None
-    spot = {k: comment[k] for k in ('path', 'kind', 'sheet', 'cell', 'line', 'where') if k in comment}
-    try:
-        feedback.locate(root, [spot])  # refuses a spot that is not there
-        row, key = None, None
-        # The accepted value in full, read the way a replay's is (app/replay.py): what the screen shows is cut short.
-        if spot['kind'] == 'line':
-            expected = lines(preview.job_file(root, spot['path']))[spot['line'] - 1]
-        else:
-            number, column = feedback._row_column(spot['cell'])
-            sheet = grid(preview.job_file(root, spot['path']), spot)
-            cells = sheet.get(number, {})
-            expected = cells.get(column, '')
-            row = [cells[c] for c in sorted(cells)]
-            # Which record the spot belongs to: the leftmost cell of its row whose value no other row has in that
-            # column (an ID, a name; not a department that many rows share). A replay may lay rows out in another
-            # order; the record is found by this. A row with no such cell has no key.
-            for candidate in sorted(cells):
-                shared = sum(other.get(candidate) == cells[candidate] for other in sheet.values())
-                if candidate != column and shared == 1 and not cells[candidate].startswith('='):
-                    key = {'column': candidate, 'value': cells[candidate]}
-                    break
-    except (ValueError, OSError, IndexError):
-        log(playbook_id, 'case.skipped', 'No test kept: the corrected spot could not be read back', **where)
+    spot = (snap or {}).get('spot') or {k: comment[k] for k in ('path', 'kind', 'sheet', 'cell', 'line', 'where') if k in comment}
+    snap_file = (root / snap['file']) if snap and snap.get('file') and (root / snap['file']).is_file() else None
+    if snap and 'expected' in snap and snap_file is not None:
+        expected, row, key = snap['expected'], snap.get('expected_row'), snap.get('row_key')
+    elif require_snapshot:
+        log(playbook_id, 'case.skipped', 'No test kept: the original output snapshot is no longer available', **where)
         return None
+    else:
+        try:
+            expected, row, key = _read_spot(root, spot)
+        except (ValueError, OSError, IndexError):
+            log(playbook_id, 'case.skipped', 'No test kept: the corrected spot could not be read back', **where)
+            return None
     case = {
         'id': uuid.uuid4().hex,
         'playbook_id': playbook_id,
@@ -171,18 +219,18 @@ def capture(store, job: dict, round_record: dict, comment: dict, lesson: str, ve
         'expected': expected,
         'expected_row': row,
         'row_key': key,
-        'files': job['files'],  # the run's own manifest: a replay starts from exactly these
+        'files': manifest_files,  # the run's manifest at offer/capture time: a replay starts from exactly these
         'replays': [],
     }
     home = folder(store, playbook_id, case['id'])
     try:
-        for entry in job['files']:
+        for entry in manifest_files:
             target = home / 'files' / entry['path']
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / entry['path'], target)
         target = home / 'expected' / spot['path'].removeprefix('outputs/')
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(preview.job_file(root, spot['path']), target)
+        shutil.copy2(snap_file or preview.job_file(root, spot['path']), target)
         _write(store, case)
     except OSError as error:
         shutil.rmtree(home, ignore_errors=True)

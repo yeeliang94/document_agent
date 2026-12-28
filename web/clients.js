@@ -3,7 +3,7 @@
 // A client's notes apply to all of their work, on top of the playbook. They are kept as versions the way a
 // playbook's instructions are, so this page reuses the playbook page's pieces (playbooks.js).
 
-import { $, api, attr, btn, dateText, esc, icon, inGroup, jobTitle, jobUrl, plural, SELECT_BUTTON, state, toast } from './core.js';
+import { $, api, attr, btn, dateText, esc, icon, inGroup, jobTitle, jobUrl, plural, savedClientDraft, saveDrafts, SELECT_BUTTON, state, toast } from './core.js';
 import { micButton, voiceNote } from './voice.js';
 import { base, dialog, historyBody, nameField, showVersion, startDraft, unsaved, versionClick, versionLabel } from './playbooks.js';
 
@@ -42,8 +42,9 @@ export function clientsPage() {
 
 export async function openClient(id, { keepTab = false, version = null } = {}) {
   state.view = 'client';
-  // Notes typed and not saved are kept for the visit, as a playbook's are.
-  const client = (state.client = state.clientPages[id] ||= { id, kind: 'client', tab: 'notes', data: null, draft: null, versions: [], saved: 0 }); // prettier-ignore
+  // Notes typed and not saved are kept across reloads in this tab.
+  const kept = savedClientDraft(id);
+  const client = (state.client = state.clientPages[id] ||= { id, kind: 'client', tab: 'notes', data: null, draft: kept?.draft ?? null, base: kept?.base ?? null, versions: [], saved: 0 }); // prettier-ignore
   if (!keepTab) client.tab = 'notes'; // a client opens on its notes, from the list or a run; Back keeps its tab
   // This client, not whichever is on screen once the load is back: another may have been opened meanwhile.
   await loadClient(client);
@@ -77,7 +78,7 @@ function notesTab(client) {
       : '';
   return `<div class="box tall book"><textarea id="client-notes" aria-label="Notes for ${esc(client.data.name)}" placeholder="What to follow for ${esc(client.data.name)}"></textarea>${micButton('client-notes')}</div>${voiceNote('client-notes')}
     ${saved}${addedHtml(client)}
-    <div class="end">${btn('client-save', 'Save', 'primary', state.busy || !unsaved(client))}</div>`;
+    <div class="end"><button type="button" class="btn primary" data-action="client-save" ${attr('disabled', state.busy || !unsaved(client))} ${unsaved(client) ? '' : 'title="No unsaved changes"'}>Save</button></div>`;
 }
 
 function runsTab(client) {
@@ -93,11 +94,11 @@ function runsTab(client) {
 export function clientPage() {
   const client = state.client;
   if (!client?.data) return page('<p class="empty">Loading</p>');
-  const tabs = TABS.map(([id, label]) => `<button class="${client.tab === id ? 'on' : ''}" data-client-tab="${id}">${label}</button>`).join('');
+  const tabs = TABS.map(([id, label]) => `<button type="button" id="client-tab-${id}" role="tab" aria-selected="${client.tab === id}" class="${client.tab === id ? 'on' : ''}" data-client-tab="${id}">${label}</button>`).join('');
   const body = { notes: notesTab, runs: runsTab, history: historyBody }[client.tab](client);
   return page(`<div class="page-head"><button class="icon-btn" data-back="clients" aria-label="Back" title="Back">${icon('back')}</button>
       <h1>${esc(client.data.name)}</h1>${btn('rename-client', 'Rename', 'text')}</div>
-    <div class="filter">${tabs}</div>${body}`);
+    <div class="filter" role="tablist" aria-label="Client sections">${tabs}</div>${body}`);
 }
 
 // Put the typed notes back after a redraw, and light Save once they differ, so typing never redraws the page.
@@ -105,7 +106,11 @@ export function syncClient() {
   const box = $('#client-notes');
   if (!box) return;
   if (box.value !== notesText(state.client)) box.value = notesText(state.client);
-  $('[data-action="client-save"]').disabled = state.busy || !unsaved(state.client);
+  const saveBtn = $('[data-action="client-save"]');
+  if (saveBtn) {
+    saveBtn.disabled = state.busy || !unsaved(state.client);
+    saveBtn.title = !unsaved(state.client) ? 'No unsaved changes' : '';
+  }
 }
 
 export function typeNotes(value) {
@@ -126,7 +131,10 @@ async function save(client, path, body, submitted) {
     toast(error.message);
     return false;
   }
-  if (client.draft === submitted) client.draft = null;
+  if (client.draft === submitted) {
+    client.draft = null;
+    saveDrafts();
+  }
   client.saved = result.saved === false ? 0 : result.version;
   await loadClient(client);
   client.base = client.data.version;
@@ -211,6 +219,7 @@ export function clientRow(row) {
 export function chooseRunClient(id) {
   state.runClient = id;
   state.clientDecided = true;
+  saveDrafts();
 }
 
 // Ask which client the chosen files point to. The answer is for the files still chosen when it arrives.

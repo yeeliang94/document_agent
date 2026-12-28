@@ -17,14 +17,14 @@ const playbookSelect = () =>
 
 // One two-way choice, one on/off switch and one number stepper, used everywhere they appear.
 const segment = (name, value, label, on) =>
-  `<button type="button" class="${on ? 'on' : ''}" data-segment="${name}" data-value="${esc(value)}" aria-pressed="${on}">${esc(label)}</button>`;
+  `<button type="button" id="seg-${name}-${esc(value)}" class="${on ? 'on' : ''}" data-segment="${name}" data-value="${esc(value)}" aria-pressed="${on}">${esc(label)}</button>`;
 const toggle = (name, label, on, described = '') =>
   `<button type="button" id="setting-${name}" class="switch ${on ? 'on' : ''}" data-toggle="${name}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" ${described ? `aria-describedby="${described}"` : ''}></button>`;
 const stepper = (name, label, value, low, high) => `
   <span class="stepper" role="group" aria-label="${esc(label)}">
-    <button type="button" data-step="${name}" data-delta="-1" aria-label="Fewer" ${attr('disabled', value <= low)}>−</button>
+    <button type="button" id="step-${name}-down" data-step="${name}" data-delta="-1" aria-label="Fewer" ${attr('disabled', value <= low)}>−</button>
     <b>${esc(value)}</b>
-    <button type="button" data-step="${name}" data-delta="1" aria-label="More" ${attr('disabled', value >= high)}>+</button>
+    <button type="button" id="step-${name}-up" data-step="${name}" data-delta="1" aria-label="More" ${attr('disabled', value >= high)}>+</button>
   </span>`;
 
 export function startBlocked() {
@@ -174,7 +174,7 @@ function filesPart() {
     .join('');
   const body = `<div class="picked">
       ${findBox}
-      <div class="picked-list">${folderRows || '<div class="picked-file more"><span>No matching files.</span></div>'}</div>
+      <div class="picked-list">${folderRows || '<div class="picked-file more"><span>No matching files.</span><button type="button" class="btn text small" data-action="clear-intake-search">Clear search</button></div>'}</div>
       ${intakeChecksHtml(state.intake)}
       <div class="picked-foot"><span>${totalFiles === 1 ? '1 file' : `${totalFiles.toLocaleString('en')} files`}, ${esc(bytes(totalBytes))}</span>${btn('folder', 'Change folder', 'text small')}${btn('files', 'Change files', 'text small')}</div>
     </div>`;
@@ -207,7 +207,7 @@ function startPanel() {
   const ready = (key, label) => `<li class="${status[key] ? 'ok' : ''}" data-ready="${key}"><span class="mark">${icon('tick')}</span>${esc(label)}</li>`;
   const past = state.jobs.slice(0, 3);
   const when = telling(past);
-  const label = state.busy ? 'Please wait' : state.config?.configured === false ? 'Upload files' : 'Start run';
+  const label = state.busy ? 'Working…' : state.config?.configured === false ? 'Upload files' : 'Start run';
   return `<aside class="setup-side" aria-label="Start">
     <h2>Ready to start</h2>
     <ul class="ready">
@@ -321,7 +321,10 @@ export const settingsChanged = () =>
 
 export function settingsPage() {
   const changed = !!state.settingsDraft && settingsChanged();
-  const head = `<div class="page-head"><h1>Settings</h1>${btn('save-settings', 'Save', 'primary', state.busy || !changed)}</div>`;
+  const savedNote = !changed && state.settingsSaved ? '<span class="desc" role="status">Saved</span>' : '';
+  const saveTip = changed ? '' : 'No unsaved changes';
+  const saveBtn = `<button type="button" class="btn primary" data-action="save-settings" ${attr('disabled', state.busy || !changed)} ${saveTip ? `title="${saveTip}"` : ''}>Save</button>`;
+  const head = `<div class="page-head"><h1>Settings</h1><div class="controls">${savedNote}${saveBtn}</div></div>`;
   if (state.settingsError) return page('narrow', `${head}<p class="problem">${esc(state.settingsError)}</p>`);
   if (!state.settingsDraft) return page('narrow', `${head}<p class="empty">Loading</p>`);
   const v = state.settingsDraft;
@@ -360,13 +363,13 @@ export function settingsPage() {
         'Agent',
         steps('max_scouts', 'Helper agents for large folders') +
           onOff('reviewer', 'Second agent reviews the result') +
-          onOff('proof', 'Show where each row came from') +
+          onOff('proof', 'Show and check where each row came from') +
           onOff('look_before_finish', 'Agent checks its files before finishing') +
           choice('effort', 'Thinking depth', { low: 'Low', medium: 'Medium', high: 'High' }) +
           onOff('thinking_summaries', "Show the agent's thinking") +
           steps('max_questions', 'Questions per run') +
           steps('runs_at_once', 'Runs at once') +
-          choice('replay_tests', 'Test playbook changes on past corrections', { never: 'Never', large: 'Big changes', every: 'Every change' }),
+          choice('replay_tests', 'Review and replay past corrections on playbook changes', { never: 'Never', large: 'Big changes', every: 'Every change' }),
       ) +
       panel(
         'Limits per run',
@@ -478,13 +481,19 @@ export function logPage() {
       <div class="controls">${state.job ? `<button class="btn quiet" data-back="run">${icon('back')}Back to run</button>` : ''}${btn('export', 'Export', 'quiet', !state.job, 'down')}</div></div>
     ${facts(state.job)}
     <div class="toolbar">
-      <div class="filter">${FILTERS.map(([id, label]) => `<button data-filter="${id}" class="${state.filter === id ? 'on' : ''}">${label}</button>`).join('')}</div>
+      <div class="filter" role="tablist" aria-label="Filter log events">${FILTERS.map(([id, label]) => `<button type="button" id="log-filter-${id}" role="tab" aria-selected="${state.filter === id}" data-filter="${id}" class="${state.filter === id ? 'on' : ''}">${label}</button>`).join('')}</div>
       <input type="search" id="log-search" aria-label="Search the log" placeholder="Search" value="${esc(state.search)}">
     </div>
     ${
       list.length
         ? `<table class="table"><thead><tr><th>Time</th><th>Event</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
-        : `<p class="empty">${state.job ? 'Nothing matches.' : 'Open a run to see its log.'}</p>`
+        : `<p class="empty">${
+            !state.job
+              ? 'Open a run to see its log.'
+              : state.events.length
+                ? 'Nothing matches. <button type="button" class="btn text small" data-action="clear-log-filters">Clear filters</button>'
+                : 'No events yet.'
+          }</p>`
     }`,
   );
 }
