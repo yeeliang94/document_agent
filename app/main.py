@@ -32,6 +32,7 @@ from . import (
     feedback,
     intake,
     jobstatus,
+    lessons,
     links,
     notes,
     plain_errors,
@@ -110,7 +111,8 @@ def create_app(settings_override: Settings | None = None):
     async def boundary(request: Request, call_next):
         if not known_host(request.headers.get('host', '')):
             return JSONResponse({'detail': 'Unknown host name. Add it to DI_ALLOWED_HOSTS.'}, 400)
-        if request.url.path.startswith('/api/'):
+        protected = request.url.path.startswith('/api/') or request.url.path in ('/docs', '/redoc', '/openapi.json')
+        if protected:
             origin = (request.headers.get('origin') or '').rstrip('/')
             if origin and origin != str(request.base_url).rstrip('/') and origin not in allowed_origins:
                 return JSONResponse({'detail': 'Cross-origin requests are not allowed.'}, 403)
@@ -273,7 +275,7 @@ def create_app(settings_override: Settings | None = None):
         """Replay the tests now, whatever the Settings page says about doing so automatically."""
         playbook_call(lambda: playbooks.get(playbook_id))
         if not conf.api_key:
-            raise HTTPException(400, 'Add an API key on the Settings page first')
+            raise HTTPException(400, 'Add OPENAI_API_KEY to .env and restart the app.')
         if store.day_used_up():
             raise HTTPException(409, DAY_USED_UP)
         check = await runner.start_check(playbook_id, 'asked')
@@ -998,6 +1000,19 @@ def create_app(settings_override: Settings | None = None):
         root = store.path(job_id)
         return {'links': links.find_many(root, paths, body.texts)}
 
+    class LessonActionInput(BaseModel):
+        action: Literal['save', 'dismiss']
+
+    @api.post('/api/jobs/{job_id}/lessons/{round_number}/{n}')
+    def decide_lesson(job_id, round_number: int, n: int, body: LessonActionInput):
+        """Save or dismiss a lesson suggested by the agent from a comment round."""
+        get(job_id)
+        try:
+            saved = lessons.decide(store, job_id, round_number, n, body.action)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        return {'lesson': saved, 'job': job_view(store.get(job_id))}
+
     class ResolveInput(BaseModel):
         comment: str = Field(pattern=r'^\d{1,4}\.\d{1,3}$')
         resolved: bool = True
@@ -1309,8 +1324,8 @@ def create_app(settings_override: Settings | None = None):
             code = error.response.status_code
             return await refuse(f'The transcription service refused the live connection (HTTP {code}). If your gateway '
                                 'does not allow it, choose "After you stop" for voice in Settings.', 'settings')  # fmt: skip
-        except Exception as error:
-            return await refuse(f'Could not reach the transcription service ({type(error).__name__}). Try again.', 'retry')
+        except Exception:
+            return await refuse('Could not reach the transcription service. Try again.', 'retry')
         with suppress(Exception):
             await ws.close()
 

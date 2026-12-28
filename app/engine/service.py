@@ -893,6 +893,12 @@ class SandboxEngine:
         parts = [*tokens.get('lead', []), *tokens.get('scouts', []), *tokens.get('reviews', []), *tokens.get('readers', [])]
         reviews = record.get('reviews') or []
         spent = run_spent(parts, record.get('seconds') or 0)
+        serious_doubts = sum(
+            1 for r in reviews for d in (r.get('doubts') or []) if isinstance(d, dict) and d.get('severity') in ('high', 'medium')
+        )
+        minor_doubts = sum(
+            1 for r in reviews for d in (r.get('doubts') or []) if isinstance(d, dict) and d.get('severity') == 'low'
+        )
         updates = {
             # None when the run never reached its checks, so the screen shows no green pills for a failed start.
             'engine_check': {
@@ -901,7 +907,10 @@ class SandboxEngine:
                 'summary': check.get('summary') or {},
                 'reviews': len(reviews),
                 'doubts': sum(len(r.get('doubts') or []) for r in reviews),
+                'serious_doubts': serious_doubts,
+                'minor_doubts': minor_doubts,
                 'review_failed': bool(record.get('review_failed')),
+                'review_unresolved': bool(record.get('review_unresolved')),
             }
             if check
             else None,
@@ -954,9 +963,9 @@ class SandboxEngine:
         if record['status'] in ('complete', 'partial') and not waiting:
             try:
                 feedback.close_rounds(store, job_id)
-            except Exception as error:
-                message = f'The report on your comments could not be made ({type(error).__name__}).'
-                store.event(job_id, 'feedback.report_failed', message, type='job', level='WARN', error=str(error))
+            except Exception as fault:
+                message = f'The report on your comments could not be made ({type(fault).__name__}).'
+                store.event(job_id, 'feedback.report_failed', message, type='job', level='WARN', error=str(fault))
         store.mutate(job_id, apply)
         # What the agent learned is decided on how the job really ended, which only apply knows: a cancel that came
         # late wins, and an instruction the agent never read keeps the question open for the run that reads it.
@@ -968,9 +977,9 @@ class SandboxEngine:
             outcome = 'failed'
         try:
             lessons.settle(store, job_id, outcome)
-        except Exception as error:
-            message = f'What the agent learned could not be kept ({type(error).__name__}).'
-            store.event(job_id, 'lesson.failed', message, type='job', level='WARN', error=str(error))
+        except Exception as fault:
+            message = f'What the agent learned could not be kept ({type(fault).__name__}).'
+            store.event(job_id, 'lesson.failed', message, type='job', level='WARN', error=str(fault))
         level = 'ERROR' if final['status'] == 'failed' else 'INFO'
         message = {'failed': error or 'The run failed.', 'waiting': 'Waiting for your answer.'}.get(
             final['status'], final.get('summary', summary)

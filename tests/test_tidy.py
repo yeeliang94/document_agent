@@ -4,7 +4,7 @@ import time
 
 from openpyxl import load_workbook
 from test_feedback import CELL, workbook
-from test_lessons import RULE, delivered, finish
+from test_lessons import RULE, accept_offered, delivered, finish
 from test_replay import app_with_a_case, fake_curator, learned_case, names, wait_until
 from test_sandbox_engine import FakeRun, client_for, finished
 from test_tuning import fake_model, proposal
@@ -20,6 +20,7 @@ def more_lessons(store, job_id, count, start=2):
         delivered(store, store.get(job_id), [CELL], round_id=f'round-00{number:02d}-abcd')
         lessons.note(store, job_id, f'{number}.1', f'Lesson number {number}.')
         finish(store, store.get(job_id), basic=1000 + number)
+        accept_offered(store, job_id)
 
 
 def test_a_tidy_is_due_only_after_enough_lessons_and_never_without_tests(tmp_path, monkeypatch):
@@ -71,6 +72,7 @@ def second_lesson(store, case):
     wb.save(book)
     record = {'status': 'complete', 'final_check': {'passed': True, 'issues': []}}
     client_settle(store, case['job_id'], record)
+    accept_offered(store, case['job_id'])
 
 
 def client_settle(store, job_id, record):

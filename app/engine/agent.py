@@ -713,8 +713,8 @@ async def remember(
     ctx: RunContextWrapper[Job], comment: str, lesson: str, scope: Literal['playbook', 'client'] = 'playbook'
 ) -> str:
     """Keep a lasting rule that one of the user's comments shows, so that later jobs follow it. Use it only for a
-    rule that would apply beyond this job; a fix to this file alone is not a lesson. The rule is added to the
-    user's playbook, or to the client's notes, when this run finishes with its checks passing.
+    rule that would apply beyond this job; a fix to this file alone is not a lesson. The rule is offered to the
+    user to save into the playbook, or into the client's notes, when this run finishes with its checks passing.
 
     Args:
         comment: The comment the rule comes from, by its number in the round, e.g. "2.1".
@@ -825,13 +825,14 @@ async def query_documents(
     only_uncertain: bool = False,
     limit: int = 25,
 ) -> str:
-    """Search the packet's indexed files and scan readings by keyword, reference code, amount, folder, or reader doubts.
+    """Search packet filenames and scanned/PDF page readings by keyword, reference code, amount, folder, or reader doubts.
+    Does not search inside Excel workbooks, CSVs, or Word body text; inspect those directly in Python.
     Index matches are leads only; verify figures against the source document or reading before writing them.
 
     Args:
-        query: Keyword or vendor name to match in file paths or scan reading text.
-        reference: Reference number (e.g. "PV0042" or "INV-8841") to match across filenames and readings.
-        amount: Numeric amount (e.g. "12500.00" or "4,750.00") to find documents mentioning that figure.
+        query: Keyword or vendor name to match in file paths or scanned/PDF reading text.
+        reference: Reference number (e.g. "PV0042" or "INV-8841") to match across filenames and scanned/PDF readings.
+        amount: Numeric amount (e.g. "12500.00" or "4,750.00") to find scanned/PDF readings mentioning that figure.
         folder: Substring of the folder path to narrow results.
         only_uncertain: Set true to list only documents with low/medium confidence or unsure scan readings.
         limit: Maximum number of matching documents to return (1-100, default 25).
@@ -1936,6 +1937,7 @@ async def run_job(
     cut_short = None
     reviews: list[dict] = []
     review_failed = False
+    review_unresolved = False
     reading = None
     reader_spent: list[dict] = []  # what reading the pages cost, counted even when the run stops before its agent
     try:
@@ -2249,6 +2251,7 @@ async def run_job(
                                                   job, store, echo, control)  # fmt: skip
                             continue
                         passed = True
+                        review_unresolved = False
                         if rules := _rules_to_hold(job):
                             # The agent is normally told with its first save that passes (save_outputs). It is told
                             # here only when it finished without one, such as work an earlier run saved.
@@ -2281,6 +2284,7 @@ async def run_job(
                         # The checks cannot judge these doubts, so the work no longer counts as passed until the
                         # agent has dealt with them: a limit reached meanwhile leaves the run partly done.
                         passed = False
+                        review_unresolved = True
                         follow_up = review_follow_up(serious, len(report['doubts']) - len(serious))
                         result = await _drive(lead, _continue(result, follow_up), job, store, echo, control)
                 status = 'complete' if result.final_output.status == 'complete' else 'partial'
@@ -2382,6 +2386,7 @@ async def run_job(
             questions=answerer.log,
             reviews=[{k: r[k] for k in ('verdict', 'doubts')} for r in reviews],
             review_failed=review_failed,
+            review_unresolved=review_unresolved,
             usage={
                 'lead': job.usage if job else [],
                 'scouts': job.scout_usage if job else [],

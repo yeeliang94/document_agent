@@ -49,7 +49,16 @@ def due(store, playbook_id: str) -> bool:
         + [r['based_on'] for r in _attempts(store, playbook_id)]
         + [0]
     )
-    lessons = sum(v['source'] in LESSONS and v['version'] > since for v in versions)
+    # Count distinct rounds (so saving 5 lessons from one round one-by-one doesn't immediately trigger a tidy).
+    added = [v for v in versions if v['source'] in LESSONS and v['version'] > since]
+    rounds_seen = set()
+    lessons = 0
+    for v in added:
+        d = v.get('detail') or {}
+        key = (d.get('job_id'), d.get('round')) if d.get('job_id') and d.get('round') is not None else ('v', v['version'])
+        if key not in rounds_seen:
+            rounds_seen.add(key)
+            lessons += 1
     return lessons >= TIDY_AFTER or (lessons >= 1 and len(playbook['text']) > TIDY_CHARS)
 
 

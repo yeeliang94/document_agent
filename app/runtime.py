@@ -9,6 +9,7 @@ import logging
 
 from . import cases, curator, feedback, jobstatus, plain_errors, replay, tidy
 from .config import Settings
+from .engine import runstore
 from .engine.service import SandboxEngine
 from .store import Store, clean
 
@@ -36,6 +37,28 @@ class Runner:
         self.loop = None
         self.tasks = set()  # work started by a playbook change; kept so it is not dropped half way
         self.pending = {}  # playbook -> why: a change saved while its check was running, checked when that one ends
+        self.tidy_locks = {}  # playbook -> asyncio.Lock preventing concurrent paid tidy proposals
+        self.sweeper = None  # daily background sweep of old raw debug traces
+
+    def sweep_old_traces(self):
+        """Remove raw debug traces older than 30 days on inactive jobs without touching active runs."""
+        for job in self.store.jobs():
+            if job['id'] in self.running or job['status'] in jobstatus.ACTIVE:
+                continue
+            try:
+                runstore.sweep_traces(self.store.path(job['id']) / 'engine')
+            except OSError:
+                log.warning('Could not sweep old debug traces for job %s', job['id'])
+
+    async def _daily_sweep(self):
+        while True:
+            await asyncio.sleep(86400)
+            try:
+                await asyncio.to_thread(self.sweep_old_traces)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception('Daily trace sweep failed; will retry tomorrow')
 
     async def start(self):
         self.loop = asyncio.get_running_loop()
@@ -43,8 +66,21 @@ class Runner:
         for playbook in self.store.playbooks.list():  # retired tests are kept for a while, not for ever
             cases.sweep(self.store, playbook['id'])
         for job in self.store.jobs():
+            job_dir = self.store.path(job['id'])
+            if job['status'] not in jobstatus.ACTIVE:
+                try:
+                    runstore.sweep_traces(job_dir / 'engine')
+                except OSError:
+                    log.warning('Could not sweep old debug traces for job %s', job['id'])
             if job.get('replay'):  # hidden jobs of a check: settled below, never continued
                 continue
+            try:
+                if runstore.recover_outputs(job_dir / 'outputs'):
+                    self.store.event(
+                        job['id'], 'job.outputs_recovered', 'Restored the last saved outputs after an interrupted save.', type='job', level='WARN'
+                    )
+            except OSError:
+                log.warning('Could not inspect or recover outputs for job %s on startup', job['id'])
             feedback.recover(self.store, job)
             if job.get('waiting_for_slot'):  # the line itself does not survive a restart
                 self.store.update(job['id'], waiting_for_slot=None)
@@ -60,6 +96,7 @@ class Runner:
             if check.get('tidy'):
                 tidy.conclude(self.store, check)
         self.worker = asyncio.create_task(self.work())
+        self.sweeper = asyncio.create_task(self._daily_sweep())
 
     def retire(self, job):
         """A run the earlier engine worked on keeps its conversation and files for reading. Its saved state means
@@ -73,6 +110,12 @@ class Runner:
         self.store.playbooks.on_change = None
         for task in list(self.tasks):
             task.cancel()
+        if self.sweeper:
+            self.sweeper.cancel()
+            try:
+                await self.sweeper
+            except asyncio.CancelledError:
+                pass
         if self.worker:
             self.worker.cancel()
             try:
@@ -104,25 +147,29 @@ class Runner:
             self.loop.call_soon_threadsafe(begin)
 
     async def after_change(self, playbook_id: str, source: str) -> None:
-        """Review the playbook's tests against the new instructions, then replay them when the Settings page says
-        so: "every" change, or only "large" ones (a rewrite the user accepted; a tidy is replayed before it is
-        saved, see app/tidy.py). A lesson just learned changes no existing rule, so the list is not reviewed for it."""
+        """When automatic replay is enabled for this change ("every" change, or "large" rewrites), review the
+        playbook's tests and replay them. Manual edits under "large" or "never" do not trigger paid curation."""
         try:
             if not self.settings.api_key or not cases.cases(self.store, playbook_id):
                 return
             if self.store.day_used_up():  # no review, tidy or replay on a day whose limit is used up
                 self.store.playbooks.event(playbook_id, 'check.not_started', "Today's token limit is used up, so the tests were not reviewed or replayed", 'WARN')  # fmt: skip
                 return
-            if source != 'learned':
-                await curator.curate(self.store, self.engine.endpoint(self.store.settings()), playbook_id)
             mode = self.store.settings()['replay_tests']
-            if source in tidy.LESSONS and await asyncio.to_thread(tidy.due, self.store, playbook_id):
-                # Lessons have piled up: propose a tidy and replay it as a candidate. It is saved only if it passes.
-                wanted = await tidy.begin(self.store, self.engine.endpoint(self.store.settings()), playbook_id)
-                if wanted:
-                    await self.start_check(playbook_id, 'tidy', text=wanted['text'], based_on=wanted['based_on'],
-                                           extra={'tidy': wanted['proposal']})  # fmt: skip
-            elif source != 'tidied' and (mode == 'every' or (mode == 'large' and source == 'tuned')):
+            will_replay = source != 'tidied' and (mode == 'every' or (mode == 'large' and source == 'tuned'))
+            # Only spend a paid curation call when automatic replay is actually enabled and triggered for this change.
+            if source != 'learned' and will_replay:
+                await curator.curate(self.store, self.engine.endpoint(self.store.settings()), playbook_id)
+            if source in tidy.LESSONS:
+                lock = self.tidy_locks.setdefault(playbook_id, asyncio.Lock())
+                if not lock.locked():
+                    async with lock:
+                        if await asyncio.to_thread(tidy.due, self.store, playbook_id):
+                            wanted = await tidy.begin(self.store, self.engine.endpoint(self.store.settings()), playbook_id)
+                            if wanted:
+                                await self.start_check(playbook_id, 'tidy', text=wanted['text'], based_on=wanted['based_on'],
+                                                       extra={'tidy': wanted['proposal']})  # fmt: skip
+            elif will_replay:
                 # Noted before asking, so a check that closes at this very moment still finds it; a check that
                 # starts here is for this change, and the note goes.
                 self.pending[playbook_id] = source

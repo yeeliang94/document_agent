@@ -119,18 +119,78 @@ export function keepPlanOpen(open) {
   }
 }
 
+const DRAFTS_KEY = 'di-drafts';
+function readDrafts() {
+  try {
+    return JSON.parse(sessionStorage.getItem(DRAFTS_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+const keptDrafts = readDrafts();
+
+export function saveDrafts() {
+  try {
+    const existing = readDrafts();
+    const bookDrafts = { ...(existing.books || {}) };
+    for (const [id, b] of Object.entries(state.books || {})) {
+      if (b && (b.draft !== null || b.ask)) bookDrafts[id] = { draft: b.draft, base: b.base || null, ask: b.ask || '' };
+      else delete bookDrafts[id];
+    }
+    const clientDrafts = { ...(existing.clients || {}) };
+    for (const [id, c] of Object.entries(state.clientPages || {})) {
+      if (c && c.draft !== null) clientDrafts[id] = { draft: c.draft, base: c.base || null };
+      else delete clientDrafts[id];
+    }
+    const draftObj = state.commentDraft && state.job?.id
+      ? { job: state.job.id, draft: { ...state.commentDraft, at: undefined } }
+      : null;
+    sessionStorage.setItem(
+      DRAFTS_KEY,
+      JSON.stringify({
+        instructions: state.instructions || '',
+        period: state.period || '',
+        runName: state.runName || '',
+        deliverable: state.deliverable || 'template',
+        playbook: state.playbook || '',
+        runClient: state.runClient || '',
+        drafts: state.drafts || {},
+        comments: state.comments || {},
+        commentDraft: draftObj,
+        sending: state.sending || null,
+        books: bookDrafts,
+        clients: clientDrafts,
+      }),
+    );
+  } catch {
+    // storage blocked or full: drafts still live in memory for this visit
+  }
+}
+
+export function savedCommentDraft(jobId) {
+  const saved = readDrafts().commentDraft;
+  return saved && saved.job === jobId ? saved.draft : null;
+}
+
+export function savedBookDraft(id) {
+  return readDrafts().books?.[id] || null;
+}
+export function savedClientDraft(id) {
+  return readDrafts().clients?.[id] || null;
+}
+
 export const state = {
   view: 'run', // run | playbooks | playbook | clients | client | settings | log
-  playbook: '', // the playbook a new run will use
+  playbook: keptDrafts.playbook || '', // the playbook a new run will use
   book: null, // the playbook page that is open; see playbooks.js
   books: {}, // each playbook opened in this visit, with any edit not yet saved
   clients: [], // every client, with its latest version; see clients.js
   client: null, // the client page that is open
   clientPages: {}, // each client opened in this visit, with any edit not yet saved
-  runClient: '', // the client a new run follows, only ever one the person chose
+  runClient: keptDrafts.runClient || '', // the client a new run follows, only ever one the person chose
   clientSuggestion: null, // the client the chosen files point to, offered beside the client box
   clientDecided: false, // the person took or turned down the suggestion
-  comments: {}, // comments pinned to files and not yet sent, by job id; see comments.js
+  comments: keptDrafts.comments || {}, // comments pinned to files and not yet sent, by job id; see comments.js
   commentDraft: null, // the comment being written
   previewMode: 'view', // view: clicks in the preview check things; comment: clicks and drags make comments
   rounds: [], // the rounds of comments already sent on the open run
@@ -138,7 +198,7 @@ export const state = {
   versions: [], // the outputs kept at each save of the open run, newest first; see versions.js
   versionsKey: '',
   showVersions: false, // the stopped card shows the list of earlier versions
-  sending: null, // the round of comments being sent, kept until the server has it
+  sending: keptDrafts.sending || null, // the round of comments being sent, kept until the server has it
   reply: null, // the reply being written under a sent comment: { to: '1.2', text, round_id }
   review: null, // the review of the agent's notes, while open: the note on show, its source, the answer being written; see notes.js
   notesOpen: new Set(), // the folds under the result that are open: smaller points, files, what was done
@@ -162,11 +222,11 @@ export const state = {
   wrapped: new Set(), // near-limit cards answered with Let it wrap up, as "job id:event number"
   files: [],
   template: null,
-  period: '', // a reporting month, for work that has one
-  runName: '', // a name typed for the next run; empty, the run is named from its month and playbook
-  deliverable: 'template', // a new run fills a template or builds to a format
-  instructions: '', // what the agent should produce, as typed on the New run page; kept when the playbook changes
-  drafts: {},
+  period: keptDrafts.period || '', // a reporting month, for work that has one
+  runName: keptDrafts.runName || '', // a name typed for the next run; empty, the run is named from its month and playbook
+  deliverable: keptDrafts.deliverable || 'template', // a new run fills a template or builds to a format
+  instructions: keptDrafts.instructions || '', // what the agent should produce, as typed on the New run page; kept when the playbook changes
+  drafts: keptDrafts.drafts || {},
   attachments: {}, // files waiting to go with the next message, by job id
   open: null, // the file shown in the Files panel
   zoom: { level: 100, fit: false }, // how large the file on show is drawn; see zoom.js
@@ -207,6 +267,7 @@ export const state = {
   token: sessionStorage.getItem('di-token') || '',
   settings: null,
   settingsDraft: null,
+  settingsSaved: false,
   settingsError: '',
   settingsErrors: {}, // a refused value's sentence, by setting, shown beside its field
 };
@@ -230,7 +291,7 @@ export const STATUS = {
   waiting: ['warn', 'Needs you'],
   completed: ['ok', 'Finished'],
   partial: ['warn', 'Partly done'],
-  failed: ['bad', 'Stopped'],
+  failed: ['bad', 'Failed'],
   cancelled: ['', 'Cancelled'],
 };
 

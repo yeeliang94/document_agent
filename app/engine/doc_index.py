@@ -89,6 +89,7 @@ class IndexedDocument:
     amount_keys: set[str] = field(default_factory=set, repr=False)
     dates: list[str] = field(default_factory=list)
     pages_count: int = 0
+    pages_read: int = 0
     has_doubts: bool = False
     doubts: list[dict] = field(default_factory=list)
     text: str = field(default='', repr=False)
@@ -136,10 +137,13 @@ class DocumentIndex:
 
             text_parts: list[str] = []
             doubts: list[dict] = []
+            pages_read = 0
             for p in pages:
                 rd = readings.readings.get(p.key) if readings else None
                 if rd is None:
                     continue
+                if rd.confidence != 'not read':
+                    pages_read += 1
                 if rd.text:
                     text_parts.append(rd.text)
                 if rd.confidence != 'high' or rd.unsure:
@@ -173,6 +177,7 @@ class DocumentIndex:
                     amount_keys=amount_keys,
                     dates=dates,
                     pages_count=len(pages),
+                    pages_read=pages_read,
                     has_doubts=bool(doubts),
                     doubts=doubts,
                     text=joined,
@@ -230,9 +235,31 @@ class DocumentIndex:
                 hit['snippet'] = snippet
             matches.append(hit)
 
+        # Files whose body/cell text is not full-text indexed (spreadsheets, CSV, Word/text files, or unread pages).
+        NON_PAGE_TEXT = {'.xlsx', '.xls', '.csv', '.docx', '.doc', '.txt', '.json', '.pptx', '.rtf'}
+        unindexed = [
+            d for d in self.docs
+            if d.file_type in NON_PAGE_TEXT
+            or (d.pages_count == 0 and not d.text)
+            or (d.pages_count > 0 and d.pages_read < d.pages_count)
+        ]
+        partial_pages = sum(1 for d in self.docs if d.pages_count > 0 and d.pages_read < d.pages_count)
+        unindexed_types = sorted({d.file_type for d in unindexed if d.file_type})
+        note = 'Index matches are leads only; verify figures against the source document or reading.'
+        if unindexed:
+            types_str = ', '.join(unindexed_types) if unindexed_types else 'non-page files'
+            extra = f' ({partial_pages} with unread/skipped pages)' if partial_pages else ''
+            note += (
+                f' {len(unindexed)} packet file(s) ({types_str}){extra} are not fully text-indexed '
+                '(only filenames and completed scan/PDF page readings are searched); inspect those files directly with Python.'
+            )
+
         return {
             'total_matches': len(matches),
             'returned': min(len(matches), cap),
             'matches': matches[:cap],
-            'note': 'Index matches are leads only; verify figures against the source document or reading.',
+            'unindexed_count': len(unindexed),
+            'unindexed_types': unindexed_types,
+            'partial_pages_count': partial_pages,
+            'note': note,
         }

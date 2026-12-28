@@ -7,7 +7,7 @@ import time
 from types import SimpleNamespace
 
 from test_feedback import CELL, LINE, job_with_outputs, workbook
-from test_lessons import RULE, delivered, finish
+from test_lessons import RULE, accept_offered, delivered, finish
 from test_sandbox_engine import FakeRun, client_for, finished
 
 from app import cases, curator, lessons, replay
@@ -22,6 +22,7 @@ def learned_case(tmp_path, comments=(CELL,)):
     delivered(store, job, comments)
     lessons.note(store, job['id'], '1.1', RULE)
     finish(store, job)
+    accept_offered(store, job['id'])
     return store, cases.cases(store, 'payroll')[0]
 
 
@@ -103,6 +104,7 @@ def test_a_line_is_right_when_the_accepted_line_stands_anywhere_in_the_file(tmp_
         'First\nTotal net pay is 21,640.25\nThird', encoding='utf-8'
     )
     finish(store, job)
+    accept_offered(store, job['id'])
     case = cases.cases(store, 'payroll')[0]
     root = tmp_path / 'again'
     (root / 'outputs').mkdir(parents=True)
@@ -135,6 +137,7 @@ def test_the_key_of_a_record_is_a_value_no_other_row_shares(tmp_path):
     book.save(path)
     record = {'status': 'complete', 'final_check': {'passed': True, 'issues': []}}
     service.SandboxEngine(store, SimpleNamespace(api_key='', base_url='', model='m')).settle(job['id'], record, False)
+    accept_offered(store, job['id'])
     case = cases.cases(store, 'payroll')[0]
     assert case['row_key'] == {'column': 3, 'value': 'E2'}  # not the department or the period both rows share
     # Another Sales row holding 250 does not pass for E2.
@@ -246,6 +249,7 @@ def test_the_list_reviewer_retires_what_the_instructions_no_longer_need_and_noth
     delivered(store, job, [CELL], round_id='round-0002-abcd')
     lessons.note(store, job['id'], '2.1', 'Round pay to two decimals.')
     finish(store, job, basic=1961)
+    accept_offered(store, job['id'])
     endpoint = SimpleNamespace(model='m')
     calls = fake_curator(monkeypatch, lambda *_: RuntimeError('model down'))
     assert asyncio.run(curator.curate(store, endpoint, 'payroll')) == {'retired': [], 'kept': 2, 'failed': True}
@@ -290,6 +294,7 @@ def test_a_long_line_and_a_word_document_are_compared_in_full_and_read_the_same_
     letter(long)  # the agent's correction, on both files
     (outputs / 'notes.md').write_text(f'First\n{long}\nThird', encoding='utf-8')
     finish(store, job)
+    accept_offered(store, job['id'])
     kept = cases.cases(store, 'payroll')
     assert len(long) > 300 and [c['expected'] for c in kept] == [long, long]  # not the excerpt the screen shows
     # The same work done again, unchanged, is right for both.
@@ -308,6 +313,7 @@ def test_a_record_far_down_a_large_csv_is_still_found(tmp_path):
     lessons.note(store, job['id'], '1.1', 'Pay E1 twelve.')
     (store.path(job['id']) / 'outputs' / 'list.csv').write_text('id,amount\nE1,12\n', encoding='utf-8')
     finish(store, job)
+    accept_offered(store, job['id'])
     case = cases.cases(store, 'payroll')[0]
     assert case['row_key'] == {'column': 1, 'value': 'E1'}
     # The same work done again, with E1 now after many other rows: past what the preview reads.
@@ -391,6 +397,7 @@ def app_with_a_case(client):
     delivered(store, store.get(job['id']), [CELL])
     lessons.note(store, job['id'], '1.1', RULE)
     finish(store, store.get(job['id']))
+    accept_offered(store, job['id'])
     return store, cases.cases(store, 'payroll')[0]
 
 
@@ -411,35 +418,37 @@ def test_a_changed_playbook_is_reviewed_and_replayed_as_the_settings_page_says(t
         store, case = app_with_a_case(client)
         url = '/api/playbooks/payroll/tests'
         assert client.get(url).json()['cases'][0]['lesson'] == RULE and not reviewed  # a new lesson needs no review
-        # "large" (the default): an ordinary edit is reviewed but not replayed.
+        # "large" (the default): an ordinary edit neither runs paid curation nor replays.
         text = store.playbooks.get('payroll')['text']
         store.playbooks.save('payroll', text + '\n\nAnother rule.')
-        wait_until(lambda: len(reviewed) == 1)
         time.sleep(0.1)
-        assert not fake.calls and replay.checks(store, 'payroll') == []
+        assert not reviewed and not fake.calls and replay.checks(store, 'payroll') == []
         # Asked for by hand: replayed whatever the setting; the rule is still there, so the test passes.
         started = client.post(url + '/check')
         assert started.status_code == 202 and started.json()['cases'] == 1
         wait_until(lambda: replay.checks(store, 'payroll')[0]['status'] == 'done')
         assert replay.checks(store, 'payroll')[0]['passed'] is True and len(fake.calls) == 1
         assert [j['id'] for j in client.get('/api/jobs').json()] == [case['job_id']]  # the replay is not listed
-        # "every": an edit that drops the rule is replayed, and the test catches it.
+        # "every": an edit is curated and replayed, and the test catches a dropped rule.
         client.put('/api/settings', json={'values': {'replay_tests': 'every'}})
         store.playbooks.save('payroll', 'Only this rule now.')
         wait_until(
             lambda: len(replay.checks(store, 'payroll')) == 2 and replay.checks(store, 'payroll')[0]['status'] == 'done'
         )
+        assert len(reviewed) == 1
         latest = replay.checks(store, 'payroll')[0]
         assert (latest['passed'], latest['reason'], latest['cases'][0]['got']) == (False, 'edited', '4200')
         shown = client.get(url).json()
         assert (shown['right'], shown['checked'], shown['last_check']['passed_count']) == (0, 1, 0)
-        # "never": reviewed, not replayed. A retired test can be brought back from the screen.
+        # "never": neither curated nor replayed automatically; retiring via explicit curator can still be restored.
         client.put('/api/settings', json={'values': {'replay_tests': 'never'}})
         reviewed.clear()
         fake_curator(monkeypatch, lambda *_: [('T1', False, 'The rule is gone.')])
         store.playbooks.save('payroll', 'A third wording.')
-        wait_until(lambda: cases.cases(store, 'payroll') == [])
-        assert len(replay.checks(store, 'payroll')) == 2
+        time.sleep(0.1)
+        assert not reviewed and len(replay.checks(store, 'payroll')) == 2 and len(cases.cases(store, 'payroll')) == 1
+        asyncio.run(curator.curate(store, SimpleNamespace(model='m'), 'payroll'))
+        assert cases.cases(store, 'payroll') == []
         assert client.post(url + '/check').status_code == 409
         assert client.get(url).json()['retired'][0]['reason'] == 'The rule is gone.'
         assert client.post(f'{url}/{case["id"]}/restore').json() == 'active'

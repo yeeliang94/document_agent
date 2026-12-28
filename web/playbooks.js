@@ -2,7 +2,7 @@
 // A playbook is what the agent follows on every run of one kind of work. Every change to its instructions is a
 // version; the agent can propose a rewrite, and nothing is saved until the person accepts it.
 
-import { $, api, attr, btn, dateText, esc, facts, hideToast, icon, jobTitle, money, pill, plural, playbooks, SELECT_BUTTON, state, status, toast } from './core.js';
+import { $, api, attr, btn, dateText, esc, facts, hideToast, icon, jobTitle, money, pill, plural, playbooks, savedBookDraft, saveDrafts, SELECT_BUTTON, state, status, toast } from './core.js';
 import { pageAddress } from './routes.js';
 import { micButton, voiceNote } from './voice.js';
 
@@ -34,8 +34,9 @@ export function playbooksPage() {
 
 export async function openPlaybook(id, { version = null } = {}) {
   state.view = 'playbook';
-  // An edit that was typed and not saved is kept for the visit, so looking at another page does not lose it.
-  const book = (state.book = state.books[id] ||= { id, tab: 'instructions', data: null, draft: null, ask: '', skills: [], versions: [], tune: null, upload: null, added: '', saved: 0 }); // prettier-ignore
+  // An edit that was typed and not saved is kept across reloads in this tab.
+  const kept = savedBookDraft(id);
+  const book = (state.book = state.books[id] ||= { id, tab: 'instructions', data: null, draft: kept?.draft ?? null, base: kept?.base ?? null, ask: kept?.ask || '', skills: [], versions: [], tune: null, upload: null, added: '', saved: 0 }); // prettier-ignore
   // This playbook, not whichever is on screen once the load is back: another may have been opened meanwhile.
   await loadPlaybook(book);
   await showVersion(book, version); // the address names the version on show, or none
@@ -58,6 +59,7 @@ export const base = (book) => (book.draft !== null && book.base ? book.base : bo
 export const startDraft = (book, value) => {
   if (book.draft === null) book.base = book.data.version;
   book.draft = value;
+  saveDrafts();
 };
 
 // What changed between two lists: the longest run of items they share stays, the rest is taken out or put in.
@@ -116,7 +118,7 @@ function instructionsTab(book) {
     ${waiting ? `<div class="me">${esc(tune.ask)}</div><div class="live-line"><span class="sm now"></span><b>Rewriting the instructions</b></div>` : ''}
     <form class="ask" id="tune-form"><input id="tune" aria-label="Ask the agent to change the instructions" placeholder="Ask the agent to change the instructions" autocomplete="off" ${attr('disabled', waiting || !state.config?.configured)}>
       ${micButton('tune', waiting || !state.config?.configured, 'the request')}<button class="send" ${attr('disabled', waiting || !state.config?.configured)}>Send</button></form>${voiceNote('tune')}
-    <div class="end">${btn('playbook-save', 'Save', 'primary', state.busy || waiting)}</div>`;
+    <div class="end"><button type="button" class="btn primary" data-action="playbook-save" ${attr('disabled', state.busy || waiting || !unsaved(book))} ${unsaved(book) ? '' : 'title="No unsaved changes"'}>Save</button></div>`;
 }
 
 function skillsTab(book) {
@@ -209,8 +211,9 @@ function versionHtml(rec) {
         .join('')}</div>${look === 'diff' && !same ? '<div class="legend"><span class="back">Comes back</span><span class="gone">Goes</span></div>' : ''}</div>`;
   const shown = look === 'diff' ? (same ? '<p class="empty">Same as now.</p>' : diffHtml(rec.data.text, text)) : fullHtml(text, words);
   const blocked = unsaved(rec);
-  const hint = blocked ? `Save your edits on ${tab} first.` : '';
-  const restore = isCurrent ? pill('ok', 'Current') : `<button class="btn primary" data-version-restore ${attr('disabled', state.busy || blocked || same)}>Restore</button>`;
+  const hint = blocked ? `Save your edits on ${tab} first.` : same ? 'This version matches the current text.' : '';
+  const restoreTip = blocked ? hint : same ? hint : '';
+  const restore = isCurrent ? pill('ok', 'Current') : `<button class="btn primary" data-version-restore ${attr('disabled', state.busy || blocked || same)} ${restoreTip ? `title="${esc(restoreTip)}"` : ''}>Restore</button>`;
   const change = shownChange(v);
   return `<div class="version"><div class="version-head">
       <button class="icon-btn" data-version-back aria-label="Back to history" title="Back to history">${icon('back')}</button>
@@ -355,13 +358,13 @@ export async function refreshPlaybookTab(draw) {
 export function playbookPage() {
   const book = state.book;
   if (!book?.data) return page('<p class="empty">Loading</p>');
-  const tabs = TABS.map(([id, label]) => `<button class="${book.tab === id ? 'on' : ''}" data-book-tab="${id}">${label}</button>`).join('');
+  const tabs = TABS.map(([id, label]) => `<button type="button" id="book-tab-${id}" role="tab" aria-selected="${book.tab === id}" class="${book.tab === id ? 'on' : ''}" data-book-tab="${id}">${label}</button>`).join('');
   const body = { instructions: instructionsTab, skills: skillsTab, tests: testsTab, activity: activityTab, history: historyTab }[book.tab](book);
   return page(`<div class="page-head"><button class="icon-btn" data-back="playbooks" aria-label="Back" title="Back">${icon('back')}</button>
       <h1 title="${esc(book.data.name)}">${esc(book.data.name)}</h1><div class="controls">${btn('rename-playbook', 'Rename', 'text')}${
         playbooks().length > 1 ? btn('delete-playbook', 'Delete', 'text') : '<button class="btn text" disabled title="The only playbook cannot be deleted">Delete</button>'
       }</div></div>
-    <div class="filter">${tabs}</div>${body}`);
+    <div class="filter" role="tablist" aria-label="Playbook sections">${tabs}</div>${body}`);
 }
 
 // Put what was typed back after a redraw, and set what depends on it here, so typing never redraws the page.
@@ -372,7 +375,12 @@ export function syncPlaybook() {
   const ask = $('#tune');
   if (ask.value !== state.book.ask) ask.value = state.book.ask;
   const waiting = state.book.tune?.pending;
-  $('[data-action="playbook-save"]').disabled = state.busy || waiting || !unsaved();
+  const saveBtn = $('[data-action="playbook-save"]');
+  if (saveBtn) {
+    const off = state.busy || waiting || !unsaved();
+    saveBtn.disabled = off;
+    saveBtn.title = !unsaved() ? 'No unsaved changes' : '';
+  }
   // The agent rewrites the saved text, so it is asked once the person's own edits are saved.
   const blocked = waiting || !state.config?.configured || unsaved();
   ask.disabled = blocked;
@@ -451,7 +459,10 @@ async function save(book, path, body, submitted) {
   } catch (error) {
     return stale(error, book);
   }
-  if (book.draft === submitted) book.draft = null;
+  if (book.draft === submitted) {
+    book.draft = null;
+    saveDrafts();
+  }
   book.saved = result.saved === false ? 0 : result.version;
   await loadPlaybook(book);
   book.base = book.data.version; // anything typed while it saved continues from what was just saved
@@ -486,6 +497,7 @@ export const playbookActions = {
 export async function askTune(ask) {
   const book = state.book;
   book.ask = '';
+  saveDrafts();
   book.tune = { ask, pending: true };
   try {
     const record = await api(url('/tune'), json({ ask, based_on: book.data.version }));

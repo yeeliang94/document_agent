@@ -161,9 +161,18 @@ async def loop_run(job_dir: Path, shape: str, settings, runs: Path, echo=print, 
         'remembered_version': sent['remembered_version'],
         **_tokens(job),
     }  # fmt: skip
-    # What the agent took from the comments by itself (app/lessons.py), and the version that made of the playbook.
+    # What the agent took from the comments by itself (app/lessons.py). Offered lessons are accepted in learn evals
+    # before the fresh run tests whether the saved instruction carries over.
+    if plan.get('learn'):
+        from app import lessons as lesson_store
+
+        for x in list(job.get('lessons') or []):
+            if x.get('status') == 'offered':
+                lesson_store.decide(store, job['id'], x['round'], x['n'], 'save')
+        job = store.get(job['id'])
     row['lessons'] = [{'lesson': x['lesson'], 'status': x['status'], 'reason': x.get('reason')} for x in job.get('lessons') or []]
-    row['learned_version'] = next((x['version'] for x in job.get('lessons') or [] if x['status'] == 'saved'), None)
+    saved_versions = [x['version'] for x in job.get('lessons') or [] if x['status'] == 'saved']
+    row['learned_version'] = saved_versions[-1] if saved_versions else None
     result, last = first, job
     ended = [row['status']]
     # The feature is proven when the commented spots changed, nothing else in the deliverables did, the checks

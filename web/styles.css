@@ -1,5 +1,5 @@
-/* Document Intelligence. See DESIGN.md. The system font (Quiet system), four type sizes, two corners (8 for controls,
-   12 for panels), spacing 4 8 16 24 32, flat grey panels on white and no divider lines. */
+/* Document Intelligence. See DESIGN.md. Quiet system (Option B, Hairline 4px): system font, four type sizes,
+   two corners (4px for controls, 6px for containers), spacing 4 8 16 24 32, and subtle 1px hairlines. */
 :root {
   --bg: #ffffff;
   --panel: #f7f7f8;
@@ -10,8 +10,8 @@
   --side: #f5f5f7; /* side panel surface */
   --desk: #edeef1; /* preview mat behind document pages */
   --edge: #d8d9de; /* subtle 1px panel and tab hairlines */
-  --edge-ctrl: #c6c7ce; /* crisp 1px border on secondary buttons, fields, tags */
-  --edge-ctrl-hover: #b0b2bc; /* control border under pointer */
+  --edge-ctrl: #8b8c94; /* crisp 1px border on secondary buttons, fields, tags (3.35:1 on white, 3.13:1 on --panel, 3.07:1 on --side) */
+  --edge-ctrl-hover: #71727a; /* control border under pointer */
   --warn-edge: #e8cfa0;
   --bad-edge: #f3c4c0;
   --accent-edge: #bdd3fa;
@@ -69,7 +69,7 @@ body {
   background: #d4d4d8;
   background-clip: padding-box;
   border: 2px solid transparent;
-  border-radius: 8px;
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scroll-hover);
@@ -138,7 +138,7 @@ svg {
 /* Shell */
 .app {
   display: grid;
-  grid-template-columns: var(--side, 240px) 8px minmax(0, 1fr);
+  grid-template-columns: var(--side-width, 240px) 8px minmax(0, 1fr);
   height: 100dvh;
   position: relative;
 }
@@ -194,7 +194,7 @@ svg {
 .grip:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .dragging {
   cursor: col-resize;
@@ -260,7 +260,7 @@ svg {
   text-align: left;
   padding: 0 8px;
   min-height: 30px;
-  border-radius: 8px;
+  border-radius: 4px;
   color: var(--muted);
   transition: background 0.15s;
   flex: none;
@@ -291,7 +291,7 @@ svg {
 .item i {
   width: 6px;
   height: 6px;
-  border-radius: 8px;
+  border-radius: 50%;
   background: var(--accent);
   flex: none;
   animation: pulse 1.4s ease-in-out infinite;
@@ -437,7 +437,7 @@ body.loading #main {
   display: inline-grid;
   place-items: center;
   flex: none;
-  border-radius: 8px;
+  border-radius: 4px;
   color: var(--muted);
 }
 .status.warn {
@@ -470,7 +470,7 @@ body.loading #main {
 .notice {
   margin: 16px 32px 0;
   padding: 8px 16px;
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--warn-bg);
   color: var(--warn-fg);
   display: flex;
@@ -487,7 +487,7 @@ body.loading #main {
 .offer {
   margin: 0 32px 16px;
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
 }
 .offer-line {
   display: flex;
@@ -645,7 +645,7 @@ body.loading #main {
   max-width: 752px; /* the card sticks out 16px; its words start on the conversation's edge */
   margin: 0 auto;
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
 }
 .plan-head {
   display: flex;
@@ -826,7 +826,7 @@ body.loading #main {
   max-width: 80%;
   margin-right: -16px; /* the box sticks out; its words end on the column's edge */
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 8px 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -850,7 +850,7 @@ body.loading #main {
   width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   text-align: left;
   color: var(--muted);
   transition: color 0.15s;
@@ -1008,7 +1008,7 @@ button.file:hover {
   width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   text-align: left;
   color: var(--text);
 }
@@ -1083,7 +1083,7 @@ button.file:hover {
   width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   text-align: left;
 }
 .step.act:hover,
@@ -1092,11 +1092,11 @@ button.file:hover {
   color: var(--text);
 }
 .step.act.on {
-  border-radius: 8px 8px 0 0;
+  border-radius: 4px 4px 0 0;
 }
 .detail {
   background: var(--panel);
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 4px 4px;
   margin: 0 -8px 8px;
   padding: 4px 8px 16px; /* sticks out 8px like the action above it, so its labels start where the action's words do */
   display: grid;
@@ -1127,7 +1127,7 @@ button.file:hover {
 .detail pre {
   margin: 0;
   background: var(--sheet);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 16px;
   font: var(--fs-4)/1.5 var(--mono);
   white-space: pre-wrap;
@@ -1164,7 +1164,7 @@ button.file:hover {
   content: '';
   width: 6px;
   height: 6px;
-  border-radius: 8px;
+  border-radius: 50%;
   background: var(--warn-fg);
 }
 .sm.now::before {
@@ -1251,7 +1251,7 @@ button.file:hover {
 }
 .card {
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -1414,7 +1414,7 @@ button.file:hover {
 /* The agent's question: evidence, choices and the person's own answer */
 .question {
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -1479,7 +1479,7 @@ button.file:hover {
   gap: 16px;
   width: 100%;
   background: var(--bg);
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .opt {
   align-items: center;
@@ -1505,7 +1505,7 @@ button.file:hover {
   font-family: inherit;
   width: 24px;
   height: 24px;
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--panel);
   color: var(--muted);
   text-align: center;
@@ -1579,7 +1579,7 @@ button.file:hover {
 }
 .src {
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -1634,7 +1634,7 @@ button.file:hover {
   flex-direction: column;
   gap: 8px;
   background: var(--bg);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 4px 4px 4px 16px;
   box-shadow: 0 0 0 1px var(--grey-bg), 0 4px 16px rgba(0, 0, 0, 0.04);
 }
@@ -1686,7 +1686,7 @@ button.file:hover {
 .send {
   min-height: 36px;
   padding: 0 16px;
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--text);
   color: var(--bg);
   display: grid;
@@ -1777,7 +1777,7 @@ button.file:hover {
 }
 .box {
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 4px;
   padding: 16px;
 }
 .box textarea {
@@ -1798,7 +1798,7 @@ button.file:hover {
 }
 .rows {
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 0 16px;
 }
 .rows > h2 {
@@ -1917,12 +1917,12 @@ button.file:hover {
   align-items: center;
   gap: 4px;
   background: var(--sheet);
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .stepper button {
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: 4px;
   transition: background 0.15s;
 }
 .stepper button:hover:not(:disabled) {
@@ -1959,7 +1959,7 @@ button.file:hover {
 .filter button {
   min-height: 28px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   color: var(--muted);
   font-size: var(--fs-3);
 }
@@ -1980,7 +1980,7 @@ button.file:hover {
 .toolbar input {
   border: 0;
   background: var(--panel);
-  border-radius: 8px;
+  border-radius: 4px;
   min-height: 36px;
   padding: 0 16px;
   width: 240px;
@@ -1993,6 +1993,10 @@ button.file:hover {
   border-spacing: 0;
 }
 .table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
   text-align: left;
   font-weight: 400;
   color: var(--muted);
@@ -2007,10 +2011,10 @@ button.file:hover {
   vertical-align: middle;
 }
 .table td:first-child {
-  border-radius: 8px 0 0 8px;
+  border-radius: 4px 0 0 4px;
 }
 .table td:last-child {
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 4px 4px 0;
 }
 .table tbody tr {
   cursor: pointer;
@@ -2033,7 +2037,7 @@ button.file:hover {
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 4px 24px;
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 16px 16px;
 }
 .facts div {
@@ -2147,7 +2151,7 @@ div.frow {
   width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   color: var(--text);
   transition: background 0.15s;
 }
@@ -2193,7 +2197,7 @@ div.frow:has(> .fopen[aria-current='true']) {
   height: 24px;
   display: inline-grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 4px;
   color: var(--muted);
   opacity: 0;
   transition: opacity 0.15s, background 0.15s;
@@ -2294,7 +2298,7 @@ div.frow button.name {
   gap: 8px;
   min-height: 30px;
   background: var(--sheet);
-  border-radius: 8px;
+  border-radius: 4px;
   margin: 0 -8px; /* the box sticks out; its icon sits on the panel's text edge */
   padding: 0 8px;
   color: var(--muted);
@@ -2326,7 +2330,7 @@ div.frow button.name {
 .chips button {
   min-height: 28px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   font-size: var(--fs-3);
   color: var(--muted);
 }
@@ -2344,7 +2348,7 @@ div.frow button.name {
 .group-by button {
   min-height: 28px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   font-size: var(--fs-3);
   color: var(--muted);
   transition: color 0.15s;
@@ -2364,7 +2368,7 @@ div.frow button.name {
   width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 4px 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   text-align: left;
   font-size: var(--fs-3);
   color: var(--muted);
@@ -2461,7 +2465,7 @@ div.frow button.name {
 .file-bar .tabs button {
   min-height: 28px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   font-size: var(--fs-3);
   color: var(--muted);
   white-space: nowrap;
@@ -2511,7 +2515,7 @@ div.frow button.name {
 }
 .sheet {
   background: var(--sheet);
-  border-radius: 12px;
+  border-radius: 6px;
   overflow: auto;
   /* Takes the space left over, so a row's sources stay in view under a long sheet. */
   flex: 0 1 auto;
@@ -2607,7 +2611,7 @@ div.frow button.name {
 }
 .doc {
   background: var(--sheet);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 32px;
   font-size: var(--fs-3);
   line-height: 1.7;
@@ -2618,7 +2622,7 @@ div.frow button.name {
 }
 .shot {
   background: var(--sheet);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 8px;
   display: grid;
   place-items: center;
@@ -2711,7 +2715,7 @@ div.frow button.name {
 }
 .ask {
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 8px 8px 8px 16px;
   display: flex;
   align-items: center;
@@ -2852,11 +2856,12 @@ div.frow button.name {
   color: var(--muted);
 }
 .dialog-body .field {
-  border: 0;
-  background: var(--panel);
+  border: 1px solid var(--edge-ctrl);
+  background: var(--bg);
   color: var(--text);
 }
 .dialog-body .field.bad {
+  border-color: var(--bad-fg);
   background: var(--bad-bg);
 }
 .dialog-body .problem {
@@ -2893,7 +2898,7 @@ div.frow button.name {
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--accent);
   color: var(--bg);
   font-size: var(--fs-4);
@@ -2935,7 +2940,7 @@ div.frow button.name {
   width: 320px;
   max-width: calc(100vw - 16px);
   background: var(--bg);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -2964,7 +2969,7 @@ div.frow button.name {
 .pop textarea {
   width: 100%;
   border: 0;
-  border-radius: 8px;
+  border-radius: 4px;
   padding: 8px 16px;
   background: var(--panel);
   resize: none;
@@ -3011,7 +3016,7 @@ div.frow button.name {
 /* Raw event details and the toast */
 dialog {
   border: 0;
-  border-radius: 12px;
+  border-radius: 6px;
   box-shadow: var(--shadow);
   padding: 0;
   width: min(760px, calc(100vw - 32px));
@@ -3060,7 +3065,7 @@ dialog > h3 {
   display: flex;
   align-items: center;
   padding: 0 16px;
-  border-radius: 8px;
+  border-radius: 4px;
   opacity: 0;
   pointer-events: none;
   transition:
@@ -3123,7 +3128,7 @@ dialog > h3 {
   .topnav select {
     border: 0;
     background: var(--panel);
-    border-radius: 8px;
+    border-radius: 4px;
     min-height: 36px;
     padding: 0 16px;
     max-width: 140px;
@@ -3247,7 +3252,7 @@ dialog > h3 {
 }
 .pop .snip {
   max-width: 100%;
-  border-radius: 8px;
+  border-radius: 4px;
   background-repeat: no-repeat;
 }
 .grid td.held.sel {
@@ -3261,7 +3266,7 @@ dialog > h3 {
   gap: 4px;
   margin: 0 24px 16px;
   padding: 0 0 0 16px;
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--sheet);
   color: var(--muted);
 }
@@ -3325,7 +3330,7 @@ select:open::picker-icon {
 }
 ::picker(select) {
   border: 0;
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 8px;
   margin-block: 4px;
   background: var(--bg);
@@ -3334,7 +3339,7 @@ select:open::picker-icon {
 option {
   min-height: 36px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   display: flex;
   align-items: center;
   color: var(--text);
@@ -3387,7 +3392,7 @@ mark.hit.now {
   padding: 4px;
   border-color: var(--accent-fg);
   background: color-mix(in srgb, var(--accent) 6%, transparent);
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .grid td.found,
 .doc .ln.found {
@@ -3452,7 +3457,7 @@ mark.hit.now {
   max-width: 240px;
   min-height: 28px;
   background: var(--sheet);
-  border-radius: 8px;
+  border-radius: 4px;
   padding: 0 4px 0 8px;
   font-size: var(--fs-3);
 }
@@ -3464,7 +3469,7 @@ mark.hit.now {
 .chip button {
   width: 24px;
   height: 24px;
-  border-radius: 8px;
+  border-radius: 4px;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -3501,7 +3506,7 @@ button.chip:hover {
   content: 'Drop files to add them';
   position: absolute;
   inset: 16px;
-  border-radius: 12px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--accent-bg) 92%, transparent);
   box-shadow: inset 0 0 0 2px var(--accent);
   color: var(--accent-fg);
@@ -3516,14 +3521,14 @@ button.chip:hover {
   display: inline-flex;
   align-items: center;
   gap: 0;
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--sheet);
   flex: none;
 }
 .zoom button {
   height: 36px;
   min-width: 36px;
-  border-radius: 8px;
+  border-radius: 4px;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -3636,7 +3641,7 @@ button.chip:hover {
     top: calc(100% + 4px);
     right: 0;
     padding: 8px;
-    border-radius: 12px;
+    border-radius: 6px;
     background: var(--bg);
     box-shadow: var(--shadow);
   }
@@ -3791,7 +3796,7 @@ button.chip:hover {
   gap: 4px;
   min-height: 28px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   font-size: var(--fs-3);
   color: var(--text);
   white-space: nowrap;
@@ -3815,7 +3820,7 @@ button.chip:hover {
   max-height: 320px;
   overflow: auto;
   background: var(--bg);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -3828,7 +3833,7 @@ button.chip:hover {
   text-align: left;
   min-height: 36px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   color: var(--text);
   transition: background 0.15s;
 }
@@ -3856,7 +3861,7 @@ button.chip:hover {
   flex-wrap: wrap;
   gap: 16px;
   background: var(--sheet);
-  border-radius: 12px;
+  border-radius: 4px;
   padding: 8px 8px 8px 16px;
   color: var(--muted);
 }
@@ -3880,7 +3885,7 @@ button.chip:hover {
   min-width: 20px;
   width: auto;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .comments .pin,
 .me.round .pin {
@@ -3951,7 +3956,7 @@ button.chip:hover {
   width: 100%;
   text-align: left;
   padding: 8px;
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .me.round .spot:hover {
   background: var(--grey-bg);
@@ -4033,7 +4038,7 @@ button.chip:hover {
   gap: 16px;
   padding: 16px;
   margin: 0 -16px;
-  border-radius: 12px;
+  border-radius: 6px;
 }
 .c.on {
   background: var(--sheet);
@@ -4085,7 +4090,7 @@ button.chip:hover {
 .live-dot {
   width: 8px;
   height: 8px;
-  border-radius: 8px;
+  border-radius: 50%;
   background: var(--accent);
   animation: pulse 1.4s infinite;
   flex: none;
@@ -4099,7 +4104,7 @@ button.chip:hover {
 .reply textarea {
   border: 0;
   background: var(--sheet);
-  border-radius: 8px;
+  border-radius: 4px;
   padding: 16px;
   min-height: 72px;
   resize: none;
@@ -4212,14 +4217,28 @@ button.chip:hover {
 }
 
 /* Settings: a number with its unit, and a refused value's sentence beside the field */
+@keyframes surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.98);
+  }
+}
+dialog[open] {
+  animation: surface-in 0.16s var(--ease);
+}
+.drop,
+.pop {
+  animation: surface-in 0.14s var(--ease);
+}
 .unit {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 36px;
   background: var(--sheet);
-  border-radius: 8px;
-  padding: 0 16px;
+  border: 1px solid var(--edge-ctrl);
+  border-radius: 4px;
+  padding: 0 12px;
   width: 200px;
   flex: none;
   margin-left: auto; /* a field that wraps under its label on a phone stays on the right */
@@ -4287,7 +4306,7 @@ button.chip:hover {
 .mic {
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: 4px;
   display: grid;
   place-items: center;
   background: var(--grey-bg);
@@ -4396,7 +4415,7 @@ button.chip:hover {
   display: flex;
   align-items: center;
   gap: 16px;
-  border-radius: 8px;
+  border-radius: 4px;
   padding: 8px 16px;
   margin-top: 8px;
   background: var(--bad-bg);
@@ -4492,7 +4511,7 @@ button.chip:hover {
   z-index: 100;
   max-width: 320px;
   padding: 4px 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--text);
   color: var(--bg);
   font-size: var(--fs-4);
@@ -4534,7 +4553,7 @@ button.chip:hover {
 }
 .setup-step {
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 16px;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
@@ -4562,7 +4581,7 @@ button.chip:hover {
 .setup-step .box {
   position: relative;
   background: var(--sheet);
-  border-radius: 8px;
+  border-radius: 4px;
   padding: 8px 48px 8px 16px;
 }
 .setup-step .box textarea {
@@ -4599,7 +4618,7 @@ button.chip:hover {
 }
 .dropzone {
   background: var(--sheet);
-  border-radius: 8px;
+  border-radius: 4px;
   min-height: 160px;
   padding: 24px;
   display: flex;
@@ -4619,7 +4638,7 @@ button.chip:hover {
 }
 .picked {
   background: var(--sheet);
-  border-radius: 8px;
+  border-radius: 4px;
   padding: 8px;
 }
 .picked-list {
@@ -4633,7 +4652,7 @@ button.chip:hover {
   align-items: center;
   min-height: 36px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .picked-file:hover {
   background: var(--panel);
@@ -4678,7 +4697,7 @@ button.chip:hover {
   min-height: 36px;
   padding: 0 4px 0 16px;
   background: var(--sheet);
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .chosen span {
   overflow: hidden;
@@ -4690,7 +4709,7 @@ button.chip:hover {
   top: 24px;
   align-self: start;
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -4728,7 +4747,7 @@ button.chip:hover {
   gap: 8px;
   min-height: 36px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   text-align: left;
   transition: background 0.15s;
 }
@@ -5195,52 +5214,6 @@ dialog,
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
-}
-.exc-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-.exc-item {
-  padding: 16px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  background: var(--bg);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.exc-item.resolved {
-  opacity: 0.72;
-}
-.exc-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-3);
-}
-.exc-head .warn-text {
-  color: var(--warn-fg);
-}
-.exc-kind {
-  font-weight: 600;
-  color: var(--text);
-}
-.exc-reason {
-  font-size: var(--fs-3);
-  color: var(--text);
-  line-height: 1.55;
-}
-.exc-files {
-  font-size: var(--fs-4);
-  color: var(--muted);
-}
-.exc-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
 }
 .ws-meta {
   margin-bottom: 8px;
