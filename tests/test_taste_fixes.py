@@ -272,11 +272,14 @@ def test_interrupted_lesson_save_recovers_on_startup_both_before_and_after_versi
         n=1,
     )
     store2.mutate(job2['id'], lambda j: j['lessons'][0].update(status='saving'))
+    announced = []
+    store2.playbooks.on_change = lambda pid, ver, src: announced.append((pid, ver, src))
 
     lessons.recover(store2, store2.get(job2['id']))
     done2 = store2.get(job2['id'])
     assert done2['lessons'][0]['status'] == 'saved'
     assert done2['lessons'][0]['version'] == 2
+    assert announced == [('payroll', 2, 'learned')]
     assert cases.cases(store2, 'payroll')[0]['expected'] == '1960'
     assert not (store2.path(job2['id']) / 'working' / 'lesson_snapshots' / '1-1').exists()
 

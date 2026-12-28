@@ -320,6 +320,9 @@ def recover(store, job: dict, only: tuple[int, int] | None = None) -> None:
                 snap_dir = store.path(job_id) / 'working' / 'lesson_snapshots' / f'{round_number}-{n}'
                 if snap_dir.is_dir():
                     shutil.rmtree(snap_dir, ignore_errors=True)
+                playbook_id = _playbook_id(job)
+                if scope == 'playbook' and playbook_id and store.playbooks.on_change:
+                    store.playbooks.on_change(playbook_id, saved_item['version'], 'learned')
                 continue
 
         # No version written: reopen as offered so Save and Dismiss are available again.
