@@ -230,17 +230,17 @@ def _refuse_what_fetches(name: str, data: bytes) -> None:
     """Raise ValueError unless opening this Word document fetches nothing. A fetch would leave from this computer, not
     from the sandbox, so a document could reach what the agent cannot."""
     try:
-        fetches = office.reaches_out(data) if data.startswith(b'PK') else office.old_word_reaches_out(data)
+        fetches = office.fetches(data)
     except office.Unreadable as error:
         raise ValueError(f'{name} is not drawn on this machine: {error}. Read what you can of it with code.') from None
     if fetches:
-        raise ValueError(f'{name} loads a picture, template or text from a network, so its pages are not drawn on this '
+        raise ValueError(f'{name} loads a picture, template or text from outside itself, so its pages are not drawn on this '
                          'machine. Read its text with code instead.')  # fmt: skip
 
 
 def _environment() -> dict[str, str]:
-    """This app's environment without its keys, for a program that opens other people's documents."""
-    return {name: value for name, value in os.environ.items() if not re.search('KEY|TOKEN|SECRET|PASS|CREDENTIAL', name, re.I)}
+    """This app's environment without its keys and proxies, for a program that opens other people's documents."""
+    return {name: value for name, value in os.environ.items() if not re.search('KEY|TOKEN|SECRET|PASS|CREDENTIAL|PROXY', name, re.I)}
 
 
 def _soffice() -> str | None:

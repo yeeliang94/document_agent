@@ -47,7 +47,7 @@ from . import (
 )
 from .cleaning import hide
 from .config import ROOT, Settings, settings
-from .engine import versions, warm
+from .engine import active, versions, warm
 from .engine.agent import UPLOAD_LIMIT
 from .engine.checks import DOCUMENT_MAP, normal_decision, read_map
 from .engine.rules import check_format_definition
@@ -858,7 +858,7 @@ def create_app(settings_override: Settings | None = None):
             raise HTTPException(409, plain_errors.sentence(error)) from None
         # The plan described the work after that version too, which was set aside: the agent writes a new one.
         store.update(job_id, resume_from=version, start_over=None, error=None, plan=None, rules_held=None,
-                     artifacts=runner.engine.artifacts(job_id, False))  # fmt: skip
+                     artifacts=await asyncio.to_thread(runner.engine.artifacts, job_id, False))  # fmt: skip
         store.event(job_id, 'user.continue_from', f'Continuing from version {number}: {version["description"]}',
                     type='user', version=number)  # fmt: skip
         await runner.enqueue(job_id)
@@ -1203,9 +1203,12 @@ def create_app(settings_override: Settings | None = None):
     ):
         paths = [f['path'] for f in get(job_id)['files']]
         try:
-            return preview.preview(
+            shown = preview.preview(
                 store.path(job_id), path, sheet, paths, version, start_row=start_row, max_rows=max_rows
             )
+            if path.startswith('outputs/'):  # about the very file on show, an older version's included
+                shown['acts'] = active.warning(preview.any_file(store.path(job_id), path, version), runner.engine.template(job_id))
+            return shown
         except (FileNotFoundError, ValueError) as error:
             raise job_file_error(error) from None
 

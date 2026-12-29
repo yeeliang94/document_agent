@@ -382,10 +382,12 @@ def keep_only(keep: Path, jobs: Path) -> None:
     """Remove every kept reading that no run under jobs lists in its READINGS_USED."""
     used = set()
     for listed in jobs.glob(f'*/engine/run-*/{READINGS_USED}'):
-        used |= set(listed.read_text(encoding='utf-8').split())
+        with contextlib.suppress(FileNotFoundError):  # that run was deleted meanwhile
+            used |= set(listed.read_text(encoding='utf-8').split())
     for kept in keep.glob('*/*.json'):
         if kept.name not in used:
-            kept.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):  # held open for a moment: it goes the next time
+                kept.unlink()
 
 
 def _kept(keep: Path, model: str, key: str) -> Path:

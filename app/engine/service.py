@@ -25,6 +25,7 @@ from .. import clients, feedback, lessons, notes, plain_errors, preview
 from ..jobstatus import FINISHED, stop_status
 from ..modules import MODULE_LABELS
 from ..store import clean
+from . import active
 from . import plan as plans
 from . import report as finish
 from .agent import FRESH_LINE, Control, brief, run_job
@@ -842,8 +843,13 @@ class SandboxEngine:
             )
         ).record
 
+    def template(self, job_id: str) -> Path | None:
+        """The workbook the user gave the job to fill, if it has one."""
+        given = next((e['path'] for e in self.store.get(job_id)['files'] if e['role'] == 'template'), '')
+        return self.store.path(job_id) / given if given.lower().endswith('.xlsx') else None
+
     def artifacts(self, job_id: str, validated: bool) -> list[dict]:
-        outputs = self.store.path(job_id) / 'outputs'
+        outputs, template = self.store.path(job_id) / 'outputs', self.template(job_id)
         items = []
         for path in sorted(outputs.rglob('*')):  # a file the agent saved in a folder of its own is an output too
             if path.is_file() and not path.name.endswith('.pending'):
@@ -853,6 +859,8 @@ class SandboxEngine:
                 item = {'path': 'outputs/' + name, 'name': name, 'size': info.st_size, 'modified': info.st_mtime_ns}
                 if path.suffix.lower() == '.xlsx':
                     item['status'] = 'validated' if validated else 'draft'
+                if acts := active.warning(path, template):
+                    item['acts'] = acts
                 items.append(item)
         return items
 
@@ -875,9 +883,6 @@ class SandboxEngine:
         if waiting:
             status = 'waiting'
         artifacts = self.artifacts(job_id, status == 'completed')
-        for item in artifacts:
-            if warning := (check.get('acts') or {}).get(item['name']):
-                item['acts'] = warning
         try:
             found = notes.read(store.path(job_id), [a['path'] for a in artifacts], record.get('summary'))
         except Exception as fault:

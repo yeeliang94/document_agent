@@ -87,16 +87,23 @@ class Allowance:
         self.size = self.archive_size = size
 
     def read(self, archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
-        if not info.filename.lower().endswith('.zip'):
-            data = read(archive, info, self.size) if self.files > 0 else b''
-            self.take(len(data))
-            return data
-        self.archives -= 1
-        if self.archives < 0:
-            raise TooLarge('holds too many files')
-        data = read(archive, info, self.archive_size)
-        self.archive_size -= len(data)
-        return data
+        inner = info.filename.lower().endswith('.zip')
+        if inner:
+            self.archives -= 1
+            if self.archives < 0:
+                raise TooLarge('holds too many files')
+        else:
+            self.take(0)
+        held = []
+        for piece in pieces(archive, info):  # counted as it comes out, so a file that turns out damaged counts too
+            if inner:
+                self.archive_size -= len(piece)
+            else:
+                self.size -= len(piece)
+            if min(self.size, self.archive_size) < 0:
+                raise TooLarge('is too large once unpacked')
+            held.append(piece)
+        return b''.join(held)
 
     def take(self, size: int) -> None:
         """Count one file that did not come through read."""

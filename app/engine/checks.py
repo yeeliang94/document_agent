@@ -1049,7 +1049,7 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
             looks += [f'{name}: {line}' for line in look_warnings(path, rows, format_spec)]
         except Exception:
             pass
-    active_issues, acts = active.check(outputs, {d.name: d.template for d in job.deliverables if d.template}, deliverable_issues)
+    active_issues = active.problems(outputs, {d.name: d.template for d in job.deliverables if d.template}, deliverable_issues)
     entries, error = read_map(outputs)
     map_issues, decided = ([error], 0) if error else check_map(entries, files)
     summary = {
@@ -1084,7 +1084,6 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
         if len(rows) > len(written.get((book, most.get(book)), ())):
             most[book] = sheet
     result['main_sheets'] = most
-    result['acts'] = acts  # said to the person on the file itself, so for the app as well
     if used_not_cited:
         result['used_not_cited'] = used_not_cited
     if uncited_more:

@@ -11,20 +11,19 @@ from __future__ import annotations
 
 import csv
 import re
-from pathlib import Path, PurePosixPath
+from functools import lru_cache
+from pathlib import Path
 
-from .. import books, office, zips
+from .. import books, office
 
-# What the agent may save on the person's computer: documents, tables and pictures. Everything else could run, or load
-# something, when it is opened. The save itself refuses the rest (runstore.py).
+# What the agent may save on the person's computer: documents, tables and pictures, each of which can be checked here or
+# holds nothing that acts. Not a ZIP: whatever is in it would go unchecked. The save refuses the rest (runstore.py).
 DOCUMENTS = frozenset(
-    '.xlsx .xlsm .docx .docm .pptx .pptm .pdf .csv .tsv .txt .md .json .xml .eml .log .zip '
+    '.xlsx .xlsm .docx .docm .pptx .pptm .pdf .csv .tsv .txt .md .json .xml .eml .log '
     '.png .jpg .jpeg .webp .gif .bmp .tif .tiff'.split()
 )
 WORKBOOKS = {'.xlsx', '.xlsm'}
 OFFICE = WORKBOOKS | {'.docx', '.docm', '.pptx', '.pptm'}
-MACROS = re.compile(r'vbaProject\.bin$|/macrosheets/|/activeX/', re.I)
-CONNECTIONS = re.compile(r'/connections\.xml$|/queryTables/', re.I)
 
 MAX_FORMULA = 8192  # characters, as in Excel
 # Text in "..." and sheet names in '...', which can hold any words. Only what kind of address a text starts as is kept:
@@ -35,7 +34,7 @@ CALLS = re.compile(r'\b(WEBSERVICE|IMAGE|RTD|CALL|REGISTER(?:\.ID)?|EXEC)\(', re
 LINK = re.compile(r'\bHYPERLINK\(', re.I)
 # Within the workbook, or to one web address written out in full, which can carry no cell away with it.
 SAFE_LINK = re.compile(r'\bHYPERLINK\(\s*(?:"#"|"web"\s*[,)])', re.I)
-PROGRAM = re.compile(r"\|[\w'/\\]")  # =cmd|'/c calc'!A1: Excel uses | for nothing else
+PROGRAM = re.compile(r'\|[\w"/\\]')  # =cmd|'/c calc'!A1, its quoted part already "": Excel uses | for nothing else
 SHOWN = 5  # cells named per kind
 
 
@@ -49,7 +48,7 @@ def _kind(formula: str) -> str | None:
     if found := CALLS.search(bare):
         return f'{found[1].upper()}, which reaches outside the file'
     if '|' in bare if formula.startswith('=') else PROGRAM.search(bare):
-        return 'a call to another program'
+        return office.PROGRAM
     if len(LINK.findall(bare)) > len(SAFE_LINK.findall(bare)):
         return 'HYPERLINK to an address put together from cells, or to a file'
     return None
@@ -85,50 +84,59 @@ def _csv_formulas(path: Path):
 
 
 def _shape(formula: str) -> str:
-    """A formula without its row numbers, so one the template holds is known again further down its column."""
-    return re.sub(r'(?<=[A-Za-z$])\d+', '', formula)
+    """A formula without the row numbers of its cells, so one the template holds is known again further down its column.
+    What is written in quotes, an address above all, stays exactly as it is."""
+    return re.sub(r'("(?:[^"]|"")*"|\'(?:[^\']|\'\')*\')|(?<=[A-Za-z$])\d+', lambda m: m[1] or '', formula)
 
 
-def found_in(path: Path, own: frozenset = frozenset()) -> dict[str, list[str]]:
-    """What acts in one file, each kind with the places it is in (none for the file as a whole). own: the shapes of
-    the formulas, and the kinds of part, that its template already held."""
-    suffix = path.suffix.lower()
-    found: dict[str, list[str]] = {}
-    if suffix in OFFICE | {'.zip'}:
-        with zips.opened(path) as archive:
-            names = ['/' + name for name in archive.namelist() if not name.endswith('/')]
-        if suffix == '.zip':
-            if any(PurePosixPath(name).suffix.lower() not in DOCUMENTS | {''} for name in names):
-                found['a file that is not a document'] = []
-        else:
-            for pattern, what in ((MACROS, 'macros'), (CONNECTIONS, 'a connection to data outside it')):
-                if any(pattern.search(name) for name in names):
-                    found[what] = []
-            if office.reaches_out(path):
-                found['a link that loads something from a network'] = []
+@lru_cache(maxsize=512)
+def _held(path: str, _modified: int, _size: int) -> tuple[tuple[str, str, str], ...]:
+    """Everything that acts in one file as it is now: (its kind, which one, the place it is in or '')."""
+    file, suffix, held = Path(path), Path(path).suffix.lower(), []
+    if suffix in OFFICE:
+        held += [(kind, which, '') for kind, which in sorted(office.brings_in(file, word=suffix in ('.docx', '.docm')))]
     if suffix in WORKBOOKS | {'.csv', '.tsv'}:
-        for place, formula in _formulas(path) if suffix in WORKBOOKS else _csv_formulas(path):
-            if (kind := _kind(formula)) and _shape(formula) not in own:
-                found.setdefault(kind, []).append(place)
-    return {kind: places for kind, places in found.items() if places or kind not in own}
+        for place, formula in _formulas(file) if suffix in WORKBOOKS else _csv_formulas(file):
+            if kind := _kind(formula):
+                held.append((kind, _shape(formula), place))
+    return tuple(held)
 
 
-def _held_by(template: Path) -> frozenset:
-    parts = {kind for kind, places in found_in(template).items() if not places}
-    return frozenset(parts | {_shape(formula) for _, formula in _formulas(template) if _kind(formula)})
+def found_in(path: Path, template: Path | None = None) -> dict[str, list[str]]:
+    """What acts in a file and was not in the template it was filled from: each kind, with the places it is in. Any
+    error means the file could not be checked. Worked out once per file until it changes."""
+
+    def held(file: Path):
+        info = file.stat()
+        return _held(str(file), info.st_mtime_ns, info.st_size)
+
+    found: dict[str, list[str]] = {}
+    acting = held(path)
+    own = {(kind, which) for kind, which, _ in held(template)} if acting and template else set()
+    for kind, which, place in acting:
+        if (kind, which) not in own:
+            found.setdefault(kind, []).extend([place] if place else [])
+    return found
 
 
-def check(outputs: Path, templates: dict[str, Path], told: list[str] = ()) -> tuple[list[str], dict[str, str]]:
-    """What acts in the outputs: one line per file and kind for the agent, and one sentence per file for the person.
-    templates: the workbook each named output was filled from. told: the problems already listed, each beginning with its
-    file's name, so a file that does not open is not listed twice."""
-    lines, acts = [], {}
+def warning(path: Path, template: Path | None = None) -> str:
+    """One sentence for the person about to open a file the agent made, or ''."""
+    try:
+        found = found_in(path, template)
+    except Exception:
+        return 'Could not be checked for macros and formulas that act by themselves. Open it with care.'
+    return f'Holds {", ".join(found)}. Open it only if you expect that.' if found else ''
+
+
+def problems(outputs: Path, templates: dict[str, Path], told: list[str] = ()) -> list[str]:
+    """What acts in the outputs, one line per file and kind for the agent. templates: the workbook each named output was
+    filled from. told: the problems already listed, each beginning with its file's name, so a file that does not open
+    is not listed twice."""
+    lines = []
     for path in sorted(p for p in outputs.rglob('*') if p.is_file() and not p.name.endswith('.pending')):
-        name, suffix = path.relative_to(outputs).as_posix(), path.suffix.lower()
+        name = path.relative_to(outputs).as_posix()
         try:
-            found = found_in(path)
-            if found and name in templates:
-                found = found_in(path, _held_by(templates[name]))
+            found = found_in(path, templates.get(name))
         except Exception:  # whatever a damaged file makes a library raise, it was not checked, and that is said
             if not any(line.startswith(name) for line in told):
                 lines.append(f'{name} could not be checked for formulas and macros: it does not open. Write it again.')
@@ -137,11 +145,9 @@ def check(outputs: Path, templates: dict[str, Path], told: list[str] = ()) -> tu
             where = f' in {", ".join(places[:SHOWN])}' + (f' and {len(places) - SHOWN} more' if len(places) > SHOWN else '') if places else ''
             if not places:
                 what = 'Save it without'
-            elif suffix in WORKBOOKS:
+            elif path.suffix.lower() in WORKBOOKS:
                 what = "Save the value it comes to, or keep it as text: set cell.value, then cell.data_type = 's'"
             else:
                 what = "Save the value it comes to, or keep it as text by putting a ' in front of it"
             lines.append(f'{name} holds {kind}{where}. It would act when the person opens the file. {what}.')
-        if found:
-            acts[name] = f'Holds {", ".join(found)}. Open it only if you expect that.'
-    return lines, acts
+    return lines

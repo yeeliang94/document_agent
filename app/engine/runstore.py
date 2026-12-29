@@ -46,8 +46,8 @@ def _name_problems(files) -> str:
             if '\\' in relative:
                 raise ValueError('a file name cannot hold a backslash')
             path = relative_name(relative)
-            if path.suffix.lower() not in DOCUMENTS | {''}:
-                raise ValueError(f'{path.suffix} is not a kind of document, table or picture')
+            if path.suffix.lower() not in DOCUMENTS:
+                raise ValueError(f'"{path.suffix}" is not the ending of a document, table or picture')
         except ValueError as error:
             problems.append(f'"{relative}": {error}')
             continue

@@ -1145,7 +1145,7 @@ async def save_outputs(
     # had finished, they cost a restart, a second report and another copy of the outputs: 16 to 76 s (Dec 2026).
     if check['passed'] and (rules := _rules_to_hold(job)):
         extra = {**extra, 'before_you_finish': rules}
-    reply = json.dumps({'saved_to_run_folder': saved, **{k: v for k, v in check.items() if k not in ('main_sheets', 'acts')}, **extra})
+    reply = json.dumps({'saved_to_run_folder': saved, **{k: v for k, v in check.items() if k != 'main_sheets'}, **extra})
     try:
         pictures = await before_finish(job, check)
     except Exception as error:
