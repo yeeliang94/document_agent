@@ -1207,7 +1207,8 @@ def create_app(settings_override: Settings | None = None):
                 store.path(job_id), path, sheet, paths, version, start_row=start_row, max_rows=max_rows
             )
             if path.startswith('outputs/'):  # about the very file on show, an older version's included
-                shown['acts'] = active.warning(preview.any_file(store.path(job_id), path, version), runner.engine.template(job_id))
+                template = runner.engine.template(job_id, path.removeprefix('outputs/'))
+                shown['acts'] = active.warning(preview.any_file(store.path(job_id), path, version), template)
             return shown
         except (FileNotFoundError, ValueError) as error:
             raise job_file_error(error) from None

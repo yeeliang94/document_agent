@@ -262,7 +262,8 @@ def test_two_spellings_of_one_name_never_replace_each_other(tmp_path):
     with pytest.raises(ValueError, match='CON.txt.*a:b.txt'):  # every name at once, not one save each
         store.replace_outputs({'CON.txt': b'1', 'a:b.txt': b'1', 'fine.txt': b'1'})
     for files in ({'Report.txt': b'1', 'report.txt': b'2'}, {composed: b'1', split: b'2'}, {'CON.txt': b'1'}, {'a:b.txt': b'1'}, {'a\\b': b'1'},
-                  {'run.command': b'1'}, {'x/page.html': b'1'}, {'macro.slk': b'1'}, {'all.zip': b'1'}, {'script': b'1'}):  # fmt: skip
+                  {'run.command': b'1'}, {'x/page.html': b'1'}, {'macro.slk': b'1'}, {'all.zip': b'1'}, {'script': b'1'},
+                  {'a/b.txt': b'1', 'a/./b.txt': b'2'}):  # fmt: skip
         with pytest.raises(ValueError, match='save again'):
             store.replace_outputs(files)
     assert [p.name for p in store.outputs.iterdir()] == ['kept.txt']  # a refused save leaves the last one as it was
@@ -356,6 +357,18 @@ def test_only_what_the_template_itself_holds_is_left_alone(tmp_path):
     template = book(tmp_path / 'macro.xlsx', {'A1': 1}, own)
     assert active.warning(book(outputs / 'a.xlsx', {'A1': 2}, own), template) == ''
     assert 'macros' in active.warning(book(outputs / 'b.xlsx', {'A1': 2}, new), template)
+
+
+def test_only_the_filled_template_is_excused_for_what_the_template_holds(tmp_path):
+    with TestClient(create_app(Settings(data_dir=tmp_path, api_key='')), base_url=LOCAL) as client:
+        job = create_job(client)['id']
+        root = client.app.state.store.path(job)
+        for path in (root / 'template' / 'template.xlsx', root / 'outputs' / 'template_output.xlsx', root / 'outputs' / 'extra.xlsx'):
+            book(path, {'A1': '=WEBSERVICE(B1)'})
+        listed = {a['name']: 'acts' in a for a in client.app.state.runner.engine.artifacts(job, False)}
+        assert listed == {'template_output.xlsx': False, 'extra.xlsx': True}
+        for name, warned in listed.items():
+            assert bool(client.get(f'/api/jobs/{job}/preview?path=outputs/{name}').json()['acts']) is warned
 
 
 def test_the_warning_is_about_the_very_version_on_show(tmp_path):

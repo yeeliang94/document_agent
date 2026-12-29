@@ -51,7 +51,7 @@ def _name_problems(files) -> str:
         except ValueError as error:
             problems.append(f'"{relative}": {error}')
             continue
-        twin = names.setdefault(same_name(relative), relative)
+        twin = names.setdefault(same_name(path.as_posix()), relative)  # a/./b.txt is a/b.txt
         if twin != relative:
             problems.append(f'"{relative}": the same name as "{twin}" on the user\'s computer')
     more = len(problems) - 10
