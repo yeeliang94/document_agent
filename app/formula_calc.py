@@ -12,6 +12,7 @@ import re
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP, Decimal
 from functools import lru_cache
+from time import thread_time
 
 from openpyxl.styles.numbers import is_date_format
 from openpyxl.utils import column_index_from_string
@@ -21,10 +22,11 @@ from openpyxl.utils.datetime import from_excel, to_excel
 MAX_CELLS = 500_000  # cells read across all sheets one preview may load to work out its formulas
 MAX_RANGE = 200_000  # cells in one range a formula reads
 MAX_HELD = 2_000_000  # cells held across all the ranges one preview's formulas read
-# Everything one calculator may do: each cell a formula looks at, each row read and each letter of text made is a
-# step. A sheet can ask for endless work in a few bytes (a column of =A1&A1), so past this its formulas are shown as
-# text: after a minute at worst. A share of a 5,000-row total on every row, =A2/SUM(A:A), takes 25 million.
-MAX_STEPS = 50_000_000
+MAX_TEXT_HELD = 100_000_000  # characters of text held across the results one preview works out
+# Computer time one calculator may take. A sheet can ask for endless work in a few bytes, so past this its formulas are
+# shown as text. Its own time, not the clock's, so a busy computer does not change what a sheet shows.
+MAX_SECONDS = 60
+MAX_FORMULA = 8192  # characters, as in Excel
 MAX_TEXT = 32_767  # characters in one cell, as in Excel
 MAX_CRITERION = 255  # characters in a criterion with wildcards, as in Excel
 
@@ -303,41 +305,26 @@ def _joined(parts, between: str = '') -> str:
     return between.join(held)
 
 
-def _wildcard(target: str):
-    """The test for a text with * and ?, where ~ makes the next character plain, as in "~*". Each run between two *s is
-    looked for once, after the one before it: one pattern for the whole text could be tried in endless ways."""
+def _wildcard(target: str) -> re.Pattern:
+    """The pattern for a text with * and ?, where ~ makes the next character plain, as in "~*". Each part after a * is
+    taken where it is first found and never tried again further on, (?>...), so no text makes it slow."""
     if len(target) > MAX_CRITERION:
         raise XlError('#VALUE!')
-    runs, sizes = [''], [0]
-    for part in re.findall(r'~.|[*?]|[^*?~]|~$', target, re.S):
+    parts = ['']
+    for part in re.findall(r'~.|[*?]|[^*?~]+|~$', target, re.S):
         if part == '*':
-            runs.append('')
-            sizes.append(0)
+            parts.append('')
         else:
-            runs[-1] += '.' if part == '?' else re.escape(part[1:] if len(part) == 2 else part)
-            sizes[-1] += 1
-    patterns = [re.compile(run, re.I | re.S) for run in runs]
-
-    def test(text: str) -> bool:
-        if len(patterns) == 1:
-            return bool(patterns[0].fullmatch(text))
-        end = len(text) - sizes[-1]
-        if sizes[0] > end or not patterns[0].match(text) or not patterns[-1].match(text, end):
-            return False
-        at = sizes[0]
-        for pattern in patterns[1:-1]:
-            found = pattern.search(text, at, end)
-            if not found:
-                return False
-            at = found.end()
-        return True
-
-    return test
+            parts[-1] += '.' if part == '?' else re.escape(part[1:] if len(part) == 2 and part[0] == '~' else part)
+    first, *middle, last = parts if len(parts) > 1 else (parts[0], None)
+    if last is None:
+        return re.compile(first, re.I | re.S)
+    return re.compile(first + ''.join(f'(?>.*?{part})' for part in middle) + '.*' + last, re.I | re.S)
 
 
-def _criterion(criterion, spend=lambda steps: None):
-    """The test SUMIF, COUNTIF and their kin apply: ">=5", "<>paid", "Smith*", or a plain value. spend counts the work
-    of matching long texts (Calculator.spend)."""
+def _criterion(criterion, in_time=lambda: None):
+    """The test SUMIF, COUNTIF and their kin apply: ">=5", "<>paid", "Smith*", or a plain value. in_time is called for
+    each long text matched (Calculator.in_time)."""
     if not isinstance(criterion, str):
         return lambda v: v is not None and _compare(v, criterion) == 0
     m = re.match(r'(<=|>=|<>|<|>|=)?(.*)', criterion, re.S)
@@ -347,13 +334,14 @@ def _criterion(criterion, spend=lambda steps: None):
     except ValueError:
         pass
     if isinstance(target, str) and op in ('=', '<>') and re.search(r'[*?~]', target):
-        matches = _wildcard(target)
+        pattern = _wildcard(target)
 
         def hit(v):
             if not isinstance(v, str):
                 return False
-            spend(len(v) * len(target) // 64)
-            return matches(v)
+            if len(v) > 1000:
+                in_time()
+            return bool(pattern.fullmatch(v))
 
         return hit if op == '=' else lambda v: not hit(v)
     if target == '' and op in ('=', '<>'):
@@ -371,6 +359,8 @@ def _criterion(criterion, spend=lambda steps: None):
 @lru_cache(maxsize=4096)
 def _parse(text: str, sheet: str):
     """A formula's parsed form. A sheet repeats one formula down its rows, so each text is parsed once."""
+    if len(text) > MAX_FORMULA:
+        raise Unsupported('longer than Excel allows')
     return _Parser(text, sheet).parse()
 
 
@@ -400,7 +390,8 @@ class _Sheet:
                 return
             self.reached += 1
             self.calc.read += len(raw)
-            self.calc.spend(1)  # an empty row costs time too
+            if self.reached % 1000 == 0:
+                self.calc.in_time()  # an empty row costs time too
             if self.calc.read > MAX_CELLS:
                 raise Unsupported('workbook too large')
             for c, v in enumerate(raw, 1):
@@ -424,7 +415,8 @@ class Calculator:
         self.formulas, self.values = formulas, values
         self.names = {name.casefold(): name for name in formulas.sheetnames}  # Excel finds a sheet in any case
         self.sheets: dict[str, _Sheet] = {}
-        self.read = self.steps = 0
+        self.read = self.text = 0
+        self.spent, self.began = 0.0, None  # seconds in earlier results, and when the one being worked out began
         self.done: dict[tuple, object] = {}
         self.ranges: dict[tuple, Range] = {}
         self.held = 0
@@ -432,19 +424,22 @@ class Calculator:
         # A workbook counting days from 1904 (old Mac files) would have its dates come out four years off.
         self.mac_dates = getattr(formulas, 'epoch', EPOCH_1900) != EPOCH_1900
 
-    def spend(self, steps: int) -> None:
-        self.steps += steps
-        if self.steps > MAX_STEPS:
+    def in_time(self) -> None:
+        if self.began is not None and self.spent + thread_time() - self.began > MAX_SECONDS:
             raise Unsupported('too much to work out')
 
     def result(self, sheet: str, row: int, col: int):
         """What Excel would show in a cell: a number, text, TRUE/FALSE or an error code. Raises Unsupported."""
         if self.mac_dates:
             raise Unsupported('the 1904 date system')
+        self.began = thread_time()
         try:
             value = self.cell(sheet, row, col)
         except RecursionError:
             raise Unsupported('too deep') from None
+        finally:
+            self.spent += thread_time() - self.began
+            self.began = None
         if value is None:
             return 0  # =E1 on an empty E1 shows 0
         if isinstance(value, XlError):
@@ -465,7 +460,6 @@ class Calculator:
         return self.sheets[title]
 
     def cell(self, sheet: str, row: int, col: int):
-        self.spend(1)
         held = self.sheet(sheet)
         key = (held.title, row, col)
         if key in self.done:
@@ -479,6 +473,7 @@ class Calculator:
             return saved
         if key in self.busy:
             raise Unsupported('circular reference')
+        self.in_time()
         self.busy.add(key)
         try:
             value = self.scalar(_parse(raw[1:], held.title))
@@ -487,7 +482,9 @@ class Calculator:
         finally:
             self.busy.discard(key)
         if isinstance(value, str):
-            self.spend(len(value))  # kept for the rest of the sheet, so its size counts
+            self.text += len(value)  # kept for the rest of the sheet
+            if self.text > MAX_TEXT_HELD:
+                raise Unsupported('too much text')
         self.done[key] = value
         return value
 
@@ -503,9 +500,7 @@ class Calculator:
             if size > MAX_RANGE or self.held > MAX_HELD:
                 raise Unsupported('ranges too large')
             self.ranges[key] = Range([[self.cell(sheet, r, c) for c in range(c1, c2 + 1)] for r in range(r1, r2 + 1)])
-        found = self.ranges[key]
-        self.spend(len(found.rows) * (c2 - c1 + 1))  # whoever asked goes through every cell of it
-        return found
+        return self.ranges[key]
 
     def scalar(self, node):
         value = self.eval(node)
@@ -662,7 +657,7 @@ class Calculator:
         if name == 'VALUE':
             return _number(one(0))
         if name in ('SUMIF', 'COUNTIF', 'AVERAGEIF'):
-            where, test = self.block(args[0]), _criterion(one(1), self.spend)
+            where, test = self.block(args[0]), _criterion(one(1), self.in_time)
             add = self.block(_same_size(args[2], where)) if n > 2 else where
             hits = [
                 add[r][c] if r < len(add) and c < len(add[r]) else None
@@ -680,7 +675,7 @@ class Calculator:
             return math.fsum(found) / len(found)
         if name in ('SUMIFS', 'COUNTIFS', 'AVERAGEIFS'):
             first = 0 if name == 'COUNTIFS' else 1
-            pairs = [(self.block(args[i]), _criterion(one(i + 1), self.spend)) for i in range(first, n - 1, 2)]
+            pairs = [(self.block(args[i]), _criterion(one(i + 1), self.in_time)) for i in range(first, n - 1, 2)]
             size = (len(pairs[0][0]), len(pairs[0][0][0]) if pairs[0][0] else 0)
             if any((len(b), len(b[0]) if b else 0) != size for b, _ in pairs):
                 raise XlError('#VALUE!')
@@ -773,7 +768,7 @@ class Calculator:
         """Where a lookup lands: the first equal value, or for an approximate match on sorted values, the last one
         not above the key."""
         if exact:
-            test = _criterion(key, self.spend) if isinstance(key, str) and re.search(r'[*?]', key) else None
+            test = _criterion(key, self.in_time) if isinstance(key, str) and re.search(r'[*?]', key) else None
             for i, v in enumerate(values):
                 if test(v) if test else v is not None and not isinstance(v, XlError) and _compare(v, key) == 0:
                     return i

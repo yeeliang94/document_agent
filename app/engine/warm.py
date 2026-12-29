@@ -110,8 +110,10 @@ def _give_up_later(parked: Parked) -> None:
 
 def drop(key: str) -> None:
     """Give up a job's parked sandbox now: the job was deleted, and its files in the sandbox go with it."""
-    if parked := _parked.pop(key, None):
-        _give_up_later(parked)
+    parked = _parked.pop(key, None)
+    if parked and parked.timer:  # called from any thread; the sandbox belongs to the loop its timer runs on
+        with contextlib.suppress(RuntimeError):  # the app is stopping, which gives up every sandbox itself
+            parked.timer.get_loop().call_soon_threadsafe(_give_up_later, parked)
 
 
 async def close_all() -> None:

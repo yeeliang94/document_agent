@@ -1,33 +1,41 @@
-"""Removing a run for good, wherever its contents were kept: its record and events, its folder, the copies later runs
-took of its files to look back at, and the readings of its pages that no other run uses.
+"""Removing runs for good, wherever their contents were kept: record and events, folder, the copies later runs took of
+their files to look back at, the sandbox kept open for them, and the readings of pages no run uses any more.
 
-A test a playbook kept from one of the run's comments (app/cases.py) stays: it belongs to the playbook, and the
-delete box says so.
+A test a playbook kept from one of a run's comments (app/cases.py) stays: it belongs to the playbook, and the delete
+box says so.
 """
 
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 
-READINGS_USED = 'readings_used.txt'  # in each run's folder, one kept reading per line (app/engine/reader.py)
-
-
-def _readings(store, job_id: str) -> set[str]:
-    found = set()
-    for listed in (store.path(job_id) / 'engine').glob(f'run-*/{READINGS_USED}'):
-        found |= set(listed.read_text(encoding='utf-8').split())
-    return found
+from .engine import reader, warm
 
 
-def forget(store, job_id: str) -> None:
-    readings = _readings(store, job_id)
-    store.delete(job_id)
-    shutil.rmtree(store.path(job_id), ignore_errors=True)
+def _remove(folder: Path) -> None:
+    if folder.exists():
+        shutil.rmtree(folder)
+
+
+def forget(store, job_ids: list[str]) -> None:
+    """Raises OSError when a file cannot be removed, on Windows because it is open. The run it belongs to is still
+    listed then, so it can be deleted again."""
+    gone = set(job_ids)
+    for job_id in job_ids:
+        warm.drop(job_id)
+        _remove(store.path(job_id))
+        store.delete(job_id)
     for other in store.jobs():
-        for earlier in other.get('past_runs') or []:
-            if earlier.get('id') == job_id:
-                shutil.rmtree(store.path(other['id']) / 'past' / earlier['label'], ignore_errors=True)
-        if readings:
-            readings -= _readings(store, other['id'])
-    for name in readings:
-        (store.root / 'readings' / name[:2] / name).unlink(missing_ok=True)
+        copies = [r for r in other.get('past_runs') or [] if r.get('id') in gone]
+        if copies:
+            for copy in copies:
+                _remove(store.path(other['id']) / 'past' / copy['label'])
+            store.mutate(other['id'], lambda j: j.update(past_runs=[r for r in j['past_runs'] if r.get('id') not in gone]))
+    sweep(store)
+
+
+def sweep(store) -> None:
+    """Remove the page readings no run lists as its own. Also done as the app starts: readings made before runs kept
+    such a list can never be used again, because the reader has changed since."""
+    reader.keep_only(store.root / 'readings', store.root / 'jobs')

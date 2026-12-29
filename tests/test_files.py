@@ -4,6 +4,7 @@ from zipfile import ZipFile
 import pytest
 
 from app.files import add_file, add_zip, relative_name, within
+from app.zips import Allowance
 
 
 @pytest.mark.parametrize(
@@ -38,10 +39,10 @@ def test_zip_nested_extract_and_expanded_size_limit(tmp_path):
     with ZipFile(data, 'w') as archive:
         archive.writestr('department/HR/report.txt', 'synthetic report')
     manifest = []
-    add_zip(tmp_path, 'packet.zip', data.getvalue(), manifest, 10, 100)
+    add_zip(tmp_path, 'packet.zip', data.getvalue(), manifest, Allowance(10, 100))
     assert (tmp_path / 'inputs/packet/department/HR/report.txt').read_text() == 'synthetic report'
     with pytest.raises(ValueError, match='expanded'):
-        add_zip(tmp_path, 'other.zip', data.getvalue(), [], 10, 1)
+        add_zip(tmp_path, 'other.zip', data.getvalue(), [], Allowance(10, 1))
 
 
 def test_zip_slip_does_not_write_outside_workspace(tmp_path):
@@ -49,5 +50,5 @@ def test_zip_slip_does_not_write_outside_workspace(tmp_path):
     with ZipFile(data, 'w') as archive:
         archive.writestr('../../escaped.txt', 'unsafe')
     with pytest.raises(ValueError):
-        add_zip(tmp_path, 'packet.zip', data.getvalue(), [], 10, 100)
+        add_zip(tmp_path, 'packet.zip', data.getvalue(), [], Allowance(10, 100))
     assert not (tmp_path / 'escaped.txt').exists()

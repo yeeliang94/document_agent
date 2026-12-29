@@ -23,8 +23,13 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..cleaning import redact
+from ..cleaning import redact, without_secrets
 from ..files import relative_name, same_name
+from .active import DOCUMENTS
+
+
+def _text(value) -> str:
+    return redact(str(value))
 
 
 def _helper(path: Path) -> bool:
@@ -33,18 +38,25 @@ def _helper(path: Path) -> bool:
     return path.name.startswith('~$') or path.name.lower() in ('thumbs.db', 'desktop.ini')
 
 
-def _name_problem(relative: str, names: dict[str, str]) -> str:
-    """Why a file cannot be saved under this name on the user's computer, or ''. names: those saved so far."""
-    try:
-        if '\\' in relative:
-            raise ValueError('A file name cannot hold a backslash')
-        relative_name(relative)
-    except ValueError as error:
-        return f'"{relative}" cannot be saved on the user\'s computer: {error}. Give it another name and save again.'
-    twin = names.setdefault(same_name(relative), relative)
-    if twin != relative:
-        return f'"{twin}" and "{relative}" are the same name on the user\'s computer. Rename one and save again.'
-    return ''
+def _name_problems(files) -> str:
+    """Why these files cannot be saved under their names on the user's computer, all of them at once; '' if they can."""
+    problems, names = [], {}
+    for relative in files:
+        try:
+            if '\\' in relative:
+                raise ValueError('a file name cannot hold a backslash')
+            path = relative_name(relative)
+            if path.suffix.lower() not in DOCUMENTS | {''}:
+                raise ValueError(f'{path.suffix} is not a kind of document, table or picture')
+        except ValueError as error:
+            problems.append(f'"{relative}": {error}')
+            continue
+        twin = names.setdefault(same_name(relative), relative)
+        if twin != relative:
+            problems.append(f'"{relative}": the same name as "{twin}" on the user\'s computer')
+    more = len(problems) - 10
+    said = '; '.join(problems[:10]) + (f'; and {more} more' if more > 0 else '')
+    return f'Not saved, because of these files: {said}. Rename them or move them out of the folder, then save again.' if said else ''
 
 
 _SAVING: dict[str, threading.Lock] = {}
@@ -89,14 +101,14 @@ class RunStore:
     def event(self, name: str, **data):
         line = {'t': round(time.monotonic() - self.started, 2), 'at': _now(), 'event': name, **data}
         with open(self.dir / 'events.jsonl', 'a', encoding='utf-8') as handle:
-            handle.write(redact(json.dumps(line, default=str)) + '\n')
+            handle.write(json.dumps(without_secrets(line), default=_text) + '\n')
         if self.on_event is not None:
             self.on_event(name, data)
 
     def write_json(self, relative: str, data) -> Path:
         path = self.dir / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(redact(json.dumps(data, indent=2, default=str)), encoding='utf-8')
+        path.write_text(json.dumps(without_secrets(data), indent=2, default=_text), encoding='utf-8')
         return path
 
     def save_code(self, who: str, code: str, outputs: list) -> str:
@@ -119,18 +131,17 @@ class RunStore:
     def _replace(self, files: dict[str, bytes]) -> list[str]:
         if self._holds(files):
             return sorted(files)
+        inside = {name: data for name, data in files.items() if '..' not in Path(name).parts and not name.startswith('/')}
+        if problem := _name_problems(inside):  # a path outside the folder is refused below, as it always was
+            raise ValueError(problem)
         staging = self.outputs.with_name(self.outputs.name + '.staging')
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir()
-        names: dict[str, str] = {}
         for relative, data in files.items():
             target = (staging / relative).resolve()
             if staging.resolve() not in target.parents:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise ValueError(f'Refusing to save outside the outputs folder: {relative}')
-            if problem := _name_problem(relative, names):
-                shutil.rmtree(staging, ignore_errors=True)
-                raise ValueError(problem)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         previous = self.outputs.with_name(self.outputs.name + '.previous')

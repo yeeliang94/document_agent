@@ -24,7 +24,7 @@ def relative_name(name: str) -> Path:
         raise ValueError('Invalid relative file path')
     for part in p.parts:
         if re.search(r'[\x00-\x1f<>:"|?*]', part) or part.endswith((' ', '.')):
-            raise ValueError('File name is not Windows-compatible')
+            raise ValueError('File name is not Windows-compatible: it holds one of < > : " | ? * or a part of it ends in a space or a dot')
         if part.split('.')[0].upper() in {
             'CON',
             'PRN',
@@ -82,16 +82,13 @@ def add_file(root, role, name, data, manifest):
     )
 
 
-def add_zip(root, name, data, manifest, max_files, remaining_bytes, depth=0, allowance=None):
+def add_zip(root, name, data, manifest, allowance, depth=0):
     """Unpack a ZIP into the inputs. The ZIPs inside it share its allowance (zips.Allowance), so nesting them never
     makes room for more."""
     if depth > 5:
         raise ValueError('Archive nesting exceeds five levels')
-    allowance = allowance or zips.Allowance(max_files - len(manifest), remaining_bytes)
     with zips.opened(data) as z:
         entries = [i for i in z.infolist() if not i.is_dir() and not is_junk(i.filename)]
-        if len(manifest) + len(entries) > max_files:
-            raise ValueError('Too many files in archive')
         prefix = relative_name(name).with_suffix('')
         for info in entries:
             if (info.external_attr >> 16) & 0o170000 == 0o120000:
@@ -104,7 +101,7 @@ def add_zip(root, name, data, manifest, max_files, remaining_bytes, depth=0, all
             except zips.Refused as error:
                 raise ValueError(f'{rel.name} in {PurePosixPath(name).name} {error}.') from None
             if rel.suffix.lower() == '.zip':
-                add_zip(root, (prefix / rel).as_posix(), payload, manifest, max_files, remaining_bytes, depth + 1, allowance)
+                add_zip(root, (prefix / rel).as_posix(), payload, manifest, allowance, depth + 1)
             else:
                 add_file(root, 'inputs', (prefix / rel).as_posix(), payload, manifest)
 

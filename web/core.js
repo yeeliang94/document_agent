@@ -236,8 +236,9 @@ export const STATUS = {
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // An output's status: checked when it passed its checks, a draft before.
+// One holding a macro or a formula that acts by itself says so before it is opened (app/engine/active.py).
 export const outputStatus = (a) =>
-  a.status === 'validated' ? status('ok', 'Checked: passed its checks') : a.status === 'draft' ? status('warn', 'Draft: not yet passed its checks') : '';
+  a.acts ? status('warn', a.acts) : a.status === 'validated' ? status('ok', 'Checked: passed its checks') : a.status === 'draft' ? status('warn', 'Draft: not yet passed its checks') : '';
 
 export function jobTitle(job) {
   if (job.name) return job.name; // the name the person gave the run

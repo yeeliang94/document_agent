@@ -652,7 +652,7 @@ function reportCard(job) {
     .map(
       (a, i) => `<div class="filerow">${icon('file')}
         <button class="name" data-open="${esc(a.path)}" title="${esc(a.name)}">${typedName(a.name)}</button>
-        <span class="file-acts">${a.status === 'draft' ? outputStatus(a) : ''}
+        <span class="file-acts">${a.acts || a.status === 'draft' ? outputStatus(a) : ''}
         <button class="btn ${!partial && i === 0 && !notesWait() ? 'primary' : 'quiet'} small" data-download="${esc(a.path)}">Download</button></span></div>`,
     )
     .join('');

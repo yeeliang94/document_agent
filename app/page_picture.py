@@ -22,13 +22,12 @@ import shutil
 import subprocess
 import tempfile
 import threading
-import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import zips
+from . import office
 from .preview import PDF_LOCK
 from .sheet_picture import MODEL_SHORT_SIDE, _runs
 
@@ -44,9 +43,6 @@ WORD = {'.docx', '.doc', '.docm', '.rtf'}
 IMAGES = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff'}
 # Pillow refuses a picture of twice this many pixels: about 360 MB once unpacked, from a file of a few kilobytes.
 Image.MAX_IMAGE_PIXELS = 60_000_000
-# What makes Word or LibreOffice fetch something as a document opens: a picture, template or text kept elsewhere.
-FETCHED = re.compile(rb'INCLUDEPICTURE|INCLUDETEXT|\\\*\\template|\\objautlink|\\objupdate|DDEAUTO', re.I)
-OUTSIDE = re.compile(rb'<Relationship\b[^>]*TargetMode\s*=\s*["\']External["\'][^>]*>', re.I)
 _CONVERT_LOCK = threading.Lock()  # one Word or LibreOffice at a time: neither likely runs two conversions at once
 
 
@@ -230,24 +226,16 @@ try {
 """
 
 
-def _reaches_out(data: bytes) -> bool:
-    """Whether opening this Word document could fetch something from outside it. Such a fetch would leave from this
-    computer, not from the sandbox, and could carry the document's contents or the person's sign-in with it. A
-    plain web link is not fetched until someone clicks it."""
+def _refuse_what_fetches(name: str, data: bytes) -> None:
+    """Raise ValueError unless opening this Word document fetches nothing. A fetch would leave from this computer, not
+    from the sandbox, so a document could reach what the agent cannot."""
     try:
-        with zips.opened(data) as archive:
-            for info in archive.infolist():
-                if not info.filename.lower().endswith(('.rels', '.xml')):
-                    continue
-                part = zips.read(archive, info, zips.ALWAYS_FINE)
-                links = OUTSIDE.findall(part) if info.filename.lower().endswith('.rels') else ()
-                if any(b'/hyperlink"' not in link.lower().replace(b"'", b'"') for link in links) or FETCHED.search(part):
-                    return True
-        return False
-    except zipfile.BadZipFile:  # .doc and .rtf: a .doc keeps its text with a zero after each letter
-        return bool(FETCHED.search(data) or FETCHED.search(data.replace(b'\0', b'')))
-    except zips.Refused:
-        return True
+        fetches = office.reaches_out(data) if data.startswith(b'PK') else office.old_word_reaches_out(data)
+    except office.Unreadable as error:
+        raise ValueError(f'{name} is not drawn on this machine: {error}. Read what you can of it with code.') from None
+    if fetches:
+        raise ValueError(f'{name} loads a picture, template or text from a network, so its pages are not drawn on this '
+                         'machine. Read its text with code instead.')  # fmt: skip
 
 
 def _environment() -> dict[str, str]:
@@ -305,9 +293,7 @@ def word_to_pdf(source: Path, folder: Path) -> Path:
     """The Word document as a PDF, kept in `folder` by its content so the same file is converted once. Raises
     ValueError with a plain message when this machine has nothing that can do it."""
     data = source.read_bytes()
-    if _reaches_out(data):
-        raise ValueError(f'{source.name} links to a picture, template or text outside itself, so its pages are not drawn '
-                         'on this machine. Read its text with python-docx instead.')  # fmt: skip
+    _refuse_what_fetches(source.name, data)
     digest = hashlib.sha256(data).hexdigest()[:16]
     target = folder / f'{source.stem}-{digest}.pdf'
     if target.exists():

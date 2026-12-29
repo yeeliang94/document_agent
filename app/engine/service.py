@@ -875,6 +875,9 @@ class SandboxEngine:
         if waiting:
             status = 'waiting'
         artifacts = self.artifacts(job_id, status == 'completed')
+        for item in artifacts:
+            if warning := (check.get('acts') or {}).get(item['name']):
+                item['acts'] = warning
         try:
             found = notes.read(store.path(job_id), [a['path'] for a in artifacts], record.get('summary'))
         except Exception as fault:

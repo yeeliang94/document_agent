@@ -5,8 +5,9 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
+from app import guard
 from app.config import Settings
-from app.guard import MAX_WRONG, NoSearches
+from app.guard import NoSearches
 from app.main import create_app
 
 from helpers import LOCAL, create_job
@@ -132,13 +133,26 @@ def test_the_api_describes_itself_to_no_one(tmp_path):
         assert [client.get(p).status_code for p in ('/docs', '/redoc', '/openapi.json')] == [404, 404, 404]
 
 
-def test_guessing_the_token_is_cut_off_and_a_page_without_one_is_not_a_guess(tmp_path):
+def test_guessing_the_token_is_slow_and_never_locks_anyone_out(tmp_path, monkeypatch, caplog):
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(guard.asyncio, 'sleep', sleep)
     with app_client(tmp_path, access_token=TOKEN) as client:
-        for _ in range(MAX_WRONG * 2):
-            assert client.get('/api/jobs').status_code == 401  # no token sent
-        codes = [client.get('/api/jobs', headers={'Authorization': f'Bearer {n}'}).status_code for n in range(MAX_WRONG + 1)]
-        assert codes == [401] * MAX_WRONG + [429]
-        assert client.get('/api/jobs', headers=SIGNED_IN).status_code == 429  # nor does a right guess show through
+        assert client.get('/api/jobs').status_code == 401 and waits == []  # a page that has not asked for it yet
+        assert client.get('/api/jobs', headers={'Authorization': 'Bearer wrong'}).status_code == 401
+        assert waits == [guard.WRONG_WAIT] and 'A wrong access token came from 127.0.0.1' in caplog.text
+        assert client.get('/api/jobs', headers=SIGNED_IN).status_code == 200
+
+
+def test_behind_a_proxy_that_adds_https_the_app_s_own_page_can_write(tmp_path):
+    settings = {'access_token': TOKEN, 'allowed_hosts': ('Payroll.Internal',)}
+    with app_client(tmp_path, 'http://payroll.internal', caller='10.0.0.9', headers=SIGNED_IN, **settings) as client:
+        page = {'Origin': 'https://payroll.internal', 'Sec-Fetch-Site': 'same-origin'}
+        assert client.post('/api/playbooks', json={'name': 'Month end'}, headers=page).status_code == 201
+        assert client.post('/api/playbooks', json={'name': 'x'}, headers={'Origin': 'https://evil.example'}).status_code == 403
 
 
 def test_a_request_too_large_is_refused_while_it_arrives_not_after(tmp_path):

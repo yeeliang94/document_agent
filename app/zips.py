@@ -87,17 +87,25 @@ class Allowance:
         self.size = self.archive_size = size
 
     def read(self, archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
-        if info.filename.lower().endswith('.zip'):
-            self.archives -= 1
-            data = read(archive, info, self.archive_size) if self.archives >= 0 else None
-            self.archive_size -= len(data or b'')
-        else:
-            self.files -= 1
-            data = read(archive, info, self.size) if self.files >= 0 else None
-            self.size -= len(data or b'')
-        if data is None:
+        if not info.filename.lower().endswith('.zip'):
+            data = read(archive, info, self.size) if self.files > 0 else b''
+            self.take(len(data))
+            return data
+        self.archives -= 1
+        if self.archives < 0:
             raise TooLarge('holds too many files')
+        data = read(archive, info, self.archive_size)
+        self.archive_size -= len(data)
         return data
+
+    def take(self, size: int) -> None:
+        """Count one file that did not come through read."""
+        if self.files <= 0:
+            raise TooLarge('holds too many files')
+        if size > self.size:
+            raise TooLarge('is too large once unpacked')
+        self.files -= 1
+        self.size -= size
 
 
 # Office files --------------------------------------------------------------------------------------------------------

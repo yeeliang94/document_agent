@@ -43,6 +43,7 @@ from . import (
     tuning,
     voice,
     workspace,
+    zips,
 )
 from .cleaning import hide
 from .config import ROOT, Settings, settings
@@ -107,7 +108,7 @@ def create_app(settings_override: Settings | None = None):
             handle = super().get_route_handler()
 
             async def limited(request: Request):
-                if request.headers.get('content-type', '').startswith('multipart/form-data'):
+                if request.headers.get('content-type', '').lower().startswith('multipart/form-data'):
                     await request.form(max_files=conf.max_files + 1, max_fields=MAX_FORM_FIELDS)  # +1: the template
                 return await handle(request)
 
@@ -210,8 +211,9 @@ def create_app(settings_override: Settings | None = None):
             kept = len(store.playbook_jobs(playbook_id))
             gone = playbook_call(lambda: playbooks.delete(playbook_id))
         # The hidden runs its last check of past corrections left behind go too: nothing can open them now.
-        for hidden in store.replay_jobs(playbook_id):
-            forget.forget(store, hidden)
+        if hidden := store.replay_jobs(playbook_id):
+            with suppress(OSError):  # the playbook is gone either way; a file of theirs is open in another program
+                forget.forget(store, hidden)
         return {**gone, 'runs_kept': kept}
 
     @api.patch('/api/playbooks/{playbook_id}')
@@ -515,7 +517,8 @@ def create_app(settings_override: Settings | None = None):
                 raise ValueError('Empty file: ' + (name or 'unnamed'))
             if role == 'inputs' and name.lower().endswith('.zip'):
                 stored = sum(entry['size'] for entry in manifest)
-                await asyncio.to_thread(add_zip, root, name, data, manifest, conf.max_files, limit - stored)
+                room = zips.Allowance(conf.max_files - len(manifest), limit - stored)
+                await asyncio.to_thread(add_zip, root, name, data, manifest, room)
             else:
                 await asyncio.to_thread(add_file, root, role, name or 'unnamed', data, manifest)
             if len(manifest) > conf.max_files or sum(entry['size'] for entry in manifest) > limit:
@@ -526,7 +529,7 @@ def create_app(settings_override: Settings | None = None):
         if template is not None:
             definition = root / manifest[0]['path']
             if definition.suffix.lower() == '.json':
-                check_format_definition(json.loads(definition.read_text(encoding='utf-8-sig')))
+                check_format_definition(safe_json.load(definition))
             else:
                 (await asyncio.to_thread(books.read_only, definition)).close()
         return manifest
@@ -603,8 +606,10 @@ def create_app(settings_override: Settings | None = None):
         j = get(job_id)
         if j['status'] in jobstatus.ACTIVE or runner.is_running(job_id):
             raise HTTPException(409, 'This run is still going. Stop it before you delete it.')
-        forget.forget(store, job_id)
-        runner.close_sandbox(job_id)
+        try:
+            forget.forget(store, [job_id])
+        except OSError:
+            raise HTTPException(409, 'A file of this run is open in another program. Close it, then delete the run again.') from None
 
     @api.post('/api/jobs/{job_id}/start')
     @api.post('/api/jobs/{job_id}/resume')
@@ -1249,7 +1254,7 @@ def create_app(settings_override: Settings | None = None):
             raise job_file_error(error) from None
         except Exception as error:
             raise HTTPException(422, clean(f'This page cannot be shown: {error}')) from None
-        return Response(image, media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
+        return Response(image, media_type='image/png')
 
     @api.get('/api/jobs/{job_id}/file')
     def file_download(job_id, path: str, version: int | None = None):
@@ -1261,16 +1266,11 @@ def create_app(settings_override: Settings | None = None):
         return FileResponse(found, filename=found.name)
 
     # --- Voice: speak instead of type (app/voice.py) ---------------------------------------------------------
-    # The guard's checks are for ordinary requests, so the live route asks for host, origin and token itself.
-    # A browser cannot add headers to a WebSocket, so the access token comes in the first message, not the address.
+    # A browser cannot add headers to a WebSocket, so the access token comes in the first message, not the address, and
+    # the live route asks for it itself. The guard has checked the rest.
 
     @api.websocket('/api/voice/live')
     async def voice_live(ws: WebSocket):
-        host, origin = ws.headers.get('host', ''), ws.headers.get('origin', '')
-        own = any(guard.own_page(origin, scheme, host) for scheme in ('http', 'https'))  # https: behind a TLS proxy
-        if not (guard.known_host(host) and guard.may_connect(ws.scope) and own):
-            await ws.close(code=1008)
-            return
         await ws.accept()
 
         async def refuse(message: str, action: str = ''):
@@ -1283,7 +1283,7 @@ def create_app(settings_override: Settings | None = None):
             token = str(first.get('token') or '') if isinstance(first, dict) else ''
         except (TimeoutError, ValueError, KeyError, RecursionError, WebSocketDisconnect):
             return await refuse('The voice connection did not start properly. Try again.', 'retry')
-        if not guard.right_token(ws.scope, token):
+        if not await guard.right_token(ws.scope, token):
             return await refuse('Access token required.')
         if not conf.api_key:
             return await refuse('Add OPENAI_API_KEY to .env and restart the application.')
@@ -1338,7 +1338,8 @@ def create_app(settings_override: Settings | None = None):
         minutes = values['voice_max_minutes']
         # A browser recording is compressed far below this: 16-bit audio at 24 kHz, for the longest recording set.
         limit = min(voice.FILE_LIMIT_BYTES, minutes * 60 * voice.BYTES_PER_SECOND)
-        if int(request.headers.get('content-length') or 0) > limit:
+        stated = request.headers.get('content-length', '')
+        if stated.isdecimal() and int(stated) > limit:
             raise HTTPException(413, voice.too_long_message(minutes))
         data = bytearray()
         async for chunk in request.stream():

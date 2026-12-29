@@ -45,6 +45,7 @@ DRAW_SIDE = 3200  # pixels along a page's longer side when drawn, before its mar
 SEND_SIDE = 2048  # the model shrinks a picture's longer side to this, so no larger is sent
 MARGIN = 30  # pixels of white kept around what is on the page
 INK = 24  # how far from white a pixel must be to count as something on the page (0-255)
+READINGS_USED = 'readings_used.txt'  # in a run's folder: the kept readings it rests on, one per line
 SMALLEST = 200  # pixels: a picture in a Word file smaller than this on both sides is a logo or an icon, not a page
 MAX_MEDIA = 100 * 1024**2  # bytes one picture in a Word file may unpack to
 TEXT_LIMIT = 8000  # characters of a page's text layer sent with it
@@ -75,7 +76,7 @@ Unsure: each item you could not read for certain and what it might be, or "none"
 
 WITH_TEXT = """
 
-This page also has a text layer, given below between the lines. Take words and figures from it where it is clear, as it is exact; check it against the picture, and add what only the eye sees (stamps, signatures, handwriting, ticks, layout). Say under Unsure where the text and the picture disagree, and list there any words of the text that the picture does not show at all: they were hidden from the person reading the page.
+This page also has a text layer, given below between the lines. Take words and figures from it where it is clear, as it is exact; check it against the picture, and add what only the eye sees (stamps, signatures, handwriting, ticks, layout). Say under Unsure where the text and the picture disagree. Words of the text that the picture does not show at all were hidden from whoever reads the page: write them on a line of their own before the Confidence line, as "Hidden text:" and the words.
 ----
 {text}
 ----"""
@@ -267,6 +268,7 @@ def _word_pictures(name: str, data: bytes, skipped: list[str]) -> list[Page]:
     """The pictures inside a Word file, in the order Word keeps them. Its text is read by code, as before. A picture
     that cannot be drawn is added to skipped."""
     pages = []
+    zips.check_office(data, name)
     with zips.opened(data) as archive:
         media = sorted((i for i in archive.infolist() if i.filename.startswith('word/media/')), key=lambda i: i.filename)
         for member in media:
@@ -376,6 +378,16 @@ def _doubt(reading: Reading) -> bool:
     return reading.confidence != 'high' or bool(reading.unsure)
 
 
+def keep_only(keep: Path, jobs: Path) -> None:
+    """Remove every kept reading that no run under jobs lists in its READINGS_USED."""
+    used = set()
+    for listed in jobs.glob(f'*/engine/run-*/{READINGS_USED}'):
+        used |= set(listed.read_text(encoding='utf-8').split())
+    for kept in keep.glob('*/*.json'):
+        if kept.name not in used:
+            kept.unlink(missing_ok=True)
+
+
 def _kept(keep: Path, model: str, key: str) -> Path:
     """Where a page's reading is kept: by the page's fingerprint and the model that read it."""
     name = hashlib.sha256(f'{model}|{key}'.encode()).hexdigest()
@@ -418,6 +430,7 @@ def _count_document_pages(zip_path: Path, files: list[dict]) -> int:
                     with Image.open(io.BytesIO(raw)) as img:
                         total += getattr(img, 'n_frames', 1)
                 elif suffix in ('.docx', '.docm'):
+                    zips.check_office(raw)
                     with zips.opened(raw) as docx_zip:
                         for media in docx_zip.infolist():
                             media_name = media.filename
@@ -462,7 +475,7 @@ async def read_batched(
 ) -> tuple[list[Page], dict[str, Reading], list[str]]:
     """Stream packet pages through a bounded queue into AT_ONCE concurrent readers, releasing each page's JPEG
     bytes as soon as it is read. Overlaps drawing with reading and keeps memory bounded even on large PDFs.
-    on_use(name) is told each kept reading this run rests on, so deleting the run can delete them (app/forget.py)."""
+    on_use(name) is told each kept reading this run rests on, so they go when the last run using them does (keep_only)."""
     loop = asyncio.get_running_loop()
     total_est = await asyncio.to_thread(_count_document_pages, zip_path, files)
     all_pages: list[Page] = []

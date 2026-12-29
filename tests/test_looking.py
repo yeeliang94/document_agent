@@ -3,6 +3,7 @@ before finishing."""
 
 import asyncio
 import io
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -281,7 +282,8 @@ def test_the_tool_draws_a_packet_pdf_and_a_picture_file(tmp_path):
 
 def test_a_word_document_is_turned_into_a_pdf_once_or_named_as_not_drawable(tmp_path, monkeypatch):
     word = tmp_path / 'letter.docx'
-    word.write_bytes(b'not really word')
+    with zipfile.ZipFile(word, 'w') as archive:
+        archive.writestr('word/document.xml', '<document/>')
     made = []
 
     def fake_libreoffice(program, source, target):
@@ -298,10 +300,11 @@ def test_a_word_document_is_turned_into_a_pdf_once_or_named_as_not_drawable(tmp_
     # A machine with neither LibreOffice nor Word says so, and points to reading the text instead.
     monkeypatch.setattr(page_picture, '_soffice', lambda: None)
     monkeypatch.setattr(page_picture, '_word_installed', lambda: False)
-    word.write_bytes(b'another version')
+    with zipfile.ZipFile(word, 'w') as archive:
+        archive.writestr('word/document.xml', '<another-version/>')
     told = asyncio.run(looking.look(job, '/mnt/data/packet/letter.docx'))
     assert len(told) == 2  # the sandbox still holds the first version, already converted
-    job.main.files['/mnt/data/packet/letter.docx'] = b'another version'
+    job.main.files['/mnt/data/packet/letter.docx'] = word.read_bytes()
     told = asyncio.run(looking.look(job, '/mnt/data/packet/letter.docx'))
     assert len(told) == 1 and 'neither Microsoft Word nor LibreOffice' in told[0].text
 

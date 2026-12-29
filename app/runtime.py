@@ -7,9 +7,8 @@ and, depending on the Settings page, replayed (app/replay.py). Replays are ordin
 import asyncio
 import logging
 
-from . import cases, curator, feedback, jobstatus, plain_errors, replay, tidy
+from . import cases, curator, feedback, forget, jobstatus, plain_errors, replay, tidy
 from .config import Settings
-from .engine import warm
 from .engine.service import SandboxEngine
 from .store import Store, clean
 
@@ -56,6 +55,7 @@ class Runner:
                 self.store.event(
                     job['id'], 'job.recovered', 'The app restarted during this run. Continue when ready.', type='job', level='WARN'
                 )
+        await asyncio.to_thread(forget.sweep, self.store)
         # A check the last shutdown cut off gets a result for every case, so it does not block the next one.
         for check in replay.reconcile(self.store):
             if check.get('tidy'):
@@ -84,11 +84,6 @@ class Runner:
         for task in runs:
             task.cancel()
         await asyncio.gather(*runs, return_exceptions=True)
-
-    def close_sandbox(self, job_id) -> None:
-        """Delete the sandbox kept open for a job, if there is one. Called from any thread."""
-        if self.loop and not self.loop.is_closed():
-            self.loop.call_soon_threadsafe(warm.drop, job_id)
 
     def is_running(self, job_id) -> bool:
         """Is a run of this job going, or still letting go of it? Other jobs running beside it do not count."""

@@ -21,7 +21,11 @@ def loads(text: str):
     try:
         value = json.loads(text, parse_constant=_finite, parse_float=_finite)
         if '\\ud' in text.lower():  # an escaped half character cannot be written as UTF-8: it becomes "?"
-            value = json.loads(json.dumps(value, ensure_ascii=False).encode('utf-8', 'replace'))
+            whole = json.dumps(value, ensure_ascii=False)
+            try:
+                whole.encode()
+            except UnicodeEncodeError:
+                value = json.loads(whole.encode('utf-8', 'replace'))
         return value
     except RecursionError:
         raise ValueError('it is nested too deeply') from None

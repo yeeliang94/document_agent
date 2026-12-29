@@ -8,11 +8,11 @@ that computer, asked for by its own name, and never another website open in the 
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import ipaddress
 import logging
 import re
-import time
 
 from fastapi import HTTPException
 from starlette.datastructures import Headers, MutableHeaders
@@ -29,7 +29,7 @@ FORM_EXTRA = 10 * MEGABYTE  # what a form of 2,000 files adds around their conte
 PLAIN_LIMIT = 8 * MEGABYTE  # any other request: the longest texts and lists the app takes, several times over
 UPLOADS = re.compile(r'/api/(?:jobs|intake/inspect|jobs/[^/]+/message)/?')
 RECORDING = '/api/voice/transcribe'
-MAX_WRONG, WRONG_WINDOW = 30, 60  # wrong tokens from one address, and the seconds they count for
+WRONG_WAIT = 1  # seconds before a wrong token is answered, so guessing is slow and nobody is ever locked out
 
 EVERYWHERE = {
     'X-Content-Type-Options': 'nosniff',  # a file is what the app says it is, never what it looks like
@@ -76,9 +76,8 @@ class Guard:
 
     def __init__(self, conf: Settings):
         self.conf = conf
-        self.hosts = conf.trusted_hosts()
-        self.origins = {o.rstrip('/') for o in conf.allowed_origins}
-        self.wrong: dict[str, list[float]] = {}  # address -> when it gave a wrong token
+        self.hosts = {h.lower() for h in conf.trusted_hosts()}
+        self.origins = {o.rstrip('/').lower() for o in conf.allowed_origins}
         access = logging.getLogger('uvicorn.access')
         if not any(isinstance(f, NoSearches) for f in access.filters):
             access.addFilter(NoSearches())
@@ -88,48 +87,42 @@ class Guard:
         match = HOST.fullmatch(header)
         return bool(match) and ('*' in self.hosts or match[1].strip('[]').lower() in self.hosts)
 
-    def own_page(self, origin: str, scheme: str, host: str) -> bool:
-        origin = origin.rstrip('/')
-        return origin in self.origins or origin.lower() == f'{scheme}://{host}'.lower()
+    def own_page(self, origin: str, host: str) -> bool:
+        """Whether a page of this app is asking. https as well as http: a proxy in front may add the encryption."""
+        origin = origin.rstrip('/').lower()
+        return origin in self.origins or origin in (f'http://{host}'.lower(), f'https://{host}'.lower())
 
     def may_connect(self, scope) -> bool:
         """Without a token, only this computer: a wrong start-up setting must not open the app to a network."""
         return bool(self.conf.access_token) or on_this_machine(scope)
 
-    def right_token(self, scope, token: str) -> bool | None:
-        """Whether the token is right, or None when this address has guessed wrong too often to be answered."""
-        if not self.conf.access_token:
-            return True
-        caller, now = (scope.get('client') or ('',))[0], time.monotonic()
-        tries = [t for t in self.wrong.get(caller, ()) if now - t < WRONG_WINDOW]
-        if len(tries) >= MAX_WRONG:
-            return None
-        if hmac.compare_digest(token.encode(), self.conf.access_token.encode()):
+    async def right_token(self, scope, token: str) -> bool:
+        if not self.conf.access_token or hmac.compare_digest(token.encode(), self.conf.access_token.encode()):
             return True
         if token:  # a page that has not asked for the token yet sends none, and that is no guess
-            if len(self.wrong) > 1000:
-                self.wrong = {who: kept for who, kept in self.wrong.items() if now - kept[-1] < WRONG_WINDOW}
-            self.wrong[caller] = [*tries, now]
-            log.warning('A wrong access token came from %s', caller)
+            log.warning('A wrong access token came from %s', (scope.get('client') or ('',))[0])
+            await asyncio.sleep(WRONG_WAIT)
         return False
 
-    def refusal(self, scope, headers: Headers) -> JSONResponse | None:
-        if not self.known_host(headers.get('host', '')):
+    async def refusal(self, scope, headers: Headers) -> JSONResponse | None:
+        """Why a request is turned away, or None. For a WebSocket the token is left to its route: a browser can only
+        send it in the first message."""
+        host, live = headers.get('host', ''), scope['type'] == 'websocket'
+        if not self.known_host(host):
             return JSONResponse({'detail': 'Unknown host name. Add it to DI_ALLOWED_HOSTS.'}, 400)
         if not self.may_connect(scope):
             return JSONResponse({'detail': 'Set DI_ACCESS_TOKEN to use the app from another computer.'}, 403)
-        if not scope['path'].startswith('/api/'):
+        if not live and not scope['path'].startswith('/api/'):
             return None
         origin = headers.get('origin', '')
-        allowed = origin.rstrip('/') in self.origins
         # Every browser the app supports says where a request comes from; Origin alone is left off some of them.
         elsewhere = headers.get('sec-fetch-site', '') in ('cross-site', 'same-site')
-        if not allowed and (elsewhere or (origin and not self.own_page(origin, scope['scheme'], headers['host']))):
+        named = bool(origin) or live  # a WebSocket always names its page, and any other request may not
+        if (named and not self.own_page(origin, host)) or (elsewhere and origin.rstrip('/').lower() not in self.origins):
             return JSONResponse({'detail': 'Cross-origin requests are not allowed.'}, 403)
-        right = self.right_token(scope, headers.get('authorization', '').removeprefix('Bearer '))
-        if right is None:
-            return JSONResponse({'detail': 'Too many wrong access tokens. Wait a minute, then try again.'}, 429)
-        return None if right else JSONResponse({'detail': 'Access token required.'}, 401)
+        if live or await self.right_token(scope, headers.get('authorization', '').removeprefix('Bearer ')):
+            return None
+        return JSONResponse({'detail': 'Access token required.'}, 401)
 
     def limit(self, path: str) -> int:
         if UPLOADS.fullmatch(path):
@@ -144,6 +137,8 @@ class Guarded:
         self.app, self.guard = app, guard
 
     async def __call__(self, scope, receive, send):
+        if scope['type'] == 'websocket' and await self.guard.refusal(scope, Headers(scope=scope)):
+            return await send({'type': 'websocket.close', 'code': 1008})  # before it is accepted: refused with a 403
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
         headers, path, started = Headers(scope=scope), scope['path'], False
@@ -173,7 +168,7 @@ class Guarded:
                 raise too_big
             return message
 
-        refused = self.guard.refusal(scope, headers)
+        refused = await self.guard.refusal(scope, headers)
         stated = headers.get('content-length', '')
         if refused is None and stated.isdecimal() and int(stated) > limit:
             refused = JSONResponse({'detail': too_big.detail}, 413)

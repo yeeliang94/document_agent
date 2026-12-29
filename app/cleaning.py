@@ -17,8 +17,11 @@ _secrets: set[str] = set()
 SECRET_FIELD = re.compile(r'(?:^|[_-])(?:api[_-]?key|apikey|authorization|token|password|passwd|secret|credentials?)$', re.I)
 LOOKS_SECRET = (
     re.compile(r'\bsk-[A-Za-z0-9_-]{12,}'),
-    re.compile(r'(?<=\bBearer )(?=\S*\d)[A-Za-z0-9._~+/=-]{16,}', re.I),
+    # With a digit, or longer than any word: "Bearer certificates" are a thing in the papers this app reads.
+    re.compile(r'(?<=\bBearer )(?:(?=\S*\d)[A-Za-z0-9._~+/=-]{16,}|[A-Za-z0-9._~+/=-]{24,})', re.I),
+    re.compile(r'(?<=\bBasic )(?=\S*[\d=])[A-Za-z0-9+/=]{16,}'),
     re.compile(r'(?<=://)[^/\s:@]+:[^/\s@]+(?=@)'),  # a name and password inside an address
+    re.compile(r'(?<=[\'"]password[\'"]: )[\'"][^\'"]+[\'"]', re.I),  # a JSON text or a printed record
 )
 
 
@@ -35,18 +38,34 @@ def redact(text: str) -> str:
     return text
 
 
-def clean(value):
+def _short(text: str) -> str:
+    text = redact(re.sub(r'data:image/[^;]+;base64,[A-Za-z0-9+/=]+', '[image payload omitted]', text))
+    return text[:24000] + (' [truncated]' if len(text) > 24000 else '')
+
+
+def _copy(value, text, pictures: bool):
+    """A copy with every secret field blanked, text() applied to each string and, without pictures, those left out."""
     if isinstance(value, dict):
-        if value.get('kind') in ('binary', 'binary-content') or value.get('media_type', '').startswith('image/'):
-            return {'kind': 'image', 'media_type': value.get('media_type'), 'data': '[image payload omitted]'}
+        kind, media = value.get('kind'), value.get('media_type')
+        if not pictures and (kind in ('binary', 'binary-content') or str(media or '').startswith('image/')):
+            return {'kind': 'image', 'media_type': media, 'data': '[image payload omitted]'}
         return {
-            k: ('[redacted]' if isinstance(v, str) and SECRET_FIELD.search(str(k)) else clean(v))
+            k: '[redacted]'
+            if SECRET_FIELD.search(str(k)) and not isinstance(v, (int, float, type(None)))
+            else _copy(v, text, pictures)
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):
-        return [clean(v) for v in value]
-    if isinstance(value, str):
-        value = re.sub(r'data:image/[^;]+;base64,[A-Za-z0-9+/=]+', '[image payload omitted]', value)
-        value = redact(value)
-        return value[:24000] + (' [truncated]' if len(value) > 24000 else '')
-    return value
+        return [_copy(v, text, pictures) for v in value]
+    return text(value) if isinstance(value, str) else value
+
+
+def clean(value):
+    """For an event the screen shows: no secrets, no pictures, no huge strings."""
+    return _copy(value, _short, pictures=False)
+
+
+def without_secrets(value):
+    """For a run's own record, which is kept whole. Done before it is written as JSON: there a line break before a key
+    is the letters "\\n", and the key no longer stands by itself."""
+    return _copy(value, redact, pictures=True)

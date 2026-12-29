@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import zips
 from .cleaning import now
-from .files import is_junk, relative_name
+from .files import is_junk, relative_name, same_name
 
 MAX_ZIP_BYTES = 2 * 1024**2  # also the cap on the unpacked size; skills are prose, not data
 MAX_FILES = 50
@@ -136,7 +136,7 @@ def read_skill_zip(data: bytes) -> dict:
     for path in files:
         if len(path) > MAX_PATH:
             raise SkillRefused(f'A file path in the ZIP is longer than {MAX_PATH} characters')
-        key = path.casefold()
+        key = same_name(path)
         if key in seen:
             raise SkillRefused(f'The ZIP contains {Path(path).name} twice')
         seen.add(key)
