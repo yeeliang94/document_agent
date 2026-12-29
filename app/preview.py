@@ -6,17 +6,15 @@ Previews are capped, so a huge workbook or document never ties up the server or 
 import csv
 import functools
 import io
-import json
 import re
 import threading
-import zipfile
 from datetime import date, datetime, time
 from itertools import chain
 from pathlib import Path
 
 from openpyxl.utils import get_column_letter
 
-from . import books, cell_format, formula_calc
+from . import books, cell_format, formula_calc, safe_json, zips
 from .engine.checks import PROVENANCE, row_ranges, source_file, source_page, source_values
 from .files import within
 
@@ -24,7 +22,6 @@ FOLDERS = ('inputs', 'template', 'outputs')
 MAX_ROWS = 500
 MAX_COLUMNS = 40
 MAX_CHARS = 200_000
-MAX_DOCX_BYTES = 100 * 1024**2  # unpacked
 SHEETS = {'.xlsx', '.xlsm'}
 IMAGES = {'.png', '.jpg', '.jpeg', '.webp', '.gif'}
 TEXT = {'.txt', '.md', '.json', '.eml', '.log', '.xml', '.html', '.htm'}
@@ -204,10 +201,7 @@ def _csv(path: Path, start_row: int = 1, max_rows: int = MAX_ROWS) -> dict:
 def _docx(path: Path) -> str:
     from docx import Document
 
-    # A Word file is a zip; a small one can unpack to something huge, so look before opening it.
-    with zipfile.ZipFile(path) as archive:
-        if sum(member.file_size for member in archive.infolist()) > MAX_DOCX_BYTES:
-            raise ValueError('The document is too large to preview')
+    zips.check_office(path, 'The document')
     document = Document(str(path))
     rows = (row for table in document.tables for row in table.rows)
     lines, size = [], 0
@@ -252,7 +246,7 @@ def _source(given, stored_file) -> dict:
 def _provenance_cached(prov_path: str, mtime_ns: int, size: int, paths: tuple[str, ...]) -> dict:
     """Parse provenance.json once per unchanged file and build both row-oriented and source-oriented indexes."""
     try:
-        raw = json.loads(Path(prov_path).read_text(encoding='utf-8'))
+        raw = safe_json.load(Path(prov_path))
     except (OSError, ValueError):
         return {'records': [], 'ranges': [], 'by_source': {}}
     stored_file = _stored_finder(list(paths))
@@ -399,6 +393,7 @@ def page_png(root: Path, relative: str, page: int, version: int | None = None) -
 
 MAX_FIND_PAGES = 300  # pages of a PDF that a search reads
 MAX_HITS = 500
+MAX_NUMBER = 64  # characters in a written amount; a longer text is not one
 NUMBER = re.compile(r'^\(?-?\s*(?:RM|MYR|USD|SGD|EUR|GBP|AUD|[A-Z]{0,2}\$|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*\)?%?$')
 
 
@@ -482,7 +477,7 @@ def value_forms(value: str) -> list[str]:
     number also with .00. Signs, brackets and currency are dropped, since sources write them in many ways. Values
     too short to tell apart, and zero, are left out: they would be found everywhere."""
     text = value.strip()
-    match = NUMBER.match(text)
+    match = NUMBER.match(text) if len(text) <= MAX_NUMBER else None
     if not match:
         return [text] if len(text) >= 3 else []
     digits = match.group(1).replace(',', '')

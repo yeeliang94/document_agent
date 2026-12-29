@@ -150,6 +150,9 @@ class Styles:
 # --- Number formats ---------------------------------------------------------------------------------------------
 
 
+MAX_CODE = 255  # characters in a format code: Excel's own limit. A longer one was made to be slow to read
+
+
 @lru_cache(maxsize=256)
 def _sections(code: str) -> tuple[str, ...]:
     """Split a format code on the semicolons that separate its positive, negative, zero and text parts."""
@@ -318,6 +321,8 @@ def _date_part(value: datetime, kind: str, size: int, twelve: bool) -> str:
 def shown_text(value, code: str | None) -> tuple[str, str | None] | None:
     """The text and any colour Excel shows for a value under a number format, or None to show the plain value."""
     if not code or code in ('General', '@') or value is None or isinstance(value, (bool, str)):
+        return None
+    if len(code) > MAX_CODE:
         return None
     sections = _sections(code)
     if isinstance(value, (datetime, date, time)):

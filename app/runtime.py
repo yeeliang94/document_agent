@@ -9,6 +9,7 @@ import logging
 
 from . import cases, curator, feedback, jobstatus, plain_errors, replay, tidy
 from .config import Settings
+from .engine import warm
 from .engine.service import SandboxEngine
 from .store import Store, clean
 
@@ -83,6 +84,11 @@ class Runner:
         for task in runs:
             task.cancel()
         await asyncio.gather(*runs, return_exceptions=True)
+
+    def close_sandbox(self, job_id) -> None:
+        """Delete the sandbox kept open for a job, if there is one. Called from any thread."""
+        if self.loop and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(warm.drop, job_id)
 
     def is_running(self, job_id) -> bool:
         """Is a run of this job going, or still letting go of it? Other jobs running beside it do not count."""

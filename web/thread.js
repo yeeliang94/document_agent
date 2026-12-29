@@ -420,7 +420,7 @@ function sectionHtml(g, sec, live, last) {
   const since = here ? new Date(sec.from).toISOString() : '';
   const took = since ? `<time data-since="${esc(since)}"></time>` : `<time>${duration(sec.to - sec.from)}</time>`;
   return `<div class="stage ${open ? 'open' : ''} ${moving(sec.id)} ${fresh(sec.id)}"><button class="stage-head" data-group="${sec.id}" aria-expanded="${open}"><span class="dot ${here ? 'now' : flags ? 'problem' : ''}"></span>
-    <span class="name">${STAGE_NAMES[sec.stage] || sentence(sec.stage)}${icon('chev')}</span><span class="sum">${esc(stageSummary({ ...sec, entries: sec.entries.filter((en) => !en.step?.quiet) }))}${flags ? ` <span class="flagged">${plural(flags, 'problem')}</span>` : ''}</span>${took}</button>
+    <span class="name">${esc((Object.hasOwn(STAGE_NAMES, sec.stage) && STAGE_NAMES[sec.stage]) || sentence(sec.stage))}${icon('chev')}</span><span class="sum">${esc(stageSummary({ ...sec, entries: sec.entries.filter((en) => !en.step?.quiet) }))}${flags ? ` <span class="flagged">${plural(flags, 'problem')}</span>` : ''}</span>${took}</button>
     ${fold('stage-body', body)}</div>`;
 }
 

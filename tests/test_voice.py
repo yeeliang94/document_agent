@@ -186,11 +186,11 @@ def test_a_gateway_that_refuses_the_live_connection_points_to_the_fallback(make)
 
 def test_the_access_token_is_checked_from_the_first_message(make):
     service = FakeService()
-    with make(service, access_token='secret') as client:
+    with make(service, access_token='a-secret-long-enough') as client:
         ws, socket = start(client, token='wrong')
         assert socket.receive_json() == {'type': 'error', 'message': 'Access token required.', 'action': ''}
         ws.__exit__(None, None, None)
-        ws, socket = start(client, token='secret')
+        ws, socket = start(client, token='a-secret-long-enough')
         assert socket.receive_json() == {'type': 'ready'}
         ws.__exit__(None, None, None)
     assert service.url  # only the right token opened a session

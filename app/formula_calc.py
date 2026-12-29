@@ -21,6 +21,12 @@ from openpyxl.utils.datetime import from_excel, to_excel
 MAX_CELLS = 500_000  # cells read across all sheets one preview may load to work out its formulas
 MAX_RANGE = 200_000  # cells in one range a formula reads
 MAX_HELD = 2_000_000  # cells held across all the ranges one preview's formulas read
+# Everything one calculator may do: each cell a formula looks at, each row read and each letter of text made is a
+# step. A sheet can ask for endless work in a few bytes (a column of =A1&A1), so past this its formulas are shown as
+# text: after a minute at worst. A share of a 5,000-row total on every row, =A2/SUM(A:A), takes 25 million.
+MAX_STEPS = 50_000_000
+MAX_TEXT = 32_767  # characters in one cell, as in Excel
+MAX_CRITERION = 255  # characters in a criterion with wildcards, as in Excel
 
 
 class Unsupported(Exception):
@@ -286,8 +292,52 @@ def _compare(a, b) -> int:
     return (x > y) - (x < y)
 
 
-def _criterion(criterion):
-    """The test SUMIF, COUNTIF and their kin apply: ">=5", "<>paid", "Smith*", or a plain value."""
+def _joined(parts, between: str = '') -> str:
+    """Texts put together, stopping as Excel does at the most one cell can hold."""
+    held, size = [], 0
+    for part in parts:
+        size += len(part) + (len(between) if held else 0)
+        if size > MAX_TEXT:
+            raise XlError('#VALUE!')
+        held.append(part)
+    return between.join(held)
+
+
+def _wildcard(target: str):
+    """The test for a text with * and ?, where ~ makes the next character plain, as in "~*". Each run between two *s is
+    looked for once, after the one before it: one pattern for the whole text could be tried in endless ways."""
+    if len(target) > MAX_CRITERION:
+        raise XlError('#VALUE!')
+    runs, sizes = [''], [0]
+    for part in re.findall(r'~.|[*?]|[^*?~]|~$', target, re.S):
+        if part == '*':
+            runs.append('')
+            sizes.append(0)
+        else:
+            runs[-1] += '.' if part == '?' else re.escape(part[1:] if len(part) == 2 else part)
+            sizes[-1] += 1
+    patterns = [re.compile(run, re.I | re.S) for run in runs]
+
+    def test(text: str) -> bool:
+        if len(patterns) == 1:
+            return bool(patterns[0].fullmatch(text))
+        end = len(text) - sizes[-1]
+        if sizes[0] > end or not patterns[0].match(text) or not patterns[-1].match(text, end):
+            return False
+        at = sizes[0]
+        for pattern in patterns[1:-1]:
+            found = pattern.search(text, at, end)
+            if not found:
+                return False
+            at = found.end()
+        return True
+
+    return test
+
+
+def _criterion(criterion, spend=lambda steps: None):
+    """The test SUMIF, COUNTIF and their kin apply: ">=5", "<>paid", "Smith*", or a plain value. spend counts the work
+    of matching long texts (Calculator.spend)."""
     if not isinstance(criterion, str):
         return lambda v: v is not None and _compare(v, criterion) == 0
     m = re.match(r'(<=|>=|<>|<|>|=)?(.*)', criterion, re.S)
@@ -297,15 +347,14 @@ def _criterion(criterion):
     except ValueError:
         pass
     if isinstance(target, str) and op in ('=', '<>') and re.search(r'[*?~]', target):
-        # * and ? are wildcards; ~ makes the next character plain, as in "~*"
-        parts = re.findall(r'~.|[*?]|[^*?~]+|~$', target, re.S)
-        pattern = re.compile(
-            ''.join(
-                '.*' if p == '*' else '.' if p == '?' else re.escape(p[1:] if p.startswith('~') else p) for p in parts
-            ),
-            re.I | re.S,
-        )
-        hit = lambda v: isinstance(v, str) and bool(pattern.fullmatch(v))  # noqa: E731
+        matches = _wildcard(target)
+
+        def hit(v):
+            if not isinstance(v, str):
+                return False
+            spend(len(v) * len(target) // 64)
+            return matches(v)
+
         return hit if op == '=' else lambda v: not hit(v)
     if target == '' and op in ('=', '<>'):
         return (lambda v: v in (None, '')) if op == '=' else (lambda v: v not in (None, ''))
@@ -351,6 +400,7 @@ class _Sheet:
                 return
             self.reached += 1
             self.calc.read += len(raw)
+            self.calc.spend(1)  # an empty row costs time too
             if self.calc.read > MAX_CELLS:
                 raise Unsupported('workbook too large')
             for c, v in enumerate(raw, 1):
@@ -374,13 +424,18 @@ class Calculator:
         self.formulas, self.values = formulas, values
         self.names = {name.casefold(): name for name in formulas.sheetnames}  # Excel finds a sheet in any case
         self.sheets: dict[str, _Sheet] = {}
-        self.read = 0
+        self.read = self.steps = 0
         self.done: dict[tuple, object] = {}
         self.ranges: dict[tuple, Range] = {}
         self.held = 0
         self.busy: set[tuple] = set()
         # A workbook counting days from 1904 (old Mac files) would have its dates come out four years off.
         self.mac_dates = getattr(formulas, 'epoch', EPOCH_1900) != EPOCH_1900
+
+    def spend(self, steps: int) -> None:
+        self.steps += steps
+        if self.steps > MAX_STEPS:
+            raise Unsupported('too much to work out')
 
     def result(self, sheet: str, row: int, col: int):
         """What Excel would show in a cell: a number, text, TRUE/FALSE or an error code. Raises Unsupported."""
@@ -410,6 +465,7 @@ class Calculator:
         return self.sheets[title]
 
     def cell(self, sheet: str, row: int, col: int):
+        self.spend(1)
         held = self.sheet(sheet)
         key = (held.title, row, col)
         if key in self.done:
@@ -430,6 +486,8 @@ class Calculator:
             value = error
         finally:
             self.busy.discard(key)
+        if isinstance(value, str):
+            self.spend(len(value))  # kept for the rest of the sheet, so its size counts
         self.done[key] = value
         return value
 
@@ -445,7 +503,9 @@ class Calculator:
             if size > MAX_RANGE or self.held > MAX_HELD:
                 raise Unsupported('ranges too large')
             self.ranges[key] = Range([[self.cell(sheet, r, c) for c in range(c1, c2 + 1)] for r in range(r1, r2 + 1)])
-        return self.ranges[key]
+        found = self.ranges[key]
+        self.spend(len(found.rows) * (c2 - c1 + 1))  # whoever asked goes through every cell of it
+        return found
 
     def scalar(self, node):
         value = self.eval(node)
@@ -483,7 +543,7 @@ class Calculator:
     @staticmethod
     def operate(op, a, b):
         if op == '&':
-            return _text(a) + _text(b)
+            return _joined((_text(a), _text(b)))
         if op in ('=', '<>', '<', '>', '<=', '>='):
             c = _compare(a, b)
             return {'=': c == 0, '<>': c != 0, '<': c < 0, '>': c > 0, '<=': c <= 0, '>=': c >= 0}[op]
@@ -580,10 +640,10 @@ class Calculator:
         if name in ('TRUE', 'FALSE'):
             return name == 'TRUE'
         if name in ('CONCATENATE', 'CONCAT'):
-            return ''.join(_text(v) for v in self.values_of(args))
+            return _joined(_text(v) for v in self.values_of(args))
         if name == 'TEXTJOIN':
             sep, skip = _text(one(0)), _truth(one(1))
-            return sep.join(_text(v) for v in self.values_of(args[2:]) if not (skip and v in (None, '')))
+            return _joined((_text(v) for v in self.values_of(args[2:]) if not (skip and v in (None, ''))), sep)
         if name in ('LEFT', 'RIGHT'):
             text, count = _text(one(0)), int(num(1, 1.0))
             return text[:count] if name == 'LEFT' else text[max(0, len(text) - count) :] if count else ''
@@ -602,7 +662,7 @@ class Calculator:
         if name == 'VALUE':
             return _number(one(0))
         if name in ('SUMIF', 'COUNTIF', 'AVERAGEIF'):
-            where, test = self.block(args[0]), _criterion(one(1))
+            where, test = self.block(args[0]), _criterion(one(1), self.spend)
             add = self.block(_same_size(args[2], where)) if n > 2 else where
             hits = [
                 add[r][c] if r < len(add) and c < len(add[r]) else None
@@ -620,7 +680,7 @@ class Calculator:
             return math.fsum(found) / len(found)
         if name in ('SUMIFS', 'COUNTIFS', 'AVERAGEIFS'):
             first = 0 if name == 'COUNTIFS' else 1
-            pairs = [(self.block(args[i]), _criterion(one(i + 1))) for i in range(first, n - 1, 2)]
+            pairs = [(self.block(args[i]), _criterion(one(i + 1), self.spend)) for i in range(first, n - 1, 2)]
             size = (len(pairs[0][0]), len(pairs[0][0][0]) if pairs[0][0] else 0)
             if any((len(b), len(b[0]) if b else 0) != size for b, _ in pairs):
                 raise XlError('#VALUE!')
@@ -709,12 +769,11 @@ class Calculator:
             return datetime(year, month, min(when.day, last))
         raise Unsupported(name)
 
-    @staticmethod
-    def find(key, values: list, exact: bool) -> int:
+    def find(self, key, values: list, exact: bool) -> int:
         """Where a lookup lands: the first equal value, or for an approximate match on sorted values, the last one
         not above the key."""
         if exact:
-            test = _criterion(key) if isinstance(key, str) and re.search(r'[*?]', key) else None
+            test = _criterion(key, self.spend) if isinstance(key, str) and re.search(r'[*?]', key) else None
             for i, v in enumerate(values):
                 if test(v) if test else v is not None and not isinstance(v, XlError) and _compare(v, key) == 0:
                     return i

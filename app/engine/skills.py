@@ -97,7 +97,7 @@ def instrument(name: str, path: str, source: bytes) -> bytes:
     try:
         text = source.decode('utf-8')
         body = ast.parse(text).body
-    except (UnicodeDecodeError, SyntaxError, ValueError):
+    except (UnicodeDecodeError, SyntaxError, ValueError, RecursionError, MemoryError):  # the last two: nested too deeply
         return source
     after = 0
     for index, node in enumerate(body):

@@ -582,7 +582,7 @@ export function rowProof(data, row, files) {
         // Sources are tried in the agent's order; a later one is not named while an earlier one is still searched,
         // so the panel never shows a source it then takes back.
         if (!place || place.loading) break;
-        const key = field.keys.find((k) => place.values?.[k]);
+        const key = field.keys.find((k) => Object.hasOwn(place.values || {}, k));
         if (key) {
           from = { path, where: place.values[key], spot: place.spots?.[key] || null };
           break;

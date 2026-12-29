@@ -17,15 +17,18 @@ import hashlib
 import io
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from . import zips
 from .preview import PDF_LOCK
 from .sheet_picture import MODEL_SHORT_SIDE, _runs
 
@@ -39,6 +42,11 @@ CONVERT_SECONDS = 120  # a fixed safety stop for Word or LibreOffice, not a choi
 WORD = {'.docx', '.doc', '.docm', '.rtf'}
 # Wider than the file preview's list: scans often come as TIFF, which the agent can read though a browser cannot.
 IMAGES = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff'}
+# Pillow refuses a picture of twice this many pixels: about 360 MB once unpacked, from a file of a few kilobytes.
+Image.MAX_IMAGE_PIXELS = 60_000_000
+# What makes Word or LibreOffice fetch something as a document opens: a picture, template or text kept elsewhere.
+FETCHED = re.compile(rb'INCLUDEPICTURE|INCLUDETEXT|\\\*\\template|\\objautlink|\\objupdate|DDEAUTO', re.I)
+OUTSIDE = re.compile(rb'<Relationship\b[^>]*TargetMode\s*=\s*["\']External["\'][^>]*>', re.I)
 _CONVERT_LOCK = threading.Lock()  # one Word or LibreOffice at a time: neither likely runs two conversions at once
 
 
@@ -222,6 +230,31 @@ try {
 """
 
 
+def _reaches_out(data: bytes) -> bool:
+    """Whether opening this Word document could fetch something from outside it. Such a fetch would leave from this
+    computer, not from the sandbox, and could carry the document's contents or the person's sign-in with it. A
+    plain web link is not fetched until someone clicks it."""
+    try:
+        with zips.opened(data) as archive:
+            for info in archive.infolist():
+                if not info.filename.lower().endswith(('.rels', '.xml')):
+                    continue
+                part = zips.read(archive, info, zips.ALWAYS_FINE)
+                links = OUTSIDE.findall(part) if info.filename.lower().endswith('.rels') else ()
+                if any(b'/hyperlink"' not in link.lower().replace(b"'", b'"') for link in links) or FETCHED.search(part):
+                    return True
+        return False
+    except zipfile.BadZipFile:  # .doc and .rtf: a .doc keeps its text with a zero after each letter
+        return bool(FETCHED.search(data) or FETCHED.search(data.replace(b'\0', b'')))
+    except zips.Refused:
+        return True
+
+
+def _environment() -> dict[str, str]:
+    """This app's environment without its keys, for a program that opens other people's documents."""
+    return {name: value for name, value in os.environ.items() if not re.search('KEY|TOKEN|SECRET|PASS|CREDENTIAL', name, re.I)}
+
+
 def _soffice() -> str | None:
     found = shutil.which('soffice') or shutil.which('libreoffice')
     if found:
@@ -239,7 +272,8 @@ def _with_libreoffice(program: str, source: Path, target: Path) -> None:
         # Its own settings folder, so a LibreOffice the person has open does not swallow the request.
         profile = Path(work, 'profile').as_uri()
         subprocess.run([program, f'-env:UserInstallation={profile}', '--headless', '--convert-to', 'pdf',
-                        '--outdir', work, str(source)], check=True, capture_output=True, timeout=CONVERT_SECONDS)  # fmt: skip
+                        '--outdir', work, str(source)], check=True, capture_output=True, timeout=CONVERT_SECONDS,
+                       env=_environment())  # fmt: skip
         made = Path(work, source.stem + '.pdf')
         if not made.exists():
             raise RuntimeError('LibreOffice made no PDF.')
@@ -248,7 +282,7 @@ def _with_libreoffice(program: str, source: Path, target: Path) -> None:
 
 def _with_word(source: Path, target: Path) -> None:
     # The paths travel as environment values, never inside the script, so no file name can change what it runs.
-    env = {**os.environ, 'DA_SOURCE': str(source.resolve()), 'DA_TARGET': str(target.resolve())}
+    env = {**_environment(), 'DA_SOURCE': str(source.resolve()), 'DA_TARGET': str(target.resolve())}
     subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', _WORD_SCRIPT], check=True,
                    capture_output=True, timeout=CONVERT_SECONDS, env=env)  # fmt: skip
     if not target.exists():
@@ -270,7 +304,11 @@ def _word_installed() -> bool:
 def word_to_pdf(source: Path, folder: Path) -> Path:
     """The Word document as a PDF, kept in `folder` by its content so the same file is converted once. Raises
     ValueError with a plain message when this machine has nothing that can do it."""
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
+    data = source.read_bytes()
+    if _reaches_out(data):
+        raise ValueError(f'{source.name} links to a picture, template or text outside itself, so its pages are not drawn '
+                         'on this machine. Read its text with python-docx instead.')  # fmt: skip
+    digest = hashlib.sha256(data).hexdigest()[:16]
     target = folder / f'{source.stem}-{digest}.pdf'
     if target.exists():
         return target

@@ -18,7 +18,7 @@ from pathlib import PurePosixPath
 from PIL import Image
 
 from . import files as file_rules
-from . import preview
+from . import preview, zips
 
 # Reference-like tokens in filenames (e.g. PV0042, INV-8841, PO_1023, CN/009).
 # Excludes 4-digit years (1900-2099) and common camera/scan/date prefixes (IMG, SCAN, OCT, FY, etc.).
@@ -114,13 +114,18 @@ def _expand_zip(
     max_files: int,
     remaining_bytes: int,
     depth: int = 0,
+    allowance: zips.Allowance | None = None,
 ) -> int:
     """Inspect a ZIP archive in memory without writing to disk. Returns total expanded bytes added."""
     if depth > 5:
         issues.append({'path': name, 'kind': 'unreadable', 'reason': 'Archive nesting exceeds five levels.'})
         return 0
+    allowance = allowance or zips.Allowance(max_files - len(out), remaining_bytes)
     try:
-        zf = zipfile.ZipFile(io.BytesIO(data))
+        zf = zips.opened(data)
+    except zips.TooLarge:
+        issues.append({'path': name, 'kind': 'limit', 'reason': f'Archive exceeds the {max_files}-file upload limit.'})
+        return 0
     except zipfile.BadZipFile:
         issues.append({'path': name, 'kind': 'unreadable', 'reason': 'ZIP archive is damaged and cannot be opened.'})
         return 0
@@ -160,16 +165,19 @@ def _expand_zip(
                 )
                 continue
             try:
-                payload = zf.read(info)
-            except RuntimeError as error:
-                issues.append({'path': member_path, 'kind': 'password_protected', 'reason': str(error)})
+                payload = allowance.read(zf, info)
+            except zips.TooLarge:
+                issues.append({'path': name, 'kind': 'limit', 'reason': 'Archive exceeds the expanded upload size limit.'})
+                break
+            except zips.Refused as error:
+                issues.append({'path': member_path, 'kind': 'unreadable', 'reason': f'File inside ZIP {error}.'})
                 continue
             except Exception as error:
                 issues.append({'path': member_path, 'kind': 'unreadable', 'reason': f'Could not unpack ({type(error).__name__}).'})
                 continue
             if PurePosixPath(member_path).suffix.lower() == '.zip':
                 added_bytes += _expand_zip(
-                    member_path, payload, out, issues, max_files, max(0, remaining_bytes - added_bytes), depth + 1
+                    member_path, payload, out, issues, max_files, max(0, remaining_bytes - added_bytes), depth + 1, allowance
                 )
             else:
                 if added_bytes + len(payload) > remaining_bytes:

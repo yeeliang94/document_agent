@@ -23,11 +23,28 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..cleaning import redact
+from ..files import relative_name, same_name
+
 
 def _helper(path: Path) -> bool:
     """A file Windows or Excel puts beside the user's files on its own: Excel's ~$ owner file, thumbnails, folder
     settings. Not part of the outputs."""
     return path.name.startswith('~$') or path.name.lower() in ('thumbs.db', 'desktop.ini')
+
+
+def _name_problem(relative: str, names: dict[str, str]) -> str:
+    """Why a file cannot be saved under this name on the user's computer, or ''. names: those saved so far."""
+    try:
+        if '\\' in relative:
+            raise ValueError('A file name cannot hold a backslash')
+        relative_name(relative)
+    except ValueError as error:
+        return f'"{relative}" cannot be saved on the user\'s computer: {error}. Give it another name and save again.'
+    twin = names.setdefault(same_name(relative), relative)
+    if twin != relative:
+        return f'"{twin}" and "{relative}" are the same name on the user\'s computer. Rename one and save again.'
+    return ''
 
 
 _SAVING: dict[str, threading.Lock] = {}
@@ -72,14 +89,14 @@ class RunStore:
     def event(self, name: str, **data):
         line = {'t': round(time.monotonic() - self.started, 2), 'at': _now(), 'event': name, **data}
         with open(self.dir / 'events.jsonl', 'a', encoding='utf-8') as handle:
-            handle.write(json.dumps(line, default=str) + '\n')
+            handle.write(redact(json.dumps(line, default=str)) + '\n')
         if self.on_event is not None:
             self.on_event(name, data)
 
     def write_json(self, relative: str, data) -> Path:
         path = self.dir / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2, default=str), encoding='utf-8')
+        path.write_text(redact(json.dumps(data, indent=2, default=str)), encoding='utf-8')
         return path
 
     def save_code(self, who: str, code: str, outputs: list) -> str:
@@ -89,7 +106,7 @@ class RunStore:
         body = code + (
             OUTPUT_MARK + '\n'.join('# ' + line for line in printed.splitlines()) if printed else ''
         )
-        (self.dir / 'code' / name).write_text(body, encoding='utf-8')
+        (self.dir / 'code' / name).write_text(redact(body), encoding='utf-8', errors='replace')
         return name
 
     def replace_outputs(self, files: dict[str, bytes]) -> list[str]:
@@ -105,11 +122,15 @@ class RunStore:
         staging = self.outputs.with_name(self.outputs.name + '.staging')
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir()
+        names: dict[str, str] = {}
         for relative, data in files.items():
             target = (staging / relative).resolve()
             if staging.resolve() not in target.parents:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise ValueError(f'Refusing to save outside the outputs folder: {relative}')
+            if problem := _name_problem(relative, names):
+                shutil.rmtree(staging, ignore_errors=True)
+                raise ValueError(problem)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         previous = self.outputs.with_name(self.outputs.name + '.previous')

@@ -108,6 +108,12 @@ def _give_up_later(parked: Parked) -> None:
     asyncio.get_running_loop().create_task(delete(parked.box))
 
 
+def drop(key: str) -> None:
+    """Give up a job's parked sandbox now: the job was deleted, and its files in the sandbox go with it."""
+    if parked := _parked.pop(key, None):
+        _give_up_later(parked)
+
+
 async def close_all() -> None:
     """Delete every parked sandbox: the app is stopping."""
     parked = list(_parked.values())

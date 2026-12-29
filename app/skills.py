@@ -14,16 +14,15 @@ reaches a run part-way.
 from __future__ import annotations
 
 import hashlib
-import io
 import re
 import shutil
 import threading
 import unicodedata
 import uuid
 import zipfile
-import zlib
 from pathlib import Path
 
+from . import zips
 from .cleaning import now
 from .files import is_junk, relative_name
 
@@ -84,7 +83,9 @@ def read_skill_zip(data: bytes) -> dict:
     if len(data) > MAX_ZIP_BYTES:
         raise SkillRefused(f'The ZIP is larger than {megabytes} MB')
     try:
-        archive = zipfile.ZipFile(io.BytesIO(data))
+        archive = zips.opened(data)
+    except zips.TooLarge:
+        raise SkillRefused(f'The ZIP holds more than {MAX_FILES} files') from None
     except zipfile.BadZipFile:
         raise SkillRefused('This is not a ZIP file') from None
     with archive:
@@ -110,13 +111,12 @@ def read_skill_zip(data: bytes) -> dict:
                     'Text and Python only.'
                 )
             try:
-                with archive.open(info) as member:
-                    content = member.read(MAX_ZIP_BYTES - total + 1)
-            except (zipfile.BadZipFile, zlib.error, NotImplementedError, OSError, EOFError):
+                content = zips.read(archive, info, MAX_ZIP_BYTES - total)
+            except zips.TooLarge:
+                raise SkillRefused(f'The ZIP unpacks to more than {megabytes} MB') from None
+            except zips.Refused:
                 raise SkillRefused('The ZIP is damaged or packed in a way that cannot be read') from None
             total += len(content)
-            if total > MAX_ZIP_BYTES:
-                raise SkillRefused(f'The ZIP unpacks to more than {megabytes} MB')
             try:
                 if b'\x00' in content:
                     raise UnicodeDecodeError('utf-8', content, 0, 1, 'binary data')

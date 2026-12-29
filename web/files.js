@@ -121,7 +121,7 @@ function touched() {
 export function decisionOf(path) {
   const entry = state.map?.[path];
   if (!entry) return null;
-  const [tone, label] = DECISIONS[entry.decision] || ['warn', 'Undecided'];
+  const [tone, label] = (Object.hasOwn(DECISIONS, entry.decision) && DECISIONS[entry.decision]) || ['warn', 'Undecided'];
   return { tone, label, reason: entry.reason || '' };
 }
 
@@ -602,7 +602,7 @@ function sheetHtml(view, marks = null) {
   const own = view === state.preview; // a source beside the sheet has no sheets or rows to step through
   const tabs = own && data.sheets.length > 1 ? tabsHtml(view) : '';
   const grid = data.rows.length
-    ? `<div class="sheet-wrap"><div class="sheet"><table class="grid ${picks ? 'pick' : ''} ${commenting() ? 'spots' : ''}"><thead><tr><th></th>${data.columns.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>
+    ? `<div class="sheet-wrap"><div class="sheet"><table class="grid ${picks ? 'pick' : ''} ${commenting() ? 'spots' : ''}"><thead><tr><th></th>${data.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
         ${data.rows.map((r, i) => {
           if (!kept(i)) return '';
           const rowNum = startRow + i;

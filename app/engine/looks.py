@@ -15,10 +15,9 @@ from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path
 
-from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from .. import cell_format, formula_calc
+from .. import books, cell_format, formula_calc
 from ..sheet_picture import too_narrow, width_px
 from .house_style import as_date, as_number
 
@@ -53,8 +52,8 @@ def warnings(path: Path, rows: dict[str, set[int]], format_spec: dict | None = N
     """The look warnings for one workbook. rows: per sheet, the rows to look at (the rows the agent wrote)."""
     if not any(rows.values()):
         return []
-    formulas = load_workbook(path)
-    values = load_workbook(path, data_only=True)
+    formulas = books.load(path)
+    values = books.load(path, data_only=True)
     calc = formula_calc.Calculator(formulas, values)
     sheets = {s['name']: s for s in (format_spec or {}).get('sheets', [])}
     found = []

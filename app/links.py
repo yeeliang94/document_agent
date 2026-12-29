@@ -21,6 +21,7 @@ CELL = re.compile(
 )
 WORKBOOKS = ('.xlsx', '.xlsm')
 MAX_TEXT = 20_000  # characters looked at in one text
+MAX_BLOCK = 1000  # cells a link rings, as for a comment on a block; a larger block opens at its first cell
 
 
 @functools.lru_cache(maxsize=32)
@@ -55,6 +56,16 @@ def inside(cell: str, size: tuple[int, int]) -> bool:
     return True
 
 
+def opens_at(cell: str) -> str:
+    """The block a link rings, or its first cell when it is too large to ring: a whole sheet is billions of cells."""
+    first, _, last = cell.partition(':')
+    if not last:
+        return cell
+    (c1, r1), (c2, r2) = (coordinate_from_string(part) for part in (first, last))
+    size = (abs(r2 - r1) + 1) * (abs(column_index_from_string(c2) - column_index_from_string(c1)) + 1)
+    return cell if size <= MAX_BLOCK else first
+
+
 class Matcher:
     """Reusable link matcher for one run's files. Compiles file-name patterns once across many texts."""
 
@@ -83,7 +94,7 @@ class Matcher:
             holders = [p for p, sheets in self.books.items() if sheet in sheets]
             if len(holders) == 1 and inside(cell, self.books[holders[0]][sheet]):
                 found.append({'start': match.start(), 'end': match.end(), 'path': holders[0], 'sheet': sheet,
-                              'cell': cell.replace('$', '')})  # fmt: skip
+                              'cell': opens_at(cell.replace('$', ''))})  # fmt: skip
         if self.file_pattern is not None:
             taken = [(f['start'], f['end']) for f in found]
             for match in self.file_pattern.finditer(text):

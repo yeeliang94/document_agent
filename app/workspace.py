@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from . import files as file_rules
-from . import preview
+from . import preview, safe_json
 from .engine.checks import DOCUMENT_MAP, normal_decision, read_map
 
 DECISIONS_FILE = 'workspace_decisions.json'
@@ -53,7 +53,7 @@ def _map_names(value) -> list[str]:
 def _load_decisions(root: Path) -> dict:
     path = root / DECISIONS_FILE
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8'))  # the app's own file
         if isinstance(data, dict):
             return {
                 'decisions': data.get('decisions') if isinstance(data.get('decisions'), dict) else {},
@@ -155,7 +155,7 @@ def _load_readings_meta(root: Path) -> dict:
     """Load persisted reader summary and per-page doubts (from root/readings_meta.json)."""
     path = root / READINGS_META_FILE
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        data = safe_json.load(path)
         if isinstance(data, dict):
             return data
     except (OSError, ValueError):
@@ -197,7 +197,7 @@ def build(root: Path, job: dict) -> dict:
     entries = entries or {}
     item_kind = ''
     try:
-        top = json.loads((outputs / DOCUMENT_MAP).read_text(encoding='utf-8'))
+        top = safe_json.load(outputs / DOCUMENT_MAP)
         if isinstance(top, dict):
             item_kind = (_map_names(top.get('item_kind')) or [''])[0]
     except (OSError, ValueError):

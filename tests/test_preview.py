@@ -3,6 +3,7 @@
 import functools
 import io
 import json
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -198,7 +199,7 @@ def test_a_row_source_can_say_the_page_and_the_figures_read_there(client):
 def test_a_long_word_file_is_read_only_as_far_as_the_preview_shows(tmp_path, monkeypatch):
     from docx import Document
 
-    from app import preview
+    from app import preview, zips
 
     document = Document()
     for number in range(200):
@@ -208,8 +209,9 @@ def test_a_long_word_file_is_read_only_as_far_as_the_preview_shows(tmp_path, mon
     monkeypatch.setattr(preview, 'MAX_CHARS', 100)
     text = preview._docx(path)
     assert text.startswith('Paragraph 0') and 100 < len(text) < 130
-    monkeypatch.setattr(preview, 'MAX_DOCX_BYTES', 10)
-    with pytest.raises(ValueError, match='too large'):
+    with zipfile.ZipFile(path, 'a', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('word/extra.xml', b' ' * (zips.ALWAYS_FINE + 1))  # a small file that unpacks to a huge one
+    with pytest.raises(ValueError, match='far more than its size'):
         preview._docx(path)
 
 

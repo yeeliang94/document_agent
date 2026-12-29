@@ -13,7 +13,7 @@ function current() {
   const job = state.job;
   const key = job ? `${job.id}|${(job.artifacts || []).map((a) => `${a.path}:${a.size}`).join(',')}` : '';
   if (state.links.key !== key) {
-    state.links = { key, found: {} };
+    state.links = { key, found: Object.create(null) }; // looked up by the agent's own words, "constructor" included
     wanted.clear();
   }
   return state.links;

@@ -19,12 +19,11 @@ from datetime import date, datetime, time
 from functools import lru_cache
 from pathlib import Path
 
-from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import range_boundaries
 from PIL import Image, ImageDraw, ImageFont
 
-from . import cell_format, formula_calc
+from . import books, cell_format, formula_calc
 
 SCALE = 1.25  # one Excel pixel, in picture pixels: large enough to read, small enough to send
 DIGIT = 7  # Excel pixels one digit of the default font takes; a column's width counts these
@@ -180,8 +179,8 @@ def draw(path: Path, sheet: str | None = None, cells: str | None = None, max_til
     small picture (see _enlarge); only a close-up the agent asks for is zoomed, never the pictures the app sends itself."""
     if path.stat().st_size > MAX_FILE:
         raise ValueError(f'{path.name} is over {MAX_FILE // 1024**2} MB, too large to draw.')
-    formulas = load_workbook(path)
-    values = load_workbook(path, data_only=True)
+    formulas = books.load(path)
+    values = books.load(path, data_only=True)
     names = [ws.title + ('' if ws.sheet_state == 'visible' else ' (hidden)') for ws in formulas.worksheets]
     if sheet and sheet not in formulas.sheetnames:
         raise ValueError(f'{path.name} has no sheet "{sheet}". Its sheets: {", ".join(names)}.')
