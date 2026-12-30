@@ -436,6 +436,9 @@ def test_a_word_file_that_loads_something_from_outside_itself_carries_a_warning(
         'local-file.docx': zip_of(rel('image', 'file:///C:/Users/a/.env')),
         'own-text.docx': zip_of(rel('aFChunk', '../../.env')),
         'elsewhere.docx': zip_of({'odd/part.bin': '<w:p xmlns:w="w"><w:instrText>INCLUDETEXT "c:/x"</w:instrText></w:p>'}),
+        'page.docx': zip_of({'word/_rels/a.xml.rels': seen_as.format('aFChunk', 'part.html', 'Internal'), 'word/part.html': '<html><img src="http://evil.example/x"></html>'}),
+        'spaces.docx': zip_of({'word/_rels/a.xml.rels': ' ' * (MB + 9) + seen_as.format('image', 'http://evil.example/a', 'External')}),
+        'late.docx': zip_of({'word/document.xml': ' ' * (MB + 9) + '<w:p xmlns:w="w"><w:instrText>INCLUDETEXT x</w:instrText></w:p>'}),
         'bomb.docx': zip_of(body('') | {'word/media/a.png': b' ' * (zips.ALWAYS_FINE + MB)}),
         'share.docx': zip_of(rel('attachedTemplate', 'file://server/share/t.dotm')),
         'unc.docx': zip_of(rel('attachedTemplate', '\\\\server\\t.dotm')),
@@ -446,6 +449,27 @@ def test_a_word_file_that_loads_something_from_outside_itself_carries_a_warning(
     for name, data in files.items():
         (tmp_path / name).write_bytes(data)
         assert bool(active.warning(tmp_path / name)) is (name not in ('plain.docx', 'own-template.docx')), name
+
+
+def test_a_workbook_that_talks_to_another_program_is_found_however_its_part_is_named(tmp_path):
+    link = '<externalLink><ddeLink xmlns="x" ddeService="cmd" ddeTopic="/c calc"/></externalLink>'
+    rel = '<R><Relationship Type="http://x/externalLink" Target="{}"/></R>'
+    for n, (target, more) in enumerate({
+        'externalLinks/externalLink1.xml': {'a/externalLink1.xml': '<harmless/>'},
+        'EXTERNALLINK1.xml': {}, 'external%4Cink1.xml': {}, 'nowhere.xml': {},
+    }.items()):  # fmt: skip
+        parts = more | {'xl/_rels/other.xml.rels': rel.format(target), 'xl/externalLinks/externalLink1.xml': link}
+        assert 'another program' in active.warning(book(tmp_path / f'{n}.xlsx', {'A1': 1}, parts)), target
+    wide = {'xl/externalLinks/e.xml': ('<?xml version="1.0" encoding="UTF-16"?>' + ' ' * (MB // 2 - 60) + link).encode('utf-16')}
+    assert 'another program' in active.warning(book(tmp_path / 'wide.xlsx', {'A1': 1}, wide))
+    # Another workbook on this computer, in both ways Excel writes that, is an ordinary thing to link to.
+    local = '<R><Relationship Type="http://x/{}" Target="Rates.xlsx" TargetMode="External"/></R>'
+    for kind in ('externalLinkPath', 'xlExternalLinkPath/xlPathMissing'):
+        assert active.warning(book(tmp_path / 'local.xlsx', {'A1': 'ddeLink'}, {'xl/_rels/o.rels': local.format(kind)})) == ''
+    many = '<R>' + '<Relationship Type="http://x/externalLink" Target="e.xml"/>' * 20_000 + '</R>'
+    started = time.monotonic()
+    assert active.warning(book(tmp_path / 'many.xlsx', {'A1': 1}, {'xl/_rels/o.rels': many, 'xl/e.xml': link + ' ' * MB}))
+    assert time.monotonic() - started < 5
 
 
 # Deleting ------------------------------------------------------------------------------------------------------------
@@ -476,6 +500,22 @@ def test_a_deleted_run_leaves_nothing_behind(tmp_path, monkeypatch):
         assert [p.name for p in (tmp_path / 'readings').rglob('*.json')] == ['bb2.json']  # the other run uses it
         assert all(b'MARKER-SALARY' not in p.read_bytes() for p in tmp_path.glob('jobs.db*'))
         assert client.get(f'/api/jobs/{kept}').status_code == 200
+
+
+def test_a_copy_taken_while_a_run_is_being_deleted_goes_too(tmp_path, monkeypatch):
+    with TestClient(create_app(Settings(data_dir=tmp_path, api_key='')), base_url=LOCAL) as client:
+        store = client.app.state.store
+        gone, later = (create_job(client)['id'] for _ in range(2))
+        copy, delete = store.path(later) / 'past' / 'earlier-1', store.delete
+
+        def meanwhile(job_id):
+            copy.mkdir(parents=True)
+            store.update(later, past_runs=[{'label': 'earlier-1', 'id': gone}])
+            delete(job_id)
+
+        monkeypatch.setattr(store, 'delete', meanwhile)
+        assert client.delete(f'/api/jobs/{gone}').status_code == 204
+        assert not copy.exists() and store.get(later)['past_runs'] == []
 
 
 def test_a_run_whose_file_is_open_elsewhere_stays_listed_so_it_can_be_deleted_again(tmp_path, monkeypatch):

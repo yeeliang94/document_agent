@@ -47,7 +47,8 @@ def _name_problems(files) -> str:
                 raise ValueError('a file name cannot hold a backslash')
             path = relative_name(relative)
             if path.suffix.lower() not in DOCUMENTS:
-                raise ValueError(f'"{path.suffix}" is not the ending of a document, table or picture')
+                what = f'its ending, {path.suffix}, is' if path.suffix else 'it has no ending, such as .xlsx or .txt, so it is'
+                raise ValueError(f'{what} not known as a document, table or picture')
         except ValueError as error:
             problems.append(f'"{relative}": {error}')
             continue

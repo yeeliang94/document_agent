@@ -18,10 +18,8 @@ def _remove(folder: Path) -> None:
         shutil.rmtree(folder)
 
 
-def forget(store, job_ids: list[str]) -> None:
-    """Raises OSError when a file cannot be removed, on Windows because it is open. The run it belongs to is still
-    listed then, so it can be deleted again."""
-    gone = set(job_ids)
+def _remove_copies(store, gone: set[str]) -> None:
+    """Remove what later runs took of these runs to look back at."""
     for other in store.jobs():
         copies = [r for r in other.get('past_runs') or [] if r.get('id') in gone]
         if copies and other['id'] not in gone:
@@ -29,10 +27,17 @@ def forget(store, job_ids: list[str]) -> None:
             for copy in copies:
                 _remove(store.path(other['id']) / 'past' / copy['label'])
             store.mutate(other['id'], lambda j: j.update(past_runs=[r for r in j['past_runs'] if r.get('id') not in gone]))
+
+
+def forget(store, job_ids: list[str]) -> None:
+    """Raises OSError when a file cannot be removed, on Windows because it is open. The run it belongs to is still
+    listed then, so it can be deleted again."""
+    _remove_copies(store, set(job_ids))
     for job_id in job_ids:  # each run's own record last, so what could not be removed can be tried again
         warm.drop(job_id)
         _remove(store.path(job_id))
         store.delete(job_id)
+    _remove_copies(store, set(job_ids))  # a run that began meanwhile may have taken one
     sweep(store)
 
 

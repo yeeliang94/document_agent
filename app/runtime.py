@@ -233,10 +233,10 @@ class Runner:
                 self.store.event(job_id, 'job.paused', 'Application stopped; checkpoint retained.', type='job')
             raise
         except JobTimeout as error:
-            self.fail(job_id, str(error), 'TimeoutError')
+            await self.fail(job_id, str(error), 'TimeoutError')
         except Exception as error:
             # Do not include HTTP headers or credential-bearing exceptions in events.
-            self.fail(job_id, clean(str(error) or type(error).__name__), type(error).__name__)
+            await self.fail(job_id, clean(str(error) or type(error).__name__), type(error).__name__)
         finally:
             self.store.release(job_id)  # its share of the day is now in the spend, or was never used
             self.running.pop(job_id, None)
@@ -293,8 +293,8 @@ class Runner:
                 'Saved progress is kept; resume to continue.'
             ) from error
 
-    def fail(self, job_id, message, error_type):
+    async def fail(self, job_id, message, error_type):
         plain = plain_errors.sentence(f'{error_type}: {message}')  # the raw text stays in the Technical log
-        self.store.update(job_id, status='failed', error=plain, error_detail=message,
-                          artifacts=self.engine.artifacts(job_id, False))  # fmt: skip
+        artifacts = await asyncio.to_thread(self.engine.artifacts, job_id, False)  # it looks through every file
+        self.store.update(job_id, status='failed', error=plain, error_detail=message, artifacts=artifacts)
         self.store.event(job_id, 'job.failed', plain, level='ERROR', type='job', error_type=error_type, raw=message)
