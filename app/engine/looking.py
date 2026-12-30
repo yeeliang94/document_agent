@@ -1,5 +1,5 @@
 """The agent looks at a file as a person would see it: a sheet drawn as Excel shows it (app/sheet_picture.py), the
-pages of a PDF or Word document, or a picture (app/page_picture.py).
+pages of a PDF, or a picture (app/page_picture.py).
 
 - look_at_file: the agent asks for pictures of any file in its sandbox, its packet and template as well as its own
   outputs, at the level of detail it needs
@@ -72,14 +72,10 @@ def _items(path: Path, label: str, sheet: str | None, cells: str | None, room: i
     return items, sum(tokens(png) for png in picture.images), picture
 
 
-def _pages_items(local: Path, label: str, part: str, detail: str, convert_to: Path) -> tuple[list, int]:
-    """Pictures of a PDF or Word document's pages, or of a picture file, with the text that goes with them."""
+def _pages_items(local: Path, label: str, part: str, detail: str) -> tuple[list, int]:
+    """Pictures of a PDF's pages, or of a picture file, with the text that goes with them."""
     suffix = local.suffix.lower()
-    if suffix in page_picture.IMAGES:
-        drawn = page_picture.image(local, part, detail)
-    else:
-        pdf = page_picture.word_to_pdf(local, convert_to) if suffix in page_picture.WORD else local
-        drawn = page_picture.pdf(pdf, part, detail)
+    drawn = (page_picture.image if suffix in page_picture.IMAGES else page_picture.pdf)(local, part, detail)
     text = f'{label}, {drawn.shown}.' + (' Not shown: ' + ' '.join(drawn.notes) if drawn.notes else '')
     items = [ToolOutputText(text=text)]
     items += [ToolOutputImage(image_url=_url(png), detail='high') for png in drawn.images]
@@ -132,9 +128,13 @@ async def look(job, file: str, sheet: str = '', part: str = '', detail: str = 'n
     detail = (detail or 'normal').strip().lower()
     if detail not in page_picture.DETAILS:
         return [ToolOutputText(text=f'detail is one of {", ".join(page_picture.DETAILS)}, not "{detail}".')]
-    if suffix not in WORKBOOKS | page_picture.WORD | page_picture.IMAGES | {'.pdf'}:
-        return [ToolOutputText(text=f'{label} cannot be drawn: pictures are made of workbooks (.xlsx, .xlsm), PDFs, '
-                                    'Word documents and picture files. Read this one with code.')]  # fmt: skip
+    if suffix in page_picture.WORD:
+        return [ToolOutputText(text=f'{label} is not drawn: Word files are never opened on the user\'s computer. Read its '
+                                    'text with code. If its layout matters, see once whether your sandbox can turn it '
+                                    'into a PDF (soffice --headless --convert-to pdf), then look at that PDF.')]  # fmt: skip
+    if suffix not in WORKBOOKS | page_picture.IMAGES | {'.pdf'}:
+        return [ToolOutputText(text=f'{label} cannot be drawn: pictures are made of workbooks (.xlsx, .xlsm), PDFs '
+                                    'and picture files. Read this one with code.')]  # fmt: skip
     try:
         data = await asyncio.to_thread(_from_packet, job, path)
         if data is None:
@@ -161,7 +161,7 @@ async def look(job, file: str, sheet: str = '', part: str = '', detail: str = 'n
                 extra += ' A sheet has no overview of its own: this is the normal picture.'
             items[0] = ToolOutputText(text=items[0].text + extra)
         else:
-            items, cost = await asyncio.to_thread(_pages_items, local, label, part, detail, folder / 'as_pdf')
+            items, cost = await asyncio.to_thread(_pages_items, local, label, part, detail)
     except ValueError as error:
         return [ToolOutputText(text=str(error))]
     except Exception as error:

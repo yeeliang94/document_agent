@@ -114,13 +114,3 @@ def brings_in(source: bytes | Path, word: bool) -> set[tuple[str, str]]:
     except (zipfile.BadZipFile, ValueError) as error:
         raise Unreadable('it does not open as an Office file') from error
     return found
-
-
-def fetches(data: bytes) -> bool:
-    """Whether opening this Word document fetches something. An old .doc is searched as text, as far as that shows it;
-    anything else, .rtf included, can hide a fetch in ways only Word undoes, so it is Unreadable here."""
-    if data.startswith(b'PK'):
-        return any(kind in (OUTSIDE, PROGRAM) for kind, _ in brings_in(data, word=True))
-    if data.startswith(b'\xd0\xcf\x11\xe0'):  # one or two bytes a letter
-        return any(FETCHES.search(half.decode('latin-1')) for half in (data, data[::2], data[1::2]))
-    raise Unreadable('only .docx, .docm and .doc files can be checked first')

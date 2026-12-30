@@ -3,7 +3,7 @@ before finishing."""
 
 import asyncio
 import io
-import zipfile
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -280,33 +280,15 @@ def test_the_tool_draws_a_packet_pdf_and_a_picture_file(tmp_path):
     assert '"file.looked"' in events and '"detail": "close"' in events
 
 
-def test_a_word_document_is_turned_into_a_pdf_once_or_named_as_not_drawable(tmp_path, monkeypatch):
-    word = tmp_path / 'letter.docx'
-    with zipfile.ZipFile(word, 'w') as archive:
-        archive.writestr('word/document.xml', '<document/>')
-    made = []
+def test_a_word_document_is_never_opened_here_and_the_agent_is_told_what_to_do_instead(tmp_path, monkeypatch):
+    def started(*command, **_):
+        raise AssertionError(f'a program was started: {command}')
 
-    def fake_libreoffice(program, source, target):
-        made.append(source)
-        pdf_of(target, 1)
-
-    monkeypatch.setattr(page_picture, '_soffice', lambda: 'soffice')
-    monkeypatch.setattr(page_picture, '_with_libreoffice', fake_libreoffice)
-    first = page_picture.word_to_pdf(word, tmp_path / 'pdfs')
-    assert page_picture.word_to_pdf(word, tmp_path / 'pdfs') == first and len(made) == 1  # converted once
-    job = job_for(tmp_path, {'/mnt/data/packet/letter.docx': word.read_bytes()})
-    items = asyncio.run(looking.look(job, '/mnt/data/packet/letter.docx'))
-    assert items[0].text == '/mnt/data/packet/letter.docx, page 1 of 1.' and len(items) == 2
-    # A machine with neither LibreOffice nor Word says so, and points to reading the text instead.
-    monkeypatch.setattr(page_picture, '_soffice', lambda: None)
-    monkeypatch.setattr(page_picture, '_word_installed', lambda: False)
-    with zipfile.ZipFile(word, 'w') as archive:
-        archive.writestr('word/document.xml', '<another-version/>')
-    told = asyncio.run(looking.look(job, '/mnt/data/packet/letter.docx'))
-    assert len(told) == 2  # the sandbox still holds the first version, already converted
-    job.main.files['/mnt/data/packet/letter.docx'] = word.read_bytes()
-    told = asyncio.run(looking.look(job, '/mnt/data/packet/letter.docx'))
-    assert len(told) == 1 and 'neither Microsoft Word nor LibreOffice' in told[0].text
+    monkeypatch.setattr(subprocess, 'Popen', started)
+    for ending in ('docx', 'doc', 'docm', 'rtf'):
+        path = f'/mnt/data/packet/letter.{ending}'
+        told = asyncio.run(looking.look(job_for(tmp_path / ending, {path: b'anything'}), path))
+        assert len(told) == 1 and 'Read its text with code' in told[0].text and 'PDF' in told[0].text
 
 
 def test_a_scanned_tiff_shows_each_frame_as_a_page_and_pages_go_as_jpeg(tmp_path):

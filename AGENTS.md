@@ -20,6 +20,6 @@
 
 - A run goes `app/main.py` (API) → `app/runtime.py` (queue) → `app/engine/service.py` (job to engine) → `app/engine/agent.py` (the agent loop). `app/engine/checks.py` checks every save.
 - `app/guard.py` is the door every web request passes: host, origin, token, size and the browser protections. A new route needs nothing of its own, except that a WebSocket asks for the token itself (`guard.right_token`).
-- Files from outside and from the agent are untrusted. Open a workbook with `app/books.py`, a ZIP with `app/zips.py` and the agent's JSON with `app/safe_json.py`, and ask `app/office.py` before another program opens an Office file, never with the library directly; `tests/test_hostile_files.py` holds the attacks they stop.
+- Files from outside and from the agent are untrusted. Open a workbook with `app/books.py`, a ZIP with `app/zips.py` and the agent's JSON with `app/safe_json.py`, never with the library directly; `tests/test_hostile_files.py` holds the attacks they stop. Never start another program on this computer with one of these files.
 - `web/` is plain JavaScript with no build step: `core.js` holds shared state, `app.js` draws and handles events. Most files in `app/` and `web/` open with a comment saying what they are for; read it before you edit.
 - `app/engine/house_style.py` is copied into the agent's sandbox, so it must not import from the app; `tests/test_house_style.py` lists what it may.

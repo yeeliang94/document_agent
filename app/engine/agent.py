@@ -771,7 +771,8 @@ async def look_at_file(
     or template file. A workbook is drawn as Excel shows it, with fonts, fills, borders, column widths, number and
     date formats, formula results and merged cells; gridlines are left out, so every line you see is a real border.
     Hidden rows and columns are left out, and what cannot be drawn (charts, pictures, conditional colours) is named.
-    PDF and Word documents are drawn page by page as they print, and a picture file as it is. No need to save first.
+    A PDF is drawn page by page as it prints, and a picture file as it is; a Word file is not drawn, so read it with
+    code or look at a PDF you make of it. No need to save first.
 
     Args:
         file: The file's path, e.g. "/mnt/data/packet/2025/payroll.xlsx" or "/mnt/data/packet/memo.pdf"; a bare
