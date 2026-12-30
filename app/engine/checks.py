@@ -18,7 +18,6 @@ They are the feedback the agent gets when it saves, and the gate for a complete 
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import zipfile
 from bisect import bisect_left, bisect_right
@@ -26,11 +25,12 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import range_boundaries
 from openpyxl.worksheet.cell_range import CellRange
 
+from .. import books, safe_json, zips
+from . import active
 from .jobspec import Deliverable, JobSpec
 from .looks import warnings as look_warnings
 from .rules import _key, blank, check_format, check_rules, filled_rows, table
@@ -535,7 +535,7 @@ class TemplateCheck:
 
 
 def check_template(out, template: Path) -> TemplateCheck:
-    tpl = load_workbook(template)
+    tpl = books.load(template)
     issues, changes, alignments, gaps, duplicates = [], [], {}, [], []
     for sheet in tpl.worksheets:
         if sheet.title not in out.sheetnames:
@@ -576,7 +576,7 @@ def check_template(out, template: Path) -> TemplateCheck:
 
 def _open(path: Path):
     try:
-        return load_workbook(path), None
+        return books.load(path), None
     except Exception as error:
         return None, f'{path.name} does not open as an Excel workbook: {error}'
 
@@ -686,7 +686,7 @@ def read_map(outputs: Path) -> tuple[dict[str, dict] | None, str | None]:
     if not path.exists():
         return None, f'{DOCUMENT_MAP} has not been saved yet.'
     try:
-        return map_entries(json.loads(path.read_text(encoding='utf-8'))), None
+        return map_entries(safe_json.load(path)), None
     except Exception as error:
         return None, f'{DOCUMENT_MAP} is not valid JSON: {error}'
 
@@ -860,7 +860,7 @@ class _TemplateRows:
                 '"sheet": ..., "row": n}, the template row the figure or label comes from.'
             )
         if template not in self._filled:
-            self._filled[template] = {ws.title: filled_rows(ws) for ws in load_workbook(template).worksheets}
+            self._filled[template] = {ws.title: filled_rows(ws) for ws in books.load(template).worksheets}
         sheets = self._filled[template]
         if sheet not in sheets:
             return f'cites sheet {sheet!r} of the template {template.name}, which has no such sheet.'
@@ -887,10 +887,11 @@ def check_provenance(
     if not path.exists():
         return [f'{PROVENANCE} has not been saved yet.'], counts
     try:
-        records = json.loads(path.read_text(encoding='utf-8'))
-        assert isinstance(records, list)
-    except Exception:
-        return [f'{PROVENANCE} must be a JSON list of {{"file", "sheet", "rows", "sources"}} objects.'], counts
+        records = safe_json.load(path)
+        if not isinstance(records, list):
+            raise ValueError('it is not a list')
+    except (OSError, ValueError) as error:
+        return [f'{PROVENANCE} must be a JSON list of {{"file", "sheet", "rows", "sources"}} objects ({error}).'], counts
     issues, covered_rows, cited, claims = [], {}, set(), []
     paths = {f['path'] for f in files}
     template_rows = _TemplateRows(templates or [])
@@ -973,7 +974,7 @@ def free_form_file(path: Path) -> tuple[str | None, dict[str, set[int]]]:
         return 'the file is empty.', {}
     try:
         if kind == '.xlsx':
-            book = load_workbook(path)
+            book = books.load(path)
             rows = {}
             for sheet in book.worksheets:
                 filled = sorted(filled_rows(sheet))
@@ -981,16 +982,19 @@ def free_form_file(path: Path) -> tuple[str | None, dict[str, set[int]]]:
                     rows[sheet.title] = set(filled[1:])
             return None, rows
         if kind == '.docx':
-            with zipfile.ZipFile(path) as archive:
+            zips.check_office(path)
+            with zips.opened(path) as archive:
                 archive.getinfo('word/document.xml')
         elif kind == '.pdf':
             with path.open('rb') as handle:
                 if handle.read(5) != b'%PDF-':
                     raise ValueError
         elif kind == '.json':
-            json.loads(path.read_text(encoding='utf-8-sig'))
+            safe_json.load(path)
         elif kind in ('.csv', '.txt', '.md'):
             path.read_text(encoding='utf-8-sig')
+    except ValueError as error:
+        return f'the file does not open as a {kind.lstrip(".")} file. Write it again.' + (f' ({error})' if str(error) else ''), {}
     except Exception:
         return f'the file does not open as a {kind.lstrip(".")} file. Write it again.', {}
     return None, {}
@@ -1001,7 +1005,7 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
     answers: how many questions the user has answered in this job, which rows may cite as their source."""
     deliverable_issues, changes, written, gaps, duplicates = [], [], {}, [], []
     # The workbooks whose totals and look are checked: (name, path, template, format)
-    books = [(d.name, outputs / d.name, d.template, d.format) for d in job.deliverables]
+    workbooks = [(d.name, outputs / d.name, d.template, d.format) for d in job.deliverables]
     for deliverable in job.deliverables:
         result = check_deliverable(outputs, deliverable, job.rules)
         deliverable_issues += result.issues
@@ -1028,9 +1032,9 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
                 deliverable_issues.append(f'{name}: {problem}')
             written |= {(name, sheet): numbers for sheet, numbers in rows.items()}
             if path.suffix.lower() in WORKBOOKS and not problem:
-                books.append((name, path, None, None))
+                workbooks.append((name, path, None, None))
     totals_issues, totals_lines, unsupported, looks = [], [], [], []
-    for name, path, template, format_spec in books:
+    for name, path, template, format_spec in workbooks:
         if not path.exists():
             continue
         try:
@@ -1045,10 +1049,11 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
             looks += [f'{name}: {line}' for line in look_warnings(path, rows, format_spec)]
         except Exception:
             pass
+    active_issues = active.problems(outputs, {d.name: d.template for d in job.deliverables if d.template}, deliverable_issues)
     entries, error = read_map(outputs)
     map_issues, decided = ([error], 0) if error else check_map(entries, files)
     summary = {
-        'deliverable_problems': len(deliverable_issues),
+        'deliverable_problems': len(deliverable_issues) + len(active_issues),
         'files_decided': decided,
         'files': sum(not f.get('junk') for f in files),
         'totals': len(totals_lines),
@@ -1065,7 +1070,7 @@ def run_checks(outputs: Path, job: JobSpec, files: list[dict], proof: str = 'row
             summary |= {'figures_checked': figures['checked'], 'figures_found': figures['found']}
         used_not_cited = counts.get('used_not_cited', [])
         uncited_more = counts.get('used_not_cited_more', 0)
-    issues = deliverable_issues + totals_issues + map_issues + provenance_issues
+    issues = deliverable_issues + active_issues + totals_issues + map_issues + provenance_issues
     shown = issues[:MAX_ISSUES] + ([f'... and {len(issues) - MAX_ISSUES} more.'] if len(issues) > MAX_ISSUES else [])
     doubles = duplicates[:MAX_ISSUES] + (
         [f'... and {len(duplicates) - MAX_ISSUES} more.'] if len(duplicates) > MAX_ISSUES else []
@@ -1117,7 +1122,7 @@ def describe_template(path: Path) -> str:
     """The template in outline, for the agent's goal card: sheets, where content sits and in which columns,
     formulas and entry rules. It names no header row or table: the agent reads the template and decides its layout
     itself."""
-    wb = load_workbook(path)
+    wb = books.load(path)
     lines = []
     for ws in wb.worksheets:
         filled = filled_rows(ws)

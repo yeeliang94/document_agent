@@ -8,4 +8,4 @@ COPY web ./web
 RUN mkdir /data && useradd --uid 10001 --create-home appuser && chown appuser:appuser /data
 USER appuser
 EXPOSE 8003
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8003", "--workers", "1"]
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8003", "--workers", "1", "--no-server-header", "--limit-concurrency", "150", "--ws-max-size", "1048576"]

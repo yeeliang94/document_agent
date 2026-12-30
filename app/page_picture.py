@@ -1,8 +1,9 @@
 """Pictures of document pages and images, for the agent to look at a file as a person would see it.
 
 - PDF: pages drawn with PDFium, the library the file preview uses.
-- Word: turned into a PDF first by a program that knows Word's layout (LibreOffice, or Microsoft Word on Windows),
-  then drawn as a PDF. A machine with neither says so plainly.
+- Word: not drawn. That takes Word or LibreOffice, and a document from outside is never opened in a program of the
+  person's own: it could use a fault in it, or fetch something with their sign-in. The agent can make a PDF of it in
+  its sandbox, which is cut off from both, and look at that.
 - Images: shown as they are, made smaller when they are large.
 
 Three levels of detail, so the agent pays for only as much as it needs:
@@ -13,14 +14,7 @@ Three levels of detail, so the agent pays for only as much as it needs:
 
 from __future__ import annotations
 
-import hashlib
 import io
-import os
-import platform
-import shutil
-import subprocess
-import tempfile
-import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -35,11 +29,11 @@ MODEL_LONG_SIDE = 2048  # pixels: the model shrinks a picture's longer side to t
 OVERVIEW_COLUMNS, OVERVIEW_ROWS = 4, 3  # pages per overview picture
 MAX_ENLARGE = 3  # a small picture file is enlarged at most this many times for a close look
 OVERLAP = 0.04  # of a page: how far the close-up quarters overlap, so a line on the cut is in both
-CONVERT_SECONDS = 120  # a fixed safety stop for Word or LibreOffice, not a choice the person makes
 WORD = {'.docx', '.doc', '.docm', '.rtf'}
 # Wider than the file preview's list: scans often come as TIFF, which the agent can read though a browser cannot.
 IMAGES = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff'}
-_CONVERT_LOCK = threading.Lock()  # one Word or LibreOffice at a time: neither likely runs two conversions at once
+# Pillow refuses a picture of twice this many pixels: about 360 MB once unpacked, from a file of a few kilobytes.
+Image.MAX_IMAGE_PIXELS = 60_000_000
 
 
 @dataclass
@@ -204,96 +198,3 @@ def image(path: Path, pages: str = '', detail: str = 'normal') -> Pages:
             return Pages([_encode(q) for q in _quarters(render(1, MODEL_SHORT_SIDE * 2))],
                          f'{w}x{h} pixels, enlarged, in four quarters: top left, top right, bottom left, bottom right')  # fmt: skip
         return Pages([_encode(render(1, MODEL_SHORT_SIDE))], f'{w}x{h} pixels')
-
-
-# Word to PDF ---------------------------------------------------------------------------------------------------------
-
-_WORD_SCRIPT = r"""
-$ErrorActionPreference = 'Stop'
-$word = New-Object -ComObject Word.Application
-$word.Visible = $false
-$word.DisplayAlerts = 0
-$word.AutomationSecurity = 3  # macros off: Word started this way would otherwise run a document's own macros
-try {
-  # Read-only, and a dummy password so a protected file fails at once instead of waiting on a hidden dialog.
-  $doc = $word.Documents.Open($env:DA_SOURCE, $false, $true, $false, 'x', 'x')
-  try { $doc.ExportAsFixedFormat($env:DA_TARGET, 17) } finally { $doc.Close(0) }
-} finally { $word.Quit() }
-"""
-
-
-def _soffice() -> str | None:
-    found = shutil.which('soffice') or shutil.which('libreoffice')
-    if found:
-        return found
-    for candidate in (r'C:\Program Files\LibreOffice\program\soffice.exe',
-                      r'C:\Program Files (x86)\LibreOffice\program\soffice.exe',
-                      '/Applications/LibreOffice.app/Contents/MacOS/soffice'):  # fmt: skip
-        if Path(candidate).exists():
-            return candidate
-    return None
-
-
-def _with_libreoffice(program: str, source: Path, target: Path) -> None:
-    with tempfile.TemporaryDirectory() as work:
-        # Its own settings folder, so a LibreOffice the person has open does not swallow the request.
-        profile = Path(work, 'profile').as_uri()
-        subprocess.run([program, f'-env:UserInstallation={profile}', '--headless', '--convert-to', 'pdf',
-                        '--outdir', work, str(source)], check=True, capture_output=True, timeout=CONVERT_SECONDS)  # fmt: skip
-        made = Path(work, source.stem + '.pdf')
-        if not made.exists():
-            raise RuntimeError('LibreOffice made no PDF.')
-        shutil.move(made, target)
-
-
-def _with_word(source: Path, target: Path) -> None:
-    # The paths travel as environment values, never inside the script, so no file name can change what it runs.
-    env = {**os.environ, 'DA_SOURCE': str(source.resolve()), 'DA_TARGET': str(target.resolve())}
-    subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', _WORD_SCRIPT], check=True,
-                   capture_output=True, timeout=CONVERT_SECONDS, env=env)  # fmt: skip
-    if not target.exists():
-        raise RuntimeError('Word made no PDF.')
-
-
-def _word_installed() -> bool:
-    if platform.system() != 'Windows':
-        return False
-    import winreg
-
-    try:
-        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r'Word.Application\CLSID'))
-        return True
-    except OSError:
-        return False
-
-
-def word_to_pdf(source: Path, folder: Path) -> Path:
-    """The Word document as a PDF, kept in `folder` by its content so the same file is converted once. Raises
-    ValueError with a plain message when this machine has nothing that can do it."""
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
-    target = folder / f'{source.stem}-{digest}.pdf'
-    if target.exists():
-        return target
-    folder.mkdir(parents=True, exist_ok=True)
-    program = _soffice()
-    # Made under another name and renamed when whole, so a stopped conversion never leaves a broken PDF to reuse.
-    partial = target.with_name(target.stem + '.partial.pdf')
-    with _CONVERT_LOCK:
-        if target.exists():  # made while this one waited its turn
-            return target
-        try:
-            if program:
-                _with_libreoffice(program, source, partial)
-            elif _word_installed():
-                _with_word(source, partial)
-            else:
-                raise ValueError(f'{source.name}: Word pages cannot be drawn on this machine, which has neither '
-                                 'Microsoft Word nor LibreOffice. Read its text with python-docx instead.')  # fmt: skip
-        except subprocess.TimeoutExpired:
-            raise ValueError(f'{source.name} took over {CONVERT_SECONDS} seconds to turn into a PDF; read its text '
-                             'with python-docx instead.') from None  # fmt: skip
-        except (subprocess.CalledProcessError, RuntimeError, OSError) as error:
-            raise ValueError(f'{source.name} could not be turned into a PDF to draw its pages ({type(error).__name__}); '
-                             'read its text with python-docx instead.') from None  # fmt: skip
-        os.replace(partial, target)
-    return target

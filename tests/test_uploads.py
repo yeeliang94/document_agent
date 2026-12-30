@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.files import add_zip, is_junk
 from app.main import create_app
+from app.zips import Allowance
 
 from helpers import LOCAL, create_job, workbook_bytes
 
@@ -32,7 +33,7 @@ def test_os_clutter_is_skipped_and_clutter_only_upload_is_refused(tmp_path):
         archive.writestr('__MACOSX/HR/._report.txt', 'clutter')
         archive.writestr('HR/.DS_Store', 'clutter')
     manifest = []
-    add_zip(tmp_path, 'packet.zip', data.getvalue(), manifest, 10, 10_000)
+    add_zip(tmp_path, 'packet.zip', data.getvalue(), manifest, Allowance(10, 10_000))
     assert [f['path'] for f in manifest] == ['inputs/packet/HR/report.txt']
     with TestClient(create_app(Settings(data_dir=tmp_path, api_key='')), base_url=LOCAL) as client:
         response = client.post(

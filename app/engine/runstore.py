@@ -23,11 +23,41 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..cleaning import redact, without_secrets
+from ..files import relative_name, same_name
+from .active import DOCUMENTS
+
+
+def _text(value) -> str:
+    return redact(str(value))
+
 
 def _helper(path: Path) -> bool:
     """A file Windows or Excel puts beside the user's files on its own: Excel's ~$ owner file, thumbnails, folder
     settings. Not part of the outputs."""
     return path.name.startswith('~$') or path.name.lower() in ('thumbs.db', 'desktop.ini')
+
+
+def _name_problems(files) -> str:
+    """Why these files cannot be saved under their names on the user's computer, all of them at once; '' if they can."""
+    problems, names = [], {}
+    for relative in files:
+        try:
+            if '\\' in relative:
+                raise ValueError('a file name cannot hold a backslash')
+            path = relative_name(relative)
+            if path.suffix.lower() not in DOCUMENTS:
+                what = f'its ending, {path.suffix}, is' if path.suffix else 'it has no ending, such as .xlsx or .txt, so it is'
+                raise ValueError(f'{what} not known as a document, table or picture')
+        except ValueError as error:
+            problems.append(f'"{relative}": {error}')
+            continue
+        twin = names.setdefault(same_name(path.as_posix()), relative)  # a/./b.txt is a/b.txt
+        if twin != relative:
+            problems.append(f'"{relative}": the same name as "{twin}" on the user\'s computer')
+    more = len(problems) - 10
+    said = '; '.join(problems[:10]) + (f'; and {more} more' if more > 0 else '')
+    return f'Not saved, because of these files: {said}. Rename them or move them out of the folder, then save again.' if said else ''
 
 
 _SAVING: dict[str, threading.Lock] = {}
@@ -72,14 +102,14 @@ class RunStore:
     def event(self, name: str, **data):
         line = {'t': round(time.monotonic() - self.started, 2), 'at': _now(), 'event': name, **data}
         with open(self.dir / 'events.jsonl', 'a', encoding='utf-8') as handle:
-            handle.write(json.dumps(line, default=str) + '\n')
+            handle.write(json.dumps(without_secrets(line), default=_text) + '\n')
         if self.on_event is not None:
             self.on_event(name, data)
 
     def write_json(self, relative: str, data) -> Path:
         path = self.dir / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2, default=str), encoding='utf-8')
+        path.write_text(json.dumps(without_secrets(data), indent=2, default=_text), encoding='utf-8')
         return path
 
     def save_code(self, who: str, code: str, outputs: list) -> str:
@@ -89,7 +119,7 @@ class RunStore:
         body = code + (
             OUTPUT_MARK + '\n'.join('# ' + line for line in printed.splitlines()) if printed else ''
         )
-        (self.dir / 'code' / name).write_text(body, encoding='utf-8')
+        (self.dir / 'code' / name).write_text(redact(body), encoding='utf-8', errors='replace')
         return name
 
     def replace_outputs(self, files: dict[str, bytes]) -> list[str]:
@@ -102,6 +132,9 @@ class RunStore:
     def _replace(self, files: dict[str, bytes]) -> list[str]:
         if self._holds(files):
             return sorted(files)
+        inside = {name: data for name, data in files.items() if '..' not in Path(name).parts and not name.startswith('/')}
+        if problem := _name_problems(inside):  # a path outside the folder is refused below, as it always was
+            raise ValueError(problem)
         staging = self.outputs.with_name(self.outputs.name + '.staging')
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir()

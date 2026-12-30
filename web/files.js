@@ -121,7 +121,7 @@ function touched() {
 export function decisionOf(path) {
   const entry = state.map?.[path];
   if (!entry) return null;
-  const [tone, label] = DECISIONS[entry.decision] || ['warn', 'Undecided'];
+  const [tone, label] = (Object.hasOwn(DECISIONS, entry.decision) && DECISIONS[entry.decision]) || ['warn', 'Undecided'];
   return { tone, label, reason: entry.reason || '' };
 }
 
@@ -433,7 +433,7 @@ function groupsHtml(job, { rail = false } = {}) {
   const template = (job.files || []).find((f) => f.role === 'template');
   // A draft is marked once, in the result card. Only a finished run has one: a run that stopped, waits for an answer
   // or is working again marks its draft here instead.
-  const mark = (a) => (!rail && a.status === 'draft' && !inGroup('finished', job.status) ? outputStatus(a) : '');
+  const mark = (a) => (a.acts || (!rail && a.status === 'draft' && !inGroup('finished', job.status)) ? outputStatus(a) : '');
   const open = state.openFolders.has(NOTES);
   const kept = notes.length
     ? `<div class="list agent-notes">${foldRow(NOTES, "Agent's notes", open, count(notes.length))}${open ? inside(notes.map((a) => row(a.path, a.name)).join('')) : ''}</div>`
@@ -602,7 +602,7 @@ function sheetHtml(view, marks = null) {
   const own = view === state.preview; // a source beside the sheet has no sheets or rows to step through
   const tabs = own && data.sheets.length > 1 ? tabsHtml(view) : '';
   const grid = data.rows.length
-    ? `<div class="sheet-wrap"><div class="sheet"><table class="grid ${picks ? 'pick' : ''} ${commenting() ? 'spots' : ''}"><thead><tr><th></th>${data.columns.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>
+    ? `<div class="sheet-wrap"><div class="sheet"><table class="grid ${picks ? 'pick' : ''} ${commenting() ? 'spots' : ''}"><thead><tr><th></th>${data.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
         ${data.rows.map((r, i) => {
           if (!kept(i)) return '';
           const rowNum = startRow + i;
@@ -762,7 +762,9 @@ function viewerHtml(view) {
   // on screen (the file at full screen, or a run with no result card), the open draft carries it beside its tabs.
   const artifact = (state.job.artifacts || []).find((a) => a.path === view.path);
   const hidden = state.full || !inGroup('finished', state.job.status);
-  const mark = !decision && artifact?.status === 'draft' && hidden ? outputStatus(artifact) : '';
+  // A file that acts by itself says so wherever it is open; the server looked at the very version on show.
+  const acts = view.data?.acts;
+  const mark = acts ? outputStatus({ acts }) : !decision && artifact?.status === 'draft' && hidden ? outputStatus(artifact) : '';
   let reason = '';
   if (decision) {
     const words = `<span>${esc(decision.reason || decision.label)}</span>`;

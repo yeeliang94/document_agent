@@ -1,9 +1,11 @@
 import hashlib
-import io
 import json
 import re
-import zipfile
+import unicodedata
+import uuid
 from pathlib import Path, PurePosixPath
+
+from . import zips
 
 SUPPORTED = {'.xlsx', '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.txt', '.csv', '.json', '.docx', '.eml'}
 JUNK = {'.ds_store', 'thumbs.db', 'desktop.ini'}
@@ -22,7 +24,7 @@ def relative_name(name: str) -> Path:
         raise ValueError('Invalid relative file path')
     for part in p.parts:
         if re.search(r'[\x00-\x1f<>:"|?*]', part) or part.endswith((' ', '.')):
-            raise ValueError('File name is not Windows-compatible')
+            raise ValueError('File name is not Windows-compatible: it holds one of < > : " | ? * or a part of it ends in a space or a dot')
         if part.split('.')[0].upper() in {
             'CON',
             'PRN',
@@ -44,7 +46,8 @@ def within(root: Path, name: str) -> Path:
 
 def atomic_bytes(path: Path, data: bytes):
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + '.pending')
+    # A name of its own, so it can never be the name of another file being kept.
+    temp = path.with_name(f'.{uuid.uuid4().hex}.pending')
     try:
         temp.write_bytes(data)
         temp.replace(path)
@@ -56,10 +59,16 @@ def atomic_json(path: Path, data) -> None:
     atomic_bytes(path, json.dumps(data, indent=2, ensure_ascii=False).encode('utf-8'))
 
 
+def same_name(name: str) -> str:
+    """A path as a disk that ignores case and accent spelling sees it: two files that agree here are one on it."""
+    return unicodedata.normalize('NFC', name).casefold()
+
+
 def add_file(root, role, name, data, manifest):
-    path = within(root / role, name)
+    path = within(root / role, unicodedata.normalize('NFC', name))
     # Retain duplicate content under different paths, but reject colliding filenames.
-    if any(f['path'].casefold() == path.relative_to(root).as_posix().casefold() for f in manifest):
+    wanted = same_name(path.relative_to(root).as_posix())
+    if any(same_name(f['path']) == wanted for f in manifest):
         raise ValueError('Duplicate or case-colliding relative path')
     atomic_bytes(path, data)
     manifest.append(
@@ -73,29 +82,28 @@ def add_file(root, role, name, data, manifest):
     )
 
 
-def add_zip(root, name, data, manifest, max_files, remaining_bytes, depth=0):
+def add_zip(root, name, data, manifest, allowance, depth=0):
+    """Unpack a ZIP into the inputs. The ZIPs inside it share its allowance (zips.Allowance), so nesting them never
+    makes room for more."""
     if depth > 5:
         raise ValueError('Archive nesting exceeds five levels')
-    initial_size = sum(item['size'] for item in manifest)
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
+    with zips.opened(data) as z:
         entries = [i for i in z.infolist() if not i.is_dir() and not is_junk(i.filename)]
-        if len(manifest) + len(entries) > max_files:
-            raise ValueError('Too many files in archive')
-        if sum(i.file_size for i in entries) > remaining_bytes:
-            raise ValueError('Archive exceeds expanded upload limit')
         prefix = relative_name(name).with_suffix('')
         for info in entries:
             if (info.external_attr >> 16) & 0o170000 == 0o120000:
                 raise ValueError('Archive links are unsupported')
             rel = relative_name(info.filename)
-            payload = z.read(info)
+            try:
+                payload = allowance.read(z, info)
+            except zips.TooLarge:
+                raise ValueError('The upload holds more than a run can take once its ZIPs are expanded.') from None
+            except zips.Refused as error:
+                raise ValueError(f'{rel.name} in {PurePosixPath(name).name} {error}.') from None
             if rel.suffix.lower() == '.zip':
-                remaining = remaining_bytes - (sum(item['size'] for item in manifest) - initial_size)
-                add_zip(root, (prefix / rel).as_posix(), payload, manifest, max_files, remaining, depth + 1)
+                add_zip(root, (prefix / rel).as_posix(), payload, manifest, allowance, depth + 1)
             else:
                 add_file(root, 'inputs', (prefix / rel).as_posix(), payload, manifest)
-            if len(manifest) > max_files or sum(item['size'] for item in manifest) - initial_size > remaining_bytes:
-                raise ValueError('A ZIP inside the upload holds more than a run can take.')
 
 
 ADDED = 'Added'  # the packet folder for files the user adds to a run after it was created
@@ -110,11 +118,11 @@ def added_name(manifest: list[dict], name: str) -> tuple[str, str]:
     tops = {parts[0] for parts in inputs}
     top = tops.pop() if len(tops) == 1 and all(len(parts) > 1 for parts in inputs) else None
     base = PurePosixPath(relative_name(name).name)
-    taken = {e['path'].casefold() for e in manifest}
+    taken = {same_name(e['path']) for e in manifest}
     for n in range(1, 1000):
         candidate = base.name if n == 1 else f'{base.stem} ({n}){base.suffix}'
         packet = f'{ADDED}/{candidate}'
         stored = f'{top}/{packet}' if top else packet
-        if f'inputs/{stored}'.casefold() not in taken:
+        if same_name(f'inputs/{stored}') not in taken:
             return stored, packet
     raise ValueError('Too many files with this name')

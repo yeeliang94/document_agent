@@ -25,6 +25,7 @@ from .. import clients, feedback, lessons, notes, plain_errors, preview
 from ..jobstatus import FINISHED, stop_status
 from ..modules import MODULE_LABELS
 from ..store import clean
+from . import active
 from . import plan as plans
 from . import report as finish
 from .agent import FRESH_LINE, Control, brief, run_job
@@ -437,6 +438,11 @@ def past_runs(store, job: dict) -> tuple[dict, ...]:
     return tuple(held)
 
 
+def filled_name(template: Path) -> str:
+    """The output a template is filled into."""
+    return f'{template.stem}_output.xlsx'
+
+
 def job_spec(store, job: dict) -> JobSpec:
     """A template (.xlsx) makes a fill-the-template deliverable; a format (.json, see engine/rules.py) makes a
     workbook built to that format; a job with neither leaves the form of the output to the agent."""
@@ -448,7 +454,7 @@ def job_spec(store, job: dict) -> JobSpec:
         spec = json.loads(definition.read_text(encoding='utf-8-sig'))
         deliverables = (Deliverable(f'{definition.stem}.xlsx', format=spec, format_path=definition),)
     else:
-        deliverables = (Deliverable(f'{definition.stem}_output.xlsx', template=definition),)
+        deliverables = (Deliverable(filled_name(definition), template=definition),)
     playbook = job.get('playbook') or {}  # absent on jobs made before playbooks
     name = playbook.get('name') or MODULE_LABELS.get(job['module'], job['module'])
     goal = (job.get('instructions') or '').strip() or f'Prepare the {name} deliverable from the supplied files.'
@@ -842,6 +848,12 @@ class SandboxEngine:
             )
         ).record
 
+    def template(self, job_id: str, output: str) -> Path | None:
+        """The user's workbook that this output was filled from; None for any other file the agent made."""
+        given = next((e['path'] for e in self.store.get(job_id)['files'] if e['role'] == 'template'), '')
+        template = self.store.path(job_id) / given
+        return template if given.lower().endswith('.xlsx') and output == filled_name(template) else None
+
     def artifacts(self, job_id: str, validated: bool) -> list[dict]:
         outputs = self.store.path(job_id) / 'outputs'
         items = []
@@ -853,6 +865,8 @@ class SandboxEngine:
                 item = {'path': 'outputs/' + name, 'name': name, 'size': info.st_size, 'modified': info.st_mtime_ns}
                 if path.suffix.lower() == '.xlsx':
                     item['status'] = 'validated' if validated else 'draft'
+                if acts := active.warning(path, self.template(job_id, name)):
+                    item['acts'] = acts
                 items.append(item)
         return items
 

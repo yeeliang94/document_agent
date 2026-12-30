@@ -18,7 +18,7 @@ from pathlib import PurePosixPath
 from PIL import Image
 
 from . import files as file_rules
-from . import preview
+from . import preview, zips
 
 # Reference-like tokens in filenames (e.g. PV0042, INV-8841, PO_1023, CN/009).
 # Excludes 4-digit years (1900-2099) and common camera/scan/date prefixes (IMG, SCAN, OCT, FY, etc.).
@@ -106,95 +106,48 @@ def _extract_refs(path: str) -> list[str]:
     return found
 
 
-def _expand_zip(
-    name: str,
-    data: bytes,
-    out: list[dict],
-    issues: list[dict],
-    max_files: int,
-    remaining_bytes: int,
-    depth: int = 0,
-) -> int:
-    """Inspect a ZIP archive in memory without writing to disk. Returns total expanded bytes added."""
+def _record(path: str, size: int, from_zip: str | None, sha256: str, checked: dict) -> dict:
+    return {'path': path, 'name': PurePosixPath(path).name, 'folder': _folder_of(path), 'size': size, 'sha256': sha256,
+            'from_zip': from_zip, **checked}  # fmt: skip
+
+
+def _expand_zip(name: str, data: bytes, out: list[dict], issues: list[dict], allowance: zips.Allowance, depth: int = 0) -> bool:
+    """Inspect a ZIP archive in memory without writing to disk. False once the upload's allowance is used up."""
     if depth > 5:
         issues.append({'path': name, 'kind': 'unreadable', 'reason': 'Archive nesting exceeds five levels.'})
-        return 0
+        return True
     try:
-        zf = zipfile.ZipFile(io.BytesIO(data))
+        zf = zips.opened(data)
+        with zf:
+            prefix = PurePosixPath(name).with_suffix('')
+            for info in zf.infolist():
+                if info.is_dir() or file_rules.is_junk(info.filename):
+                    continue
+                member_path = (prefix / info.filename.replace('\\', '/')).as_posix()
+                if info.flag_bits & 0x1:
+                    allowance.take(info.file_size)
+                    locked = {'supported': PurePosixPath(member_path).suffix.lower() in file_rules.SUPPORTED,
+                              'status': 'password_protected', 'issue': 'File inside ZIP is password-protected.', 'pages': None}  # fmt: skip
+                    out.append(_record(member_path, info.file_size, name, '', locked))
+                    continue
+                try:
+                    payload = allowance.read(zf, info)
+                except zips.TooLarge:
+                    raise
+                except zips.Refused as error:
+                    issues.append({'path': member_path, 'kind': 'unreadable', 'reason': f'File inside ZIP {error}.'})
+                    continue
+                if PurePosixPath(member_path).suffix.lower() == '.zip':
+                    if not _expand_zip(member_path, payload, out, issues, allowance, depth + 1):
+                        return False
+                else:
+                    out.append(_record(member_path, len(payload), name, hashlib.sha256(payload).hexdigest(), _check_bytes(member_path, payload)))
+    except zips.TooLarge as error:
+        issues.append({'path': name, 'kind': 'limit', 'reason': f'Archive {error}, past the upload limit.'})
+        return False
     except zipfile.BadZipFile:
         issues.append({'path': name, 'kind': 'unreadable', 'reason': 'ZIP archive is damaged and cannot be opened.'})
-        return 0
-    added_bytes = 0
-    with zf:
-        entries = [i for i in zf.infolist() if not i.is_dir() and not file_rules.is_junk(i.filename)]
-        if len(out) + len(entries) > max_files:
-            issues.append({'path': name, 'kind': 'limit', 'reason': f'Archive exceeds the {max_files}-file upload limit.'})
-            return 0
-        if sum(i.file_size for i in entries) > remaining_bytes:
-            issues.append({'path': name, 'kind': 'limit', 'reason': 'Archive exceeds the expanded upload size limit.'})
-            return 0
-        prefix = PurePosixPath(name).with_suffix('')
-        for info in entries:
-            member_path = (prefix / info.filename.replace('\\', '/')).as_posix()
-            if len(out) >= max_files:
-                issues.append({'path': name, 'kind': 'limit', 'reason': f'Archive exceeds the {max_files}-file upload limit.'})
-                break
-            if info.flag_bits & 0x1:
-                if added_bytes + info.file_size > remaining_bytes:
-                    issues.append({'path': name, 'kind': 'limit', 'reason': 'Archive exceeds the expanded upload size limit.'})
-                    break
-                added_bytes += info.file_size
-                out.append(
-                    {
-                        'path': member_path,
-                        'name': PurePosixPath(member_path).name,
-                        'folder': _folder_of(member_path),
-                        'size': info.file_size,
-                        'sha256': '',
-                        'supported': PurePosixPath(member_path).suffix.lower() in file_rules.SUPPORTED,
-                        'status': 'password_protected',
-                        'issue': 'File inside ZIP is password-protected.',
-                        'pages': None,
-                        'from_zip': name,
-                    }
-                )
-                continue
-            try:
-                payload = zf.read(info)
-            except RuntimeError as error:
-                issues.append({'path': member_path, 'kind': 'password_protected', 'reason': str(error)})
-                continue
-            except Exception as error:
-                issues.append({'path': member_path, 'kind': 'unreadable', 'reason': f'Could not unpack ({type(error).__name__}).'})
-                continue
-            if PurePosixPath(member_path).suffix.lower() == '.zip':
-                added_bytes += _expand_zip(
-                    member_path, payload, out, issues, max_files, max(0, remaining_bytes - added_bytes), depth + 1
-                )
-            else:
-                if added_bytes + len(payload) > remaining_bytes:
-                    issues.append({'path': name, 'kind': 'limit', 'reason': 'Archive exceeds the expanded upload size limit.'})
-                    break
-                if len(out) >= max_files:
-                    issues.append({'path': name, 'kind': 'limit', 'reason': f'Archive exceeds the {max_files}-file upload limit.'})
-                    break
-                added_bytes += len(payload)
-                checked = _check_bytes(member_path, payload)
-                out.append(
-                    {
-                        'path': member_path,
-                        'name': PurePosixPath(member_path).name,
-                        'folder': _folder_of(member_path),
-                        'size': len(payload),
-                        'sha256': hashlib.sha256(payload).hexdigest(),
-                        'from_zip': name,
-                        **checked,
-                    }
-                )
-            if len(out) > max_files or added_bytes > remaining_bytes:
-                issues.append({'path': name, 'kind': 'limit', 'reason': 'A ZIP inside the upload holds more than a run can take.'})
-                break
-    return added_bytes
+    return True
 
 
 def _summarise(records: list[dict], extra_issues: list[dict]) -> dict:
@@ -273,45 +226,24 @@ def inspect_uploads(items: list[tuple[str, bytes]], max_files: int = 2000, max_b
     """Inspect a list of (relative_name, raw_bytes) pairs before a run is created."""
     records: list[dict] = []
     issues: list[dict] = []
-    used_bytes = 0
-    over_files = 0
-    first_over_file = ''
-    over_bytes = 0
-    first_over_bytes = ''
+    allowance = zips.Allowance(max_files, max_bytes)
+    skipped: dict[str, list[str]] = {}  # why loose files were left out, and which
     for raw_name, data in items:
         clean_name = (raw_name or '').replace('\\', '/').lstrip('/')
         if not clean_name or file_rules.is_junk(clean_name):
             continue
         if PurePosixPath(clean_name).suffix.lower() == '.zip':
-            used_bytes += _expand_zip(clean_name, data, records, issues, max_files, max(0, max_bytes - used_bytes))
+            _expand_zip(clean_name, data, records, issues, allowance)
             continue
-        if len(records) >= max_files:
-            over_files += 1
-            if not first_over_file:
-                first_over_file = clean_name
+        if allowance.files <= 0:
+            skipped.setdefault(f'{max_files}-file limit', []).append(clean_name)
             continue
-        if used_bytes + len(data) > max_bytes:
-            over_bytes += 1
-            if not first_over_bytes:
-                first_over_bytes = clean_name
+        if len(data) > allowance.size:
+            skipped.setdefault('expanded upload size limit', []).append(clean_name)
             continue
-        used_bytes += len(data)
-        checked = _check_bytes(clean_name, data)
-        records.append(
-            {
-                'path': clean_name,
-                'name': PurePosixPath(clean_name).name,
-                'folder': _folder_of(clean_name),
-                'size': len(data),
-                'sha256': hashlib.sha256(data).hexdigest(),
-                'from_zip': None,
-                **checked,
-            }
-        )
-    if over_files:
-        extra = f' ({over_files} extra files skipped)' if over_files > 1 else ''
-        issues.append({'path': first_over_file, 'kind': 'limit', 'reason': f'Upload exceeds the {max_files}-file limit{extra}.'})
-    if over_bytes:
-        extra = f' ({over_bytes} extra files skipped)' if over_bytes > 1 else ''
-        issues.append({'path': first_over_bytes, 'kind': 'limit', 'reason': f'Upload exceeds the expanded upload size limit{extra}.'})
+        allowance.take(len(data))
+        records.append(_record(clean_name, len(data), None, hashlib.sha256(data).hexdigest(), _check_bytes(clean_name, data)))
+    for limit, names in skipped.items():
+        extra = f' ({len(names)} extra files skipped)' if len(names) > 1 else ''
+        issues.append({'path': names[0], 'kind': 'limit', 'reason': f'Upload exceeds the {limit}{extra}.'})
     return _summarise(records, issues)

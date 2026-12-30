@@ -18,9 +18,10 @@ import logging
 import shutil
 import threading
 import uuid
+from contextlib import suppress
 from pathlib import Path
 
-from . import cases, costs, feedback, preview
+from . import cases, costs, feedback, forget, preview
 from .cleaning import now
 
 log = logging.getLogger(__name__)
@@ -131,10 +132,10 @@ def start(store, playbook_id: str, reason: str, text: str | None = None, based_o
 
 def _clear_jobs(store, playbook_id: str) -> None:
     """Remove the hidden jobs of earlier checks of this playbook; their results are in the check records."""
-    for job in store.jobs():
-        if (job.get('replay') or {}).get('playbook') == playbook_id and job['status'] in ENDED:
-            shutil.rmtree(store.path(job['id']), ignore_errors=True)
-            store.delete(job['id'])
+    ended = [j['id'] for j in store.jobs() if (j.get('replay') or {}).get('playbook') == playbook_id and j['status'] in ENDED]
+    if ended:
+        with suppress(OSError):  # a file is open in another program: the job stays, and goes with the next check
+            forget.forget(store, ended)
 
 
 def _trim(store, playbook_id: str) -> None:

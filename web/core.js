@@ -123,10 +123,10 @@ export const state = {
   view: 'run', // run | playbooks | playbook | clients | client | settings | log
   playbook: '', // the playbook a new run will use
   book: null, // the playbook page that is open; see playbooks.js
-  books: {}, // each playbook opened in this visit, with any edit not yet saved
+  books: Object.create(null), // each playbook opened in this visit, with any edit not yet saved
   clients: [], // every client, with its latest version; see clients.js
   client: null, // the client page that is open
-  clientPages: {}, // each client opened in this visit, with any edit not yet saved
+  clientPages: Object.create(null), // each client opened in this visit, with any edit not yet saved
   runClient: '', // the client a new run follows, only ever one the person chose
   clientSuggestion: null, // the client the chosen files point to, offered beside the client box
   clientDecided: false, // the person took or turned down the suggestion
@@ -145,7 +145,7 @@ export const state = {
   activeComment: '', // the sent comment last opened from the chat or the list, as '1.2'
   showResolved: false, // the file panel lists the resolved comments too
   menu: null, // the dropdown open in the file panel: 'version', 'since' or 'more'
-  links: { key: '', found: {} }, // cells and files named in the agent's words, by text; see links.js
+  links: { key: '', found: Object.create(null) }, // cells and files named in the agent's words, by text; see links.js
   forgotten: new Set(), // remembered comments taken back out of the playbook in this visit
   config: null,
   job: null,
@@ -236,8 +236,9 @@ export const STATUS = {
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // An output's status: checked when it passed its checks, a draft before.
+// One holding a macro or a formula that acts by itself says so before it is opened (app/engine/active.py).
 export const outputStatus = (a) =>
-  a.status === 'validated' ? status('ok', 'Checked: passed its checks') : a.status === 'draft' ? status('warn', 'Draft: not yet passed its checks') : '';
+  a.acts ? status('warn', a.acts) : a.status === 'validated' ? status('ok', 'Checked: passed its checks') : a.status === 'draft' ? status('warn', 'Draft: not yet passed its checks') : '';
 
 export function jobTitle(job) {
   if (job.name) return job.name; // the name the person gave the run

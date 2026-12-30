@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import re
 import sqlite3
 import threading
@@ -21,6 +22,11 @@ class Store:
         self.root = root
         self._held, self._lock = {}, threading.Lock()  # tokens held for runs going now (hold)
         root.mkdir(parents=True, exist_ok=True)
+        if os.name != 'nt':  # everything in it is confidential: other accounts on this computer cannot enter
+            try:
+                root.chmod(0o700)
+            except OSError:  # not this account's folder to close, such as a mounted drive
+                logging.warning('Could not close the data folder %s to other accounts', root)
         self.db = root / 'jobs.db'
         with self.connect() as c:
             c.executescript("""
@@ -40,6 +46,7 @@ class Store:
         c = sqlite3.connect(self.db, timeout=15)
         try:
             c.execute('PRAGMA journal_mode=WAL')
+            c.execute('PRAGMA secure_delete=ON')  # what is deleted or replaced is wiped, not left in the file
             with c:
                 yield c
         finally:
@@ -171,6 +178,8 @@ class Store:
         with self.connect() as c:
             c.execute('DELETE FROM events WHERE job_id=?', (job_id,))
             c.execute('DELETE FROM jobs WHERE id=?', (job_id,))
+        with self.connect() as c:
+            c.execute('PRAGMA wal_checkpoint(TRUNCATE)')  # the write log holds the old contents until it is emptied
 
     def event(self, job_id, name, message, level='INFO', **details):
         event = clean(

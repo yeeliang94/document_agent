@@ -51,6 +51,8 @@ def bootstrap() -> None:
     if not env_file.exists():
         shutil.copyfile(ROOT / '.env.example', env_file)
         print('Created .env. Add your OpenAI key there to process documents.', flush=True)
+    if os.name != 'nt':
+        env_file.chmod(0o600)  # it holds the API key: for this account only
     args = [arg for arg in sys.argv[1:] if arg != '--bootstrap']
     command = [str(python), str(Path(__file__).resolve()), *args]
     if os.name == 'nt':
@@ -170,7 +172,19 @@ def main() -> int:
                 f'Cannot start on {host}:{port}: {exc}.{reason} Set DI_PORT in .env to another port.', file=sys.stderr
             )
             return 1
-    server = uvicorn.Server(uvicorn.Config('app.main:app', host=host, port=port, log_level='info', workers=1))
+    server = uvicorn.Server(
+        uvicorn.Config(
+            'app.main:app',
+            host=host,
+            port=port,
+            log_level='info',
+            workers=1,
+            server_header=False,
+            # Idle connections are refused before they use up the files this process may open (often 256).
+            limit_concurrency=150,
+            ws_max_size=1024**2,  # a piece of live audio is a few kilobytes
+        )
+    )
     stopped = threading.Event()
     became_ready = threading.Event()
 

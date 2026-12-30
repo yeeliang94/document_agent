@@ -89,7 +89,7 @@ export function deleteRun(id) {
   const job = listed(id);
   if (!job) return;
   if (inGroup('active', statusOf(job))) return toast(STILL_GOING);
-  dialog(`Delete "${jobTitle(job)}"?`, '<p>Its files, results and history are removed for good.</p>', 'delete', id, 'Delete run', 'danger');
+  dialog(`Delete "${jobTitle(job)}"?`, '<p>Its files, results and history are removed for good. Tests a playbook kept from its comments stay with the playbook.</p>', 'delete', id, 'Delete run', 'danger');
 }
 
 // Start over sets the current files aside (they are kept as a version first), so it asks before it does.

@@ -9,6 +9,7 @@ folder and file names; the app suggests and never attaches a client on its own.
 from __future__ import annotations
 
 import re
+import shutil
 
 from .versioned import Versioned
 
@@ -128,9 +129,13 @@ def follow(store, job_id: str, name: str) -> dict:
         runs = [r for r in j.get('past_runs') or [] if r.get('client') in (None, client['name'])]
         j.update(client=following, client_notes=client['text'], past_runs=runs)
 
-    store.mutate(job_id, attach)
+    before = store.get(job_id).get('past_runs') or []
+    job = store.mutate(job_id, attach)
     if not taken:
         return refused('This run already follows the notes of a client.')
+    for run in before:  # nor does it keep the copies it took of them
+        if run not in job['past_runs']:
+            shutil.rmtree(store.path(job_id) / 'past' / run['label'], ignore_errors=True)
     store.event(job_id, 'client.followed', f'Following the notes for {client["name"]}, as you answered',
                 type='job', client=client['id'], version=client['version'])  # fmt: skip
     reply = (

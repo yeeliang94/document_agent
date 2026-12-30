@@ -4,6 +4,17 @@
 // and the formatting adds only fixed tags, so nothing in the file can reach the page as HTML. Links show their
 // words only.
 
+// A longer line is not prose, and looking for formatting in it could hold the page up: it is shown as it is.
+const MAX_LINE = 2000;
+
+// A heading's words without the closing #s some files put after them.
+function headText(text) {
+  const words = text.trimEnd();
+  let end = words.length;
+  while (words[end - 1] === '#') end--;
+  return words.slice(0, end).trimEnd();
+}
+
 // The role of each line: { role, level, marker, text }, with `text` the part of the line that is shown.
 export function lineRoles(lines) {
   let fence = false;
@@ -15,7 +26,8 @@ export function lineRoles(lines) {
     if (fence) return { role: 'code', text: line };
     let m;
     if (/^\s*$/.test(line)) return { role: 'blank', text: '' };
-    if ((m = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) return { role: 'head', level: Math.min(m[1].length, 3), text: m[2] };
+    if (line.length > MAX_LINE) return { role: 'text', text: line };
+    if ((m = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line))) return { role: 'head', level: Math.min(m[1].length, 3), text: headText(m[2]) };
     if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) return { role: 'rule', text: '' };
     if ((m = /^(\s*)[-*+]\s+(?:\[([ xX])\]\s+)?(.*)$/.exec(line))) {
       const marker = m[2] ? (m[2] === ' ' ? '☐' : '☑') : '•';
@@ -31,7 +43,7 @@ export function lineRoles(lines) {
 // Bold, italic, inline code and link words, added to text that is already escaped (and may hold the find bar's
 // marks). `plain` skips it, for a search that holds the marks themselves, so a mark never splits a tag.
 export function inline(html, plain = false) {
-  if (plain) return html;
+  if (plain || html.length > MAX_LINE * 4) return html; // escaping makes a line longer
   return html
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*(?=\S)(.+?)\*\*|__(?=\S)(.+?)__/g, (_, a, b) => `<strong>${a ?? b}</strong>`)

@@ -4,20 +4,21 @@ import truststore
 truststore.inject_into_ssl()
 import asyncio
 import hashlib
-import hmac
 import json
+import logging
 import os
 import re
 import shutil
 import uuid
+import zipfile
 from contextlib import asynccontextmanager, suppress
 from pathlib import PurePosixPath
 from typing import Annotated, Literal
-from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, Path, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
@@ -30,6 +31,7 @@ from . import (
     cases,
     costs,
     feedback,
+    forget,
     intake,
     jobstatus,
     links,
@@ -37,27 +39,36 @@ from . import (
     plain_errors,
     preview,
     replay,
+    safe_json,
     tuning,
     voice,
     workspace,
+    zips,
 )
+from .cleaning import hide
 from .config import ROOT, Settings, settings
-from .engine import versions, warm
+from .engine import active, versions, warm
 from .engine.agent import UPLOAD_LIMIT
 from .engine.checks import DOCUMENT_MAP, normal_decision, read_map
 from .engine.rules import check_format_definition
 from .engine.runstore import lead_scripts, read_code
 from .engine.service import DAY_USED_UP
 from .files import add_file, add_zip, added_name, is_junk
+from .guard import Guard, Guarded, on_this_machine
 from .playbooks import MAX_NAME, MAX_TEXT, StaleVersion
 from .runtime import Runner
 from .skills import MAX_ZIP_BYTES
 from .store import Store, clean
 
+log = logging.getLogger(__name__)
+
 VERSION = '0.3.0'
 MAX_TEXT_CHARS = MAX_TEXT
 MAX_VERSION = 2**31
 MAX_ADDED_FILES = 10  # files sent with one message
+MAX_FORM_FIELDS = 50  # the text boxes of one form; no form has a dozen
+MAX_SEQ = 2**62  # an event number the database can hold
+MAX_VOICE_MESSAGE = 4 * 1024**2  # bytes in one message from the transcription service
 
 
 class TextInput(BaseModel):
@@ -78,6 +89,7 @@ def mark_duplicates(manifest):
 def create_app(settings_override: Settings | None = None):
     conf = settings_override or settings
     conf.validate()
+    hide(conf.api_key, conf.access_token)
     store = Store(conf.data_dir)
     playbooks = store.playbooks
     runner = Runner(store, conf)
@@ -89,36 +101,28 @@ def create_app(settings_override: Settings | None = None):
         await runner.close()
         await warm.close_all()  # sandboxes kept open for a follow-up
 
-    api = FastAPI(title='Document Intelligence', lifespan=lifespan)
+    class Route(APIRoute):
+        """Reads a form with the app's own limit on files: left alone, the web framework stops at 1,000."""
+
+        def get_route_handler(self):
+            handle = super().get_route_handler()
+
+            async def limited(request: Request):
+                if request.headers.get('content-type', '').lower().startswith('multipart/form-data'):
+                    await request.form(max_files=conf.max_files + 1, max_fields=MAX_FORM_FIELDS)  # +1: the template
+                return await handle(request)
+
+            return limited
+
+    # No pages describing the API: they are open to anyone and run scripts from another website.
+    api = FastAPI(title='Document Intelligence', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    api.router.route_class = Route
+    guard = Guard(conf)
+    api.add_middleware(Guarded, guard=guard)
     api.state.store = store
     api.state.runner = runner
     api.state.settings = conf
     api.state.voice_connect = ws_connect  # where the live voice relay opens its session; tests put a fake here
-
-    trusted_hosts = conf.trusted_hosts()
-    allowed_origins = {o.rstrip('/') for o in conf.allowed_origins}
-
-    def known_host(header: str) -> bool:
-        # A DNS-rebinding page sends its own name as Host, so reject unknown hosts.
-        try:
-            host = urlparse('//' + header).hostname or ''
-        except ValueError:
-            host = ''
-        return '*' in trusted_hosts or host in trusted_hosts
-
-    @api.middleware('http')
-    async def boundary(request: Request, call_next):
-        if not known_host(request.headers.get('host', '')):
-            return JSONResponse({'detail': 'Unknown host name. Add it to DI_ALLOWED_HOSTS.'}, 400)
-        if request.url.path.startswith('/api/'):
-            origin = (request.headers.get('origin') or '').rstrip('/')
-            if origin and origin != str(request.base_url).rstrip('/') and origin not in allowed_origins:
-                return JSONResponse({'detail': 'Cross-origin requests are not allowed.'}, 403)
-            if conf.access_token:
-                token = request.headers.get('authorization', '').removeprefix('Bearer ')
-                if not hmac.compare_digest(token.encode(), conf.access_token.encode()):
-                    return JSONResponse({'detail': 'Access token required.'}, 401)
-        return await call_next(request)
 
     @api.exception_handler(RequestValidationError)
     async def form_error(request: Request, error: RequestValidationError):
@@ -132,15 +136,16 @@ def create_app(settings_override: Settings | None = None):
             raise HTTPException(404, 'That run no longer exists.') from None
 
     @api.get('/health/readiness')
-    async def readiness():
-        return {
-            'app': 'document-intelligence',
-            'ready': True,
-            'openai_configured': bool(conf.api_key),
-            'version': VERSION,
-            'pid': os.getpid(),
-            'instance_id': hashlib.sha256(str(ROOT.resolve()).encode()).hexdigest()[:16],
-        }
+    async def readiness(request: Request):
+        found = {'app': 'document-intelligence', 'ready': True}
+        if on_this_machine(request.scope):  # for the launcher (scripts/start.py), and no one else's business
+            found |= {
+                'openai_configured': bool(conf.api_key),
+                'version': VERSION,
+                'pid': os.getpid(),
+                'instance_id': hashlib.sha256(str(ROOT.resolve()).encode()).hexdigest()[:16],
+            }
+        return found
 
     @api.get('/api/config')
     async def config():
@@ -206,9 +211,9 @@ def create_app(settings_override: Settings | None = None):
             kept = len(store.playbook_jobs(playbook_id))
             gone = playbook_call(lambda: playbooks.delete(playbook_id))
         # The hidden runs its last check of past corrections left behind go too: nothing can open them now.
-        for hidden in store.replay_jobs(playbook_id):
-            store.delete(hidden)
-            shutil.rmtree(store.path(hidden), ignore_errors=True)
+        if hidden := store.replay_jobs(playbook_id):
+            with suppress(OSError):  # the playbook is gone either way; a file of theirs is open in another program
+                forget.forget(store, hidden)
         return {**gone, 'runs_kept': kept}
 
     @api.patch('/api/playbooks/{playbook_id}')
@@ -313,7 +318,7 @@ def create_app(settings_override: Settings | None = None):
         playbook_call(lambda: playbooks.skills.remove(playbook_id, name))
 
     @api.get('/api/playbooks/{playbook_id}/events')
-    def playbook_events(playbook_id, after: int = Query(0, ge=0, le=2**62), recent: int = Query(0, ge=0, le=500)):
+    def playbook_events(playbook_id, after: int = Query(0, ge=0, le=MAX_SEQ), recent: int = Query(0, ge=0, le=500)):
         """The activity log from the start (after a sequence number), or with recent, its latest entries first."""
         if recent:
             return playbook_call(lambda: playbooks.recent(playbook_id, recent))
@@ -478,12 +483,22 @@ def create_app(settings_override: Settings | None = None):
             # Nothing usable was stored, so leave no empty failed run in history.
             shutil.rmtree(store.path(job_id), ignore_errors=True)
             store.delete(job_id)
-            raise HTTPException(400, clean(str(error))) from None
+            raise HTTPException(400, upload_problem(error)) from None
         finally:
             if template is not None:
                 await template.close()
             for f in files:
                 await f.close()
+
+    def upload_problem(error: Exception) -> str:
+        """Why an upload was refused. Only sentences written for the person are shown; anything else could name
+        folders of this computer, and goes to the server log."""
+        if isinstance(error, ValueError) and not isinstance(error, (UnicodeError, json.JSONDecodeError)):
+            return clean(str(error))
+        if isinstance(error, (zipfile.BadZipFile, KeyError, json.JSONDecodeError, UnicodeError)):
+            return 'A ZIP, template or format in the upload is damaged and cannot be opened.'
+        log.error('An upload could not be kept', exc_info=error)
+        return 'The upload could not be kept. Check that the files open and their names are not very long, then try again.'
 
     async def save_uploads(root, template, files):
         """Write the template and source files (expanding ZIPs) into the job folder; returns the manifest."""
@@ -502,9 +517,10 @@ def create_app(settings_override: Settings | None = None):
                 raise ValueError('Empty file: ' + (name or 'unnamed'))
             if role == 'inputs' and name.lower().endswith('.zip'):
                 stored = sum(entry['size'] for entry in manifest)
-                add_zip(root, name, data, manifest, conf.max_files, limit - stored)
+                room = zips.Allowance(conf.max_files - len(manifest), limit - stored)
+                await asyncio.to_thread(add_zip, root, name, data, manifest, room)
             else:
-                add_file(root, role, name or 'unnamed', data, manifest)
+                await asyncio.to_thread(add_file, root, role, name or 'unnamed', data, manifest)
             if len(manifest) > conf.max_files or sum(entry['size'] for entry in manifest) > limit:
                 raise ValueError('Expanded submission exceeds configured file or size limits')
         if not any(entry['role'] == 'inputs' for entry in manifest):
@@ -513,9 +529,9 @@ def create_app(settings_override: Settings | None = None):
         if template is not None:
             definition = root / manifest[0]['path']
             if definition.suffix.lower() == '.json':
-                check_format_definition(json.loads(definition.read_text(encoding='utf-8-sig')))
+                check_format_definition(safe_json.load(definition))
             else:
-                books.read_only(definition).close()
+                (await asyncio.to_thread(books.read_only, definition)).close()
         return manifest
 
     def job_view(found):
@@ -586,12 +602,14 @@ def create_app(settings_override: Settings | None = None):
 
     @api.delete('/api/jobs/{job_id}', status_code=204)
     def job_delete(job_id):
-        """Remove a run for good: its record, its events and its folder. A run that is going is refused."""
+        """Remove a run for good (app/forget.py). A run that is going is refused."""
         j = get(job_id)
         if j['status'] in jobstatus.ACTIVE or runner.is_running(job_id):
             raise HTTPException(409, 'This run is still going. Stop it before you delete it.')
-        store.delete(job_id)
-        shutil.rmtree(store.path(job_id), ignore_errors=True)
+        try:
+            forget.forget(store, [job_id])
+        except OSError:
+            raise HTTPException(409, 'A file of this run is open in another program. Close it, then delete the run again.') from None
 
     @api.post('/api/jobs/{job_id}/start')
     @api.post('/api/jobs/{job_id}/resume')
@@ -840,7 +858,7 @@ def create_app(settings_override: Settings | None = None):
             raise HTTPException(409, plain_errors.sentence(error)) from None
         # The plan described the work after that version too, which was set aside: the agent writes a new one.
         store.update(job_id, resume_from=version, start_over=None, error=None, plan=None, rules_held=None,
-                     artifacts=runner.engine.artifacts(job_id, False))  # fmt: skip
+                     artifacts=await asyncio.to_thread(runner.engine.artifacts, job_id, False))  # fmt: skip
         store.event(job_id, 'user.continue_from', f'Continuing from version {number}: {version["description"]}',
                     type='user', version=number)  # fmt: skip
         await runner.enqueue(job_id)
@@ -1093,7 +1111,7 @@ def create_app(settings_override: Settings | None = None):
         ]
         kind = ''
         try:
-            top = json.loads((outputs / DOCUMENT_MAP).read_text(encoding='utf-8'))
+            top = safe_json.load(outputs / DOCUMENT_MAP)
             kind = (map_names(top.get('item_kind')) or [''])[0] if isinstance(top, dict) else ''
         except (OSError, ValueError):
             pass
@@ -1110,8 +1128,8 @@ def create_app(settings_override: Settings | None = None):
     @api.get('/api/jobs/{job_id}/events')
     def events(
         job_id,
-        after: int = 0,
-        before: int | None = None,
+        after: int = Query(0, ge=0, le=MAX_SEQ),
+        before: int | None = Query(None, ge=0, le=MAX_SEQ),
         limit: int = Query(500, ge=1, le=500),
     ):
         get(job_id)
@@ -1185,9 +1203,13 @@ def create_app(settings_override: Settings | None = None):
     ):
         paths = [f['path'] for f in get(job_id)['files']]
         try:
-            return preview.preview(
+            shown = preview.preview(
                 store.path(job_id), path, sheet, paths, version, start_row=start_row, max_rows=max_rows
             )
+            if path.startswith('outputs/'):  # about the very file on show, an older version's included
+                template = runner.engine.template(job_id, path.removeprefix('outputs/'))
+                shown['acts'] = active.warning(preview.any_file(store.path(job_id), path, version), template)
+            return shown
         except (FileNotFoundError, ValueError) as error:
             raise job_file_error(error) from None
 
@@ -1236,7 +1258,7 @@ def create_app(settings_override: Settings | None = None):
             raise job_file_error(error) from None
         except Exception as error:
             raise HTTPException(422, clean(f'This page cannot be shown: {error}')) from None
-        return Response(image, media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
+        return Response(image, media_type='image/png')
 
     @api.get('/api/jobs/{job_id}/file')
     def file_download(job_id, path: str, version: int | None = None):
@@ -1248,21 +1270,11 @@ def create_app(settings_override: Settings | None = None):
         return FileResponse(found, filename=found.name)
 
     # --- Voice: speak instead of type (app/voice.py) ---------------------------------------------------------
-    # The HTTP boundary above does not see WebSockets, so the live route checks host, origin and token itself.
-    # A browser cannot add headers to a WebSocket, so the access token comes in the first message, not the address.
-
-    def same_origin(ws: WebSocket) -> bool:
-        origin = (ws.headers.get('origin') or '').rstrip('/')
-        if origin in allowed_origins:
-            return True
-        parts = urlparse(origin)
-        return parts.scheme in ('http', 'https') and parts.netloc == ws.headers.get('host', '')
+    # A browser cannot add headers to a WebSocket, so the access token comes in the first message, not the address, and
+    # the live route asks for it itself. The guard has checked the rest.
 
     @api.websocket('/api/voice/live')
     async def voice_live(ws: WebSocket):
-        if not known_host(ws.headers.get('host', '')) or not same_origin(ws):
-            await ws.close(code=1008)
-            return
         await ws.accept()
 
         async def refuse(message: str, action: str = ''):
@@ -1273,9 +1285,9 @@ def create_app(settings_override: Settings | None = None):
         try:
             first = json.loads(await asyncio.wait_for(ws.receive_text(), 10))
             token = str(first.get('token') or '') if isinstance(first, dict) else ''
-        except (TimeoutError, ValueError, KeyError, WebSocketDisconnect):
+        except (TimeoutError, ValueError, KeyError, RecursionError, WebSocketDisconnect):
             return await refuse('The voice connection did not start properly. Try again.', 'retry')
-        if conf.access_token and not hmac.compare_digest(token.encode(), conf.access_token.encode()):
+        if not await guard.right_token(ws.scope, token):
             return await refuse('Access token required.')
         if not conf.api_key:
             return await refuse('Add OPENAI_API_KEY to .env and restart the application.')
@@ -1290,7 +1302,7 @@ def create_app(settings_override: Settings | None = None):
                 voice.live_url(conf.base_url),
                 additional_headers=voice.headers(conf.api_key, values['litellm_provider']),
                 open_timeout=10,
-                max_size=None,
+                max_size=MAX_VOICE_MESSAGE,
             ) as upstream:
                 await upstream.send(json.dumps(voice.session_update(values['voice_live_model'])))
                 await ws.send_json({'type': 'ready'})
@@ -1330,7 +1342,8 @@ def create_app(settings_override: Settings | None = None):
         minutes = values['voice_max_minutes']
         # A browser recording is compressed far below this: 16-bit audio at 24 kHz, for the longest recording set.
         limit = min(voice.FILE_LIMIT_BYTES, minutes * 60 * voice.BYTES_PER_SECOND)
-        if int(request.headers.get('content-length') or 0) > limit:
+        stated = request.headers.get('content-length', '')
+        if stated.isdecimal() and int(stated) > limit:
             raise HTTPException(413, voice.too_long_message(minutes))
         data = bytearray()
         async for chunk in request.stream():
