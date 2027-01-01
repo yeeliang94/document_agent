@@ -17,9 +17,18 @@ concurrency:
 
 jobs:
   tests:
-    name: Tests and code checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Tests and code checks
+            os: ubuntu-24.04
+          # The app also runs on Windows, where files held open, paths and text encodings behave differently.
+          - name: Tests and code checks on Windows
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

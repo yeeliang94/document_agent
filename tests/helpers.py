@@ -3,9 +3,21 @@
 import io
 import time
 
+import pytest
 from openpyxl import Workbook
 
 LOCAL = 'http://127.0.0.1'
+NO_LINK_RIGHT = 1314  # Windows: this account may not create links
+
+
+def make_link(path, target, folder=False):
+    """Create a link, or skip the test on a Windows account that is not allowed to."""
+    try:
+        path.symlink_to(target, target_is_directory=folder)
+    except OSError as error:
+        if getattr(error, 'winerror', None) != NO_LINK_RIGHT:
+            raise
+        pytest.skip('this Windows account may not create links (turn on Developer Mode to run this test)')
 
 
 def workbook_bytes():

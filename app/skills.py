@@ -18,6 +18,7 @@ import io
 import re
 import shutil
 import threading
+import time
 import unicodedata
 import uuid
 import zipfile
@@ -165,6 +166,35 @@ def programs(paths) -> list[str]:
     return sorted(p for p in paths if Path(p).suffix.lower() in PROGRAM_TYPES)
 
 
+TIDY_WAITS = (0.25, 0.5, 1)  # seconds between tries at clearing old files another program holds open
+
+
+def _aside(folder: Path) -> Path:
+    """A name beside an upload's folder for the copy that is on its way out."""
+    return folder.with_name(f'.old-{uuid.uuid4().hex}')
+
+
+def _sweep(home: Path, keep: str) -> str:
+    """Delete everything in a skill's folder but keep, and the folder too when keep is empty. Returns the kind of
+    error when something is left, else ''. A folder is moved aside before it is deleted: on Windows that fails while
+    any file in it is open, so none is left half deleted under its own name."""
+    problem = ''
+    try:
+        for old in [p for p in home.iterdir() if p.name != keep]:
+            try:
+                if old.is_dir() and not old.is_symlink():
+                    shutil.rmtree(old.rename(_aside(old)))
+                else:  # not ours: Finder and Windows leave small files of their own
+                    old.unlink()
+            except OSError as error:
+                problem = type(error).__name__
+        if not keep and not problem:
+            home.rmdir()
+    except OSError as error:
+        problem = type(error).__name__
+    return problem
+
+
 FIELDS = ('name', 'description', 'enabled', 'sha256', 'files', 'bytes', 'added_at', 'programs')
 
 
@@ -173,7 +203,7 @@ class Skills:
 
     def __init__(self, playbooks, root: Path):
         self.playbooks, self.connect, self.root = playbooks, playbooks.connect, root / 'playbooks'
-        # One writer or copier at a time, so a folder is never removed while a job is copying it.
+        # One writer, copier or reader at a time, so a folder is never removed while its files are being read.
         self.lock = threading.Lock()
         with self.connect() as c:
             c.execute(
@@ -212,6 +242,11 @@ class Skills:
 
     def get(self, playbook_id: str, name: str) -> dict:
         """One skill with the text of SKILL.md and the paths of its files."""
+        with self.lock:
+            return self._read(playbook_id, name)
+
+    def _read(self, playbook_id: str, name: str) -> dict:
+        """What get returns, for a caller that holds the lock."""
         self.folder(playbook_id, name)
         with self.connect() as c:
             skill = self._row(c, playbook_id, name)
@@ -272,14 +307,15 @@ class Skills:
                         files=len(skill['files']), bytes=size, file=filename, programs=skill['programs'],
                         switched_off_for_review=review,
                     )  # fmt: skip
-                self._tidy(home, skill['sha256'])
+                shown = self._read(playbook_id, skill['name'])  # before the next upload can replace it
+            self._tidy(playbook_id, skill['name'])
         except SkillRefused as refusal:
             self.playbooks.event(
                 playbook_id, 'skill.refused', f'Refused {filename or "an upload"}: {refusal}', 'WARN', file=filename,
                 reason=str(refusal), bytes=len(data),
             )  # fmt: skip
             raise
-        return {**self.get(playbook_id, skill['name']), 'review': review}
+        return {**shown, 'review': review}
 
     def _code(self, playbook_id: str, row: dict | None) -> dict[str, bytes]:
         """The programs of the upload a skill's row names, {path: bytes}; empty when there is no such skill."""
@@ -292,28 +328,50 @@ class Skills:
     @staticmethod
     def _write(folder: Path, files: dict) -> None:
         """Store one upload under its fingerprint: built beside the target, then moved in whole. The same contents
-        uploaded again are already there and are left as they are."""
+        uploaded again are already there and are left as they are, unless a file is missing or changed."""
         if folder.exists():
-            return
+            held = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob('*') if p.is_file()}
+            if fingerprint(held) == folder.name:
+                return
         incoming = folder.with_name(f'.incoming-{uuid.uuid4().hex}')
         try:
             for path, content in files.items():
                 target = incoming / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
-            incoming.rename(folder)
+            damaged = _aside(folder) if folder.exists() else None  # deleted by _tidy, once the upload is stored
+            if damaged:
+                folder.rename(damaged)
+            try:
+                incoming.rename(folder)
+            except OSError:
+                if damaged:
+                    damaged.rename(folder)
+                raise
         finally:
             shutil.rmtree(incoming, ignore_errors=True)
 
-    @staticmethod
-    def _tidy(home: Path, keep: str = '') -> None:
-        """Remove the uploads of a skill that its row no longer names (all of them when keep is empty)."""
-        if home.is_dir():
-            for old in home.iterdir():
-                if old.name != keep:
-                    shutil.rmtree(old, ignore_errors=True)
-            if not keep:
-                shutil.rmtree(home, ignore_errors=True)
+    def _tidy(self, playbook_id: str, name: str) -> None:
+        """Remove the uploads of a skill that its row no longer names (all of them when it has no row). One that
+        another program holds open is logged and left; the next upload of the skill tries it again. Called without
+        the lock, which is let go between tries so that nobody else waits; the row is read afresh each time."""
+        home = self.folder(playbook_id, name)
+        for wait in (0, *TIDY_WAITS):
+            time.sleep(wait)
+            with self.lock:
+                if not home.is_dir():
+                    return
+                with self.connect() as c:
+                    row = c.execute(
+                        'SELECT sha256 FROM playbook_skills WHERE playbook_id=? AND name=?', (playbook_id, name)
+                    ).fetchone()
+                problem = _sweep(home, row[0] if row else '')
+            if not problem:
+                return
+        self.playbooks.event(
+            playbook_id, 'skill.cleanup_failed', f'Old files of skill {name} could not be removed yet', 'WARN',
+            skill=name, reason=problem,
+        )  # fmt: skip
 
     def enable(self, playbook_id: str, name: str, enabled: bool) -> dict:
         with self.connect() as c:
@@ -337,7 +395,7 @@ class Skills:
                 self.playbooks._log(
                     c, playbook_id, 'skill.removed', f'Removed skill {name}', skill=name, sha256=before['sha256']
                 )
-            self._tidy(self.folder(playbook_id, name))
+        self._tidy(playbook_id, name)
 
     def copy(self, source_id: str, target_id: str) -> None:
         """Give a playbook that was copied from another the same skills, with their on/off settings."""

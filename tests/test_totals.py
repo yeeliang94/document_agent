@@ -162,6 +162,8 @@ def test_every_read_only_workbook_is_read_through_the_helper_that_closes_its_fil
 
     app = Path(__file__).parent.parent / 'app'
     direct = [
-        str(p.relative_to(app)) for p in app.rglob('*.py') if p.name != 'books.py' and 'read_only=True' in p.read_text()
+        str(p.relative_to(app))
+        for p in app.rglob('*.py')
+        if p.name != 'books.py' and 'read_only=True' in p.read_text(encoding='utf-8')
     ]
     assert direct == []  # use books.read_only: a direct load can hold the file open and lock the outputs on Windows
