@@ -414,6 +414,19 @@ def test_uploading_a_skill_again_repairs_files_that_went_missing(tmp_path):
     assert [p.name for p in home.iterdir()] == [added['sha256']]
 
 
+@pytest.mark.parametrize('damage', ['changed', 'missing'])
+def test_a_repaired_program_is_switched_off_until_it_has_been_read(tmp_path, damage):
+    skills = Store(tmp_path).playbooks.skills
+    data = skill_zip(**{'scripts/pay.py': PROGRAM})
+    added = skills.add('payroll', data)
+    skills.enable('payroll', 'payroll-proration', True)
+    assert skills.add('payroll', data)['enabled'] is True  # nothing changed: it stays on
+    program = tmp_path / 'playbooks/payroll/skills/payroll-proration' / added['sha256'] / 'scripts' / 'pay.py'
+    program.write_text('X = 2\n', encoding='utf-8') if damage == 'changed' else program.unlink()
+    again = skills.add('payroll', data)
+    assert (again['enabled'], again['review']) == (False, True) and again['code'][0]['text'] == PROGRAM
+
+
 def test_a_repair_that_fails_leaves_what_was_there(tmp_path, monkeypatch):
     skills = Store(tmp_path).playbooks.skills
     data = skill_zip(**{'reference/rates.csv': 'a,b\n'})

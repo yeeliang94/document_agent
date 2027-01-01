@@ -271,7 +271,10 @@ class Skills:
             size = sum(len(content) for content in skill['files'].values())
             with self.lock:
                 home = self.folder(playbook_id, skill['name'])
+                with self.connect() as c:
+                    row = next(iter(self._rows(c, playbook_id, skill['name'])), None)
                 try:
+                    readable = self._code(playbook_id, row)  # what the user could read until now; _write may repair it
                     self._write(home / skill['sha256'], skill['files'])
                 except OSError:
                     raise SkillRefused('The files in the ZIP could not be stored') from None
@@ -282,7 +285,7 @@ class Skills:
                     if not before and len(held) >= MAX_SKILLS:
                         raise SkillRefused(f'This playbook already has {MAX_SKILLS} skills')
                     code = {p: skill['files'][p] for p in skill['programs']}
-                    review = bool(code) and code != self._code(playbook_id, before)
+                    review = bool(code) and code != readable
                     c.execute(
                         'INSERT INTO playbook_skills VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(playbook_id, name) DO '
                         'UPDATE SET description=excluded.description, sha256=excluded.sha256, files=excluded.files, '
