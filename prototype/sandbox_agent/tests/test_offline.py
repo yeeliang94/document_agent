@@ -1782,7 +1782,7 @@ def test_the_clock_stops_while_a_question_waits_for_the_user(tmp_path):
             job.clock = clock
             before = clock.when()
             answer = await engine.ask(job, 'Which start date?')
-            assert clock.when() >= before + 0.3  # pushed back by the wait
+            assert clock.when() >= before + 0.25  # pushed back by the wait; Windows counts in steps of 0.016 s
             return answer
 
     assert asyncio.run(go()) == 'Use 17 November.' and job.waits == 0
