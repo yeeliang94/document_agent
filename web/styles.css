@@ -4661,8 +4661,10 @@ button.chip:hover {
 }
 .picked-foot {
   display: flex;
+  flex-wrap: wrap; /* in a narrow column the buttons drop to a second line, on the same right edge */
+  justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   padding: 8px 8px 0;
   color: var(--muted);
 }
@@ -5730,4 +5732,68 @@ dialog,
     border-left: 0;
     border-top: 1px solid var(--edge);
   }
+}
+
+/* The guided tour (tour.js): the offer under its button on New run, and the tour itself, which covers the window with
+   an example screen, dims and blurs all but one part, and explains that part on a card. */
+.tour-offer {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+}
+.tour-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tour-words h2 {
+  white-space: normal;
+}
+.tour-words p {
+  text-wrap: pretty;
+}
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.tour-foot .count {
+  margin-right: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tour-foot [hidden] {
+  display: none; /* .btn sets its own display */
+}
+dialog.tour {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--bg);
+  overflow: hidden;
+}
+.tour-screen {
+  isolation: isolate; /* the example's own menus and pins stay under the shade */
+}
+.tour-veil {
+  position: fixed;
+  inset: 0;
+  background: rgba(24, 24, 27, 0.3); /* the shade of a dialog's backdrop */
+  backdrop-filter: blur(2px); /* the rest steps back but can still be recognised */
+  pointer-events: none;
+}
+.tour-ring {
+  position: fixed;
+  outline: 2px solid transparent; /* seen only in high-contrast mode, where the shade may not show */
+  border-radius: 6px;
+  pointer-events: none;
+}
+/* From one step to the next the light and the card travel together, slowly enough to follow. */
+dialog.tour.travels :is(.tour-veil, .tour-ring, .tour-card) {
+  transition: 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  transition-property: clip-path, top, left, width, height;
 }

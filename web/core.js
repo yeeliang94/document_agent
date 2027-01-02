@@ -119,7 +119,8 @@ export function keepPlanOpen(open) {
   }
 }
 
-export const state = {
+// The state as a new visit starts with. The guided tour draws its example from one of its own (tour.js lend).
+export const freshState = () => ({
   view: 'run', // run | playbooks | playbook | clients | client | settings | log
   playbook: '', // the playbook a new run will use
   book: null, // the playbook page that is open; see playbooks.js
@@ -145,7 +146,7 @@ export const state = {
   activeComment: '', // the sent comment last opened from the chat or the list, as '1.2'
   showResolved: false, // the file panel lists the resolved comments too
   menu: null, // the dropdown open in the file panel: 'version', 'since' or 'more'
-  links: { key: '', found: {} }, // cells and files named in the agent's words, by text; see links.js
+  links: { key: '', found: {}, wanted: new Set() }, // cells and files named in the agent's words, by text; see links.js
   forgotten: new Set(), // remembered comments taken back out of the playbook in this visit
   config: null,
   job: null,
@@ -199,17 +200,23 @@ export const state = {
   showFiles: false,
   filter: 'all',
   search: '',
+  tourOffer: false, // New run offers the guided tour: until it is taken or turned down in this browser; see tour.js
   busy: false,
   polling: false,
   loading: false,
   connectionError: '',
   notice: '',
+  // What is being recorded (active: started or listened to, one at a time) and the recordings that were stopped and wait
+  // for their final words; see voice.js.
+  voice: { active: null, settling: new Set() },
+  voiceNote: null, // a problem with speaking, said beside its box; see voice.js
   token: sessionStorage.getItem('di-token') || '',
   settings: null,
   settingsDraft: null,
   settingsError: '',
   settingsErrors: {}, // a refused value's sentence, by setting, shown beside its field
-};
+});
+export const state = freshState();
 
 // --- Derived state ---------------------------------------------------------
 

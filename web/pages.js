@@ -226,6 +226,17 @@ function startPanel() {
   </aside>`;
 }
 
+// The button that starts the guided tour, with a one-time offer under it (tour.js). It waits for the server's settings,
+// which the example's screens are drawn with.
+function tourButton() {
+  if (!state.config) return '';
+  const offer = state.tourOffer
+    ? `<div class="pop tour-offer" role="group" aria-labelledby="tour-offer-title"><div class="tour-words"><h2 id="tour-offer-title">See how a run works</h2><p>Seven short steps with example files. Nothing is sent to the agent.</p></div>
+        <div class="tour-foot"><button class="btn quiet small" data-tour="decline">Not now</button><button class="btn primary small" data-tour="start">Start tour</button></div></div>`
+    : '';
+  return `<div class="menu-wrap"><button class="btn text" id="tour-open" data-tour="start">Take the tour</button>${offer}</div>`;
+}
+
 export function setupPage() {
   const optionalRow = (label, control) => row(label, control, optional());
   const goal = part(
@@ -246,7 +257,7 @@ export function setupPage() {
     `<button class="btn text small" data-book="${esc(currentPlaybook()?.id || '')}">Open playbook</button>`,
   );
   return `<div class="page"><div class="setup">
-    <div class="page-head"><h1>New run</h1></div>
+    <div class="page-head"><h1>New run</h1>${tourButton()}</div>
     <div class="setup-grid">${goal}${filesPart()}${book}${outputPart()}${startPanel()}</div>
   </div></div>`;
 }
