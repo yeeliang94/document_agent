@@ -109,11 +109,13 @@ export function regions(step) {
   });
 }
 
-const ARRIVED = 600; // ms: a step's short example begins once the light has reached its part (0.5s, styles.css dialog.tour)
+const AWAY = 250; // ms the light takes to fade out, and
+const ARRIVED = 400; // ms until a step's short example begins, once the light is back (0.35s); both follow styles.css dialog.tour
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fade = (el) => calm() || el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
 
-let at = 0;
+let at = 0; // the step asked for
+let lit = STEPS[0]; // the one on screen: the last one, while its light fades out
 let shown = ''; // which example is on screen: 'setup', or the status of its run
 let screen = null; // the shadow root the example is drawn in, while the tour is open
 let timers = [];
@@ -150,9 +152,9 @@ function partOf(step) {
 // The card goes beside the part it is about, else under or over it, and always inside the window.
 function place() {
   const card = $('#tour .tour-card');
-  const part = partOf(STEPS[at]);
+  const part = partOf(lit);
   if (!card || !part) return;
-  const pad = STEPS[at].pad || 0;
+  const pad = lit.pad || 0;
   const { x, y, width, height } = part.getBoundingClientRect();
   const box = new DOMRect(x - pad, y - pad, width + pad * 2, height + pad * 2);
   const [w, h, gap, edge] = [card.offsetWidth, card.offsetHeight, 16, 8];
@@ -168,17 +170,14 @@ function place() {
   ring.top = `${box.top}px`;
   ring.width = `${box.width}px`;
   ring.height = `${box.height}px`;
-  // The veil is everything but the part: a sheet the size of the window, with a hole that has the ring's 6px corners.
-  // No larger: Chrome draws a far bigger sheet without its hole.
-  const [across, down] = [box.width - 12, box.height - 12];
-  $('#tour .tour-veil').style.clipPath = `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0ZM${box.left + 6} ${box.top}h${across}a6 6 0 0 1 6 6v${down}a6 6 0 0 1 -6 6h${-across}a6 6 0 0 1 -6 -6v${-down}a6 6 0 0 1 6 -6Z")`;
+  // The part's shape, which the veil leaves out as far as the light is on (styles.css).
+  const shape = `<svg xmlns="http://www.w3.org/2000/svg" width="${innerWidth}" height="${innerHeight}"><rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="6"/></svg>`;
+  $('#tour .tour-veil').style.setProperty('--part', `url("data:image/svg+xml,${encodeURIComponent(shape)}")`);
 }
 
-// The part is brought into view first: the example cannot be scrolled by hand. The light travels to the next step's part,
-// but keeps up with a window being resized.
-function light(travel) {
-  $('#tour').classList.toggle('travels', travel);
-  partOf(STEPS[at]).scrollIntoView({ block: 'nearest' });
+// The part is brought into view first: the example cannot be scrolled by hand.
+function light() {
+  partOf(lit).scrollIntoView({ block: 'nearest' });
   place();
 }
 
@@ -190,11 +189,19 @@ function beat() {
   for (const el of screen.querySelectorAll('[data-since]')) el.textContent = duration(Date.now() - new Date(el.dataset.since).getTime());
 }
 
-// `button` is the one the focus goes to, so a press can be repeated from the keyboard.
+// The light and the card fade out where they are, then in at the next step's part. Pressed again meanwhile, they come
+// back at the last step asked for. `button` is the one the focus goes to, so a press can be repeated from the keyboard.
 function show(n, button = 'next') {
   stopPlay();
   at = n;
-  const step = STEPS[n];
+  if (calm()) return drawStep(button);
+  $('#tour').classList.add('away');
+  later(() => drawStep(button), AWAY);
+}
+
+function drawStep(button) {
+  const n = at;
+  const step = (lit = STEPS[n]);
   for (const [selector, html] of Object.entries(regions(step))) screen.querySelector(selector).innerHTML = html;
   beat();
   const example = step.example().job?.status || 'setup';
@@ -209,8 +216,8 @@ function show(n, button = 'next') {
   $('#tour [data-tour="close"]').hidden = last;
   $('#tour [data-tour="back"]').hidden = n === 0;
   $('#tour [data-tour="next"]').textContent = last ? 'Finish' : 'Next';
-  light(true);
-  fade($('#tour .tour-words'));
+  light();
+  $('#tour').classList.remove('away');
   $(`#tour [data-tour="${n ? button : 'next'}"]`).focus();
   if (step.play && !calm()) step.play(screen);
 }
@@ -241,7 +248,8 @@ async function start() {
   }
   box.showModal();
   shown = '';
-  show(0);
+  at = 0;
+  drawStep('next');
   fade($('#tour .tour-veil'));
 }
 
@@ -272,9 +280,9 @@ export async function tourClick(does, draw) {
     draw();
     if (does === 'start') await start();
     else $('#tour-open')?.focus();
-  } else if (does === 'back') show(at - 1, 'back');
+  } else if (does === 'back') show(Math.max(0, at - 1), 'back');
   else if (does === 'next' && at < STEPS.length - 1) show(at + 1);
-  else $('#tour').close();
+  else if (does === 'close' || lit === STEPS[at]) $('#tour').close(); // Finish, once the last step has been shown
 }
 
 // Closed by Finish, Skip or Esc: back on New run, on the button that opens the tour again.
@@ -284,6 +292,7 @@ export function initTour() {
     stopPlay();
     screen = null;
     box.innerHTML = '';
+    box.classList.remove('away');
     $('#tour-open')?.focus();
   });
   // A key pressed on the tour is the tour's alone: the page under it has keys of its own, such as a number that answers
@@ -297,7 +306,7 @@ export function initTour() {
   });
   // A held Enter presses once: it would run on through the steps, or start the tour again from the button it closes on.
   document.addEventListener('keydown', (e) => e.repeat && e.key === 'Enter' && e.target.closest?.('[data-tour]') && e.preventDefault(), true);
-  addEventListener('resize', () => box.open && light(false)); // not while it is still opening, with nothing drawn
+  addEventListener('resize', () => box.open && light()); // not while it is still opening, with nothing drawn
   addEventListener('popstate', () => (box.open ? box.close() : (screen = null)));
   setInterval(beat, 1000);
 }

@@ -5784,7 +5784,18 @@ dialog.tour {
   inset: 0;
   background: rgba(24, 24, 27, 0.3); /* the shade of a dialog's backdrop */
   backdrop-filter: blur(2px); /* the rest steps back but can still be recognised */
+  /* All of it, less the part a step is about (--part, tour.js) as far as its light is on. One sheet, so no edge shows
+     while the light fades. */
+  --lit: 1;
+  mask-image: linear-gradient(#000 0 0), linear-gradient(rgb(0 0 0 / var(--lit)) 0 0), var(--part);
+  mask-composite: exclude, intersect;
+  transition: --lit 0.35s ease-out;
   pointer-events: none;
+}
+@property --lit {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
 }
 .tour-ring {
   position: fixed;
@@ -5792,8 +5803,21 @@ dialog.tour {
   border-radius: 6px;
   pointer-events: none;
 }
-/* From one step to the next the light and the card travel together, slowly enough to follow. */
-dialog.tour.travels :is(.tour-veil, .tour-ring, .tour-card) {
-  transition: 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-  transition-property: clip-path, top, left, width, height;
+/* From one step to the next the light fades out and in again, and the card with it: nothing slides across the screen. */
+.tour-card {
+  transition: opacity 0.35s ease-out;
+}
+@starting-style {
+  .tour-card {
+    opacity: 0; /* it fades in as the tour opens, too */
+  }
+}
+.away .tour-veil {
+  --lit: 0;
+}
+.away .tour-card {
+  opacity: 0;
+}
+.away :is(.tour-veil, .tour-card) {
+  transition-duration: 0.25s;
 }
