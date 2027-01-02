@@ -921,6 +921,7 @@ class SandboxEngine:
         }
         final = {}
         store.add_spend(spent['input_tokens'] + spent['output_tokens'])
+        store.release(job_id)  # its share of the day is now in the spend; held any longer, it would count twice
 
         def apply(job):
             # What each run of this job took, so the job's whole time and usage can be shown, not only the last run's.

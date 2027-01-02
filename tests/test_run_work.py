@@ -395,6 +395,7 @@ console.log(JSON.stringify([
     assert json.loads(out.stdout) == ['reading', 'filling', 'checking', 'checking', 'filling']
 
 
+@pytest.mark.skipif(shutil.which('node') is None, reason='needs Node.js to run the screen code')
 def test_the_plan_folds_to_the_step_going_on_now_and_opens_in_full_on_the_header():
     """Folded (the start, on every screen) the plan shows only the step the agent is on; a run that is not going folds
     to the count alone; opened, every step. The choice is kept in the browser for later runs."""

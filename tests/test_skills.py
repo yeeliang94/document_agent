@@ -1,15 +1,18 @@
 """Skills: checking an uploaded ZIP, storing it per playbook, and the copy each job takes."""
 
 import io
+import os
 import shutil
 import sqlite3
 import stat
 import threading
 import zipfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app import skills as skills_module
 from app.config import Settings
 from app.main import create_app
 from app.skills import MAX_FILES, MAX_SKILLS, MAX_ZIP_BYTES, SkillRefused, read_skill_zip
@@ -139,6 +142,8 @@ def test_a_good_zip_is_read_flat_or_from_inside_one_folder():
         (skill_zip({'SKILL.md': '---\nname: no-description\n---\n'}), 'one-line description'),
         (named('long', 'x' * 1025), 'longer than'),
     ],
+    # Without this pytest names each test after the whole ZIP, which is longer than Windows allows.
+    ids=lambda value: value if isinstance(value, str) else 'zip',
 )
 def test_a_bad_zip_is_refused_with_its_reason(data, reason):
     with pytest.raises(SkillRefused, match=reason):
@@ -335,6 +340,133 @@ def test_many_uploads_of_one_skill_at_once_leave_the_record_matching_the_files(t
     copied = skills.copy_to_job('payroll', tmp_path / 'job-skills')
     assert copied[0]['sha256'] == kept['sha256']
     assert (tmp_path / 'job-skills' / 'payroll-proration' / 'SKILL.md').read_text() == kept['text']
+
+
+def test_an_upload_is_read_back_before_another_can_replace_it(tmp_path, monkeypatch):
+    skills = Store(tmp_path).playbooks.skills
+    read, held = skills._read, []
+    monkeypatch.setattr(skills, '_read', lambda *args: held.append(skills.lock.locked()) or read(*args))
+    skills.add('payroll', skill_zip())
+    skills.get('payroll', 'payroll-proration')
+    assert held == [True, True]
+
+
+def test_old_files_held_open_by_another_program_stay_whole_and_go_at_the_next_upload(tmp_path, monkeypatch):
+    books = Store(tmp_path).playbooks
+    skills = books.skills
+    monkeypatch.setattr(skills_module, 'TIDY_WAITS', (0, 0))
+    first = skills.add('payroll', skill_zip(**{'reference/rates.csv': 'a,b\n'}))
+    home = tmp_path / 'playbooks' / 'payroll' / 'skills' / 'payroll-proration'
+    rename, refusals = Path.rename, []
+
+    def in_use(times):
+        """Windows refuses to move a folder while a file in it is open."""
+        refusals.clear()
+
+        def attempt(path, target):
+            if path.name == first['sha256'] and len(refusals) < times:
+                refusals.append(path)
+                raise PermissionError('in use')
+            return rename(path, target)
+
+        monkeypatch.setattr(Path, 'rename', attempt)
+
+    in_use(99)
+    second = skills.add('payroll', skill_zip())  # the upload itself still works
+    assert {p.name for p in home.iterdir()} == {first['sha256'], second['sha256']}
+    assert (home / first['sha256'] / 'reference' / 'rates.csv').is_file()  # left whole, not half deleted
+    assert names(books.events('payroll'))[-1] == 'skill.cleanup_failed'
+    in_use(2)  # let go after a moment: the same clean-up waits for it
+    third = skills.add('payroll', skill_zip({'SKILL.md': SKILL + 'More.\n'}))
+    assert [p.name for p in home.iterdir()] == [third['sha256']] and len(refusals) == 2
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='only Windows refuses to move a folder with an open file in it')
+def test_a_file_really_held_open_on_windows_does_not_stop_the_next_upload(tmp_path, monkeypatch):
+    skills = Store(tmp_path).playbooks.skills
+    monkeypatch.setattr(skills_module, 'TIDY_WAITS', (0,))
+    first = skills.add('payroll', skill_zip())
+    home = tmp_path / 'playbooks' / 'payroll' / 'skills' / 'payroll-proration'
+    with (home / first['sha256'] / 'SKILL.md').open('rb'):
+        second = skills.add('payroll', skill_zip({'SKILL.md': SKILL + 'Two.\n'}))
+        assert {p.name for p in home.iterdir()} == {first['sha256'], second['sha256']}
+    third = skills.add('payroll', skill_zip({'SKILL.md': SKILL + 'Three.\n'}))
+    assert [p.name for p in home.iterdir()] == [third['sha256']]
+
+
+def test_waiting_for_a_held_file_does_not_hold_up_anyone_else(tmp_path, monkeypatch):
+    skills = Store(tmp_path).playbooks.skills
+    skills.add('payroll', skill_zip())
+    waits = []
+    monkeypatch.setattr(skills_module, '_sweep', lambda home, keep: 'PermissionError')
+    monkeypatch.setattr(skills_module.time, 'sleep', lambda seconds: waits.append(skills.lock.locked()))
+    skills.add('payroll', skill_zip({'SKILL.md': SKILL + 'Two.\n'}))
+    assert waits and not any(waits)
+
+
+def test_uploading_a_skill_again_repairs_files_that_went_missing(tmp_path):
+    skills = Store(tmp_path).playbooks.skills
+    data = skill_zip(**{'reference/rates.csv': 'a,b\n'})
+    added = skills.add('payroll', data)
+    home = tmp_path / 'playbooks' / 'payroll' / 'skills' / 'payroll-proration'
+    (home / added['sha256'] / 'reference' / 'rates.csv').unlink()
+    assert skills.add('payroll', data)['paths'] == ['SKILL.md', 'reference/rates.csv']
+    assert [p.name for p in home.iterdir()] == [added['sha256']]
+
+
+@pytest.mark.parametrize('damage', ['changed', 'missing'])
+def test_a_repaired_program_is_switched_off_until_it_has_been_read(tmp_path, damage):
+    skills = Store(tmp_path).playbooks.skills
+    data = skill_zip(**{'scripts/pay.py': PROGRAM})
+    added = skills.add('payroll', data)
+    skills.enable('payroll', 'payroll-proration', True)
+    assert skills.add('payroll', data)['enabled'] is True  # nothing changed: it stays on
+    program = tmp_path / 'playbooks/payroll/skills/payroll-proration' / added['sha256'] / 'scripts' / 'pay.py'
+    program.write_text('X = 2\n', encoding='utf-8') if damage == 'changed' else program.unlink()
+    again = skills.add('payroll', data)
+    assert (again['enabled'], again['review']) == (False, True) and again['code'][0]['text'] == PROGRAM
+
+
+def test_a_repair_that_fails_leaves_what_was_there(tmp_path, monkeypatch):
+    skills = Store(tmp_path).playbooks.skills
+    data = skill_zip(**{'reference/rates.csv': 'a,b\n'})
+    added = skills.add('payroll', data)
+    home = tmp_path / 'playbooks' / 'payroll' / 'skills' / 'payroll-proration'
+    (home / added['sha256'] / 'reference' / 'rates.csv').unlink()
+    rename = Path.rename
+
+    def full(path, target):
+        if path.name.startswith('.incoming-'):
+            raise OSError('disk full')
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, 'rename', full)
+    with pytest.raises(SkillRefused, match='could not be stored'):
+        skills.add('payroll', data)
+    assert skills.get('payroll', 'payroll-proration')['text'] == SKILL
+    assert [p.name for p in home.iterdir()] == [added['sha256']]
+
+
+def test_removing_a_skill_works_with_stray_files_or_a_folder_held_open(tmp_path, monkeypatch):
+    books = Store(tmp_path).playbooks
+    skills = books.skills
+    monkeypatch.setattr(skills_module, 'TIDY_WAITS', (0,))
+    home = tmp_path / 'playbooks' / 'payroll' / 'skills' / 'payroll-proration'
+    skills.add('payroll', skill_zip())
+    (home / '.DS_Store').write_bytes(b'x')  # Finder's own file is cleared without a warning
+    skills.remove('payroll', 'payroll-proration')
+    assert not home.exists() and 'skill.cleanup_failed' not in names(books.events('payroll'))
+    skills.add('payroll', skill_zip())
+    rmdir = Path.rmdir
+
+    def held(path):
+        if path == home:
+            raise PermissionError('in use')
+        rmdir(path)
+
+    monkeypatch.setattr(Path, 'rmdir', held)
+    skills.remove('payroll', 'payroll-proration')  # no error on screen: the skill is gone
+    assert skills.list('payroll') == [] and names(books.events('payroll'))[-1] == 'skill.cleanup_failed'
 
 
 def test_control_characters_are_kept_out_of_the_description_and_the_log(tmp_path):

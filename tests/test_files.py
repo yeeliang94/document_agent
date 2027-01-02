@@ -5,6 +5,8 @@ import pytest
 
 from app.files import add_file, add_zip, relative_name, within
 
+from helpers import make_link
+
 
 @pytest.mark.parametrize(
     'name', ['../escape', '/root/private', 'a/../../escape', 'C:\\Windows\\file', 'CON.txt', 'a/NUL', 'a/file.']
@@ -14,11 +16,14 @@ def test_invalid_and_windows_incompatible_paths(name):
         relative_name(name)
 
 
-def test_native_windows_relative_paths_and_symlink_escape(tmp_path):
+def test_native_windows_relative_paths():
     assert relative_name('team\\nested\\report.xlsx').as_posix() == 'team/nested/report.xlsx'
+
+
+def test_a_link_cannot_lead_outside_the_folder(tmp_path):
     outside = tmp_path.parent / (tmp_path.name + '-outside')
     outside.mkdir()
-    (tmp_path / 'link').symlink_to(outside, target_is_directory=True)
+    make_link(tmp_path / 'link', outside, folder=True)
     with pytest.raises(ValueError):
         within(tmp_path, 'link/file.txt')
 

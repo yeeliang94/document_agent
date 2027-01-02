@@ -23,7 +23,7 @@ from app.engine.runstore import RunStore
 from app.main import create_app
 from app.skills import fingerprint
 
-from helpers import LOCAL, workbook_bytes
+from helpers import LOCAL, make_link, workbook_bytes
 
 REMOTE = {'packet.zip': '/mnt/data/packet.zip', 't.xlsx': '/mnt/data/t.xlsx', 'skills.zip': '/mnt/data/skills.zip'}
 SKILLS = (
@@ -300,7 +300,7 @@ def test_a_link_placed_in_a_skill_folder_is_not_part_of_the_skill(tmp_path):
     spec = spec_with_skills(tmp_path)
     secret = tmp_path / 'secret.txt'
     secret.write_text('outside the skill', encoding='utf-8')
-    (spec.skills_dir / 'bank-checks' / 'link.md').symlink_to(secret)
+    make_link(spec.skills_dir / 'bank-checks' / 'link.md', secret)
     job = SimpleNamespace(spec=spec, store=RunStore(tmp_path / 'runs'), skills_read={})
     reply = engine_skills.skill_text(job, 'main', 'bank-checks', 'link.md')
     assert 'has no file' in reply and 'outside the skill' not in reply
@@ -383,7 +383,7 @@ def test_the_sandbox_gets_noting_programs_and_the_record_takes_the_note(tmp_path
     spec = spec_with_skills(tmp_path)
     folder = spec.skills_dir / 'payroll-proration'
     (folder / 'scripts').mkdir()
-    (folder / 'scripts' / 'pay.py').write_text('X = 1\n', encoding='utf-8')
+    (folder / 'scripts' / 'pay.py').write_bytes(b'X = 1\n')  # write_text would change the line ending on Windows
     files = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob('*') if p.is_file()}
     skills = ({**spec.skills[0], 'sha256': fingerprint(files), 'programs': ['scripts/pay.py']}, spec.skills[1])
     spec = JobSpec(**{**spec.__dict__, 'skills': skills})
@@ -391,7 +391,7 @@ def test_the_sandbox_gets_noting_programs_and_the_record_takes_the_note(tmp_path
         sent = archive.read('payroll-proration/scripts/pay.py').decode()
         assert 'Added by the app' in sent and sent.endswith('X = 1\n')
         assert archive.read('payroll-proration/SKILL.md') == (folder / 'SKILL.md').read_bytes()
-    assert (folder / 'scripts' / 'pay.py').read_text() == 'X = 1\n'  # the job's own copy is untouched
+    assert (folder / 'scripts' / 'pay.py').read_bytes() == b'X = 1\n'  # the job's own copy is untouched
 
     class Box(FakeBox):
         async def list_files(self):

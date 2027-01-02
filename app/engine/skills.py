@@ -21,11 +21,13 @@ class SkillsUnusable(Exception):
 
 
 def skill_files(folder: Path) -> dict[str, Path]:
-    """The files of one skill by their path inside it. Links are left out: a skill is its own files only."""
+    """The files of one skill by their path inside it, in the same order on every system (Windows sorts paths
+    without regard to capitals). Links are left out: a skill is its own files only."""
     if not folder.is_dir():
         return {}
-    found = sorted(p for p in folder.rglob('*') if p.is_file() and not p.is_symlink())
-    return {p.relative_to(folder).as_posix(): p for p in found if p.resolve().is_relative_to(folder.resolve())}
+    found = (p for p in folder.rglob('*') if p.is_file() and not p.is_symlink())
+    held = {p.relative_to(folder).as_posix(): p for p in found if p.resolve().is_relative_to(folder.resolve())}
+    return dict(sorted(held.items()))
 
 
 def describe(folder: Path) -> dict:

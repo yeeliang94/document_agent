@@ -431,6 +431,7 @@ def test_a_changed_playbook_is_reviewed_and_replayed_as_the_settings_page_says(t
         )
         latest = replay.checks(store, 'payroll')[0]
         assert (latest['passed'], latest['reason'], latest['cases'][0]['got']) == (False, 'edited', '4200')
+        wait_until(lambda: client.get(url).json()['right'] == 0)  # the test's own score is saved just after the check closes
         shown = client.get(url).json()
         assert (shown['right'], shown['checked'], shown['last_check']['passed_count']) == (0, 1, 0)
         # "never": reviewed, not replayed. A retired test can be brought back from the screen.
