@@ -16,8 +16,6 @@
 import { $, api, esc, icon, request, state } from './core.js';
 
 let redraw = () => {};
-let active = null; // the recording being started or listened to; one at a time
-const settling = new Set(); // recordings that were stopped and are waiting for their final text
 
 export function initVoice(render) {
   redraw = render;
@@ -26,7 +24,7 @@ export function initVoice(render) {
 // --- Drawing ---------------------------------------------------------------------------------------------------
 
 const phaseOf = (target) =>
-  active?.target === target ? active.phase : [...settling].some((s) => s.target === target) ? 'working' : '';
+  state.voice.active?.target === target ? state.voice.active.phase : [...state.voice.settling].some((s) => s.target === target) ? 'working' : '';
 
 export function micButton(target, disabled = false, name = '') {
   const phase = phaseOf(target);
@@ -59,11 +57,11 @@ function say(target, text, tone = 'bad', action = '') {
 
 // After every redraw: the clock's time, and the box locked while it listens.
 export function syncVoice() {
-  if (!active || active.phase !== 'listening') return;
-  if (!current(active)) return cancel(active);
+  if (!state.voice.active || state.voice.active.phase !== 'listening') return;
+  if (!current(state.voice.active)) return cancel(state.voice.active);
   const time = $('.mic-time');
-  if (time) time.textContent = clock(active.started);
-  $('#' + active.target).readOnly = true;
+  if (time) time.textContent = clock(state.voice.active.started);
+  $('#' + state.voice.active.target).readOnly = true;
 }
 
 function clock(started) {
@@ -131,13 +129,19 @@ function write(s) {
 // --- Starting and stopping ------------------------------------------------------------------------------------
 
 export async function toggleVoice(target) {
-  if (active?.target === target) {
-    if (active.phase === 'listening') stop(active);
+  if (state.voice.active?.target === target) {
+    if (state.voice.active.phase === 'listening') stop(state.voice.active);
     return; // still starting: a second press is ignored
   }
   if (phaseOf(target) === 'working') return;
-  if (active) active.phase === 'listening' ? stop(active) : cancel(active); // one recording at a time
+  endVoice(); // one recording at a time
   await start(target);
+}
+
+// Ends the recording going on, keeping its words: another box is spoken into, or the guided tour covers the page.
+export function endVoice() {
+  const s = state.voice.active;
+  if (s) s.phase === 'listening' ? stop(s) : cancel(s);
 }
 
 async function start(target) {
@@ -153,7 +157,7 @@ async function start(target) {
   // than being overwritten, and `original` is what goes back if no words are heard (a selection stays).
   const original = box.value;
   const s = { target, phase: 'starting', text: '', owner: ownerOf(target), ...anchor(target), original, written: original };
-  active = s;
+  state.voice.active = s;
   redraw();
   try {
     Object.assign(s, await api('/api/voice'));
@@ -167,7 +171,7 @@ async function start(target) {
       ? 'No microphone was found on this computer.'
       : 'The browser is blocking the microphone. Allow it from the icon at the left of the address bar, then press the microphone again.'); // prettier-ignore
   }
-  if (active !== s) return release(s); // cancelled while the browser asked
+  if (state.voice.active !== s) return release(s); // cancelled while the browser asked
   s.phase = 'listening';
   s.started = Date.now();
   s.ticker = setInterval(() => (write(s) ? syncVoice() : cancel(s)), 1000);
@@ -190,8 +194,8 @@ function stop(s) {
   s.phase = 'working';
   clearInterval(s.ticker);
   clearTimeout(s.limitTimer);
-  if (active === s) active = null;
-  settling.add(s);
+  if (state.voice.active === s) state.voice.active = null;
+  state.voice.settling.add(s);
   write(s); // unlocks the box: it can be typed in while the last words arrive
   redraw();
   s.stop();
@@ -206,7 +210,7 @@ function finish(s) {
 
 // What was heard so far stays in the box.
 function fail(s, message, action = '') {
-  if (active === s || settling.has(s)) say(s.target, message, 'bad', action);
+  if (state.voice.active === s || state.voice.settling.has(s)) say(s.target, message, 'bad', action);
   finish(s);
 }
 
@@ -220,8 +224,8 @@ function cancel(s) {
 }
 
 function release(s) {
-  if (active === s) active = null;
-  settling.delete(s);
+  if (state.voice.active === s) state.voice.active = null;
+  state.voice.settling.delete(s);
   clearInterval(s.ticker);
   clearTimeout(s.limitTimer);
   s.stream?.getTracks().forEach((t) => t.stop());

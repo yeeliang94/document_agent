@@ -10,7 +10,7 @@ The answers to the five questions in `~/.agents/taste/purpose.md`. Every choice 
 
 | Question | Answer for Document Agent | What it settles here |
 |---|---|---|
-| Who uses it, and how often? | Finance and payroll staff who know their documents well, for a few runs each month | Plain labels and no tutorials, but nothing that needs remembering between visits |
+| Who uses it, and how often? | Finance and payroll staff who know their documents well, for a few runs each month | Plain labels that need no explaining, nothing that needs remembering between visits, and one short tour that is offered once and never starts by itself |
 | What is at stake? | Real pay and finance figures in a workbook someone will rely on | The agent asks when a choice calls for judgement, every figure can be traced to its source file, and a gap is shown as a gap |
 | What character? | A calm, quiet working tool, as premium developer tools feel | The computer's own font, soft greys, black buttons, one blue accent, few and thin icons, quiet movement, a neutral voice |
 | What does one visit look like? | Start a run, wait a few minutes, check the result, download it | The result and what still needs fixing lead the page once a run ends; files sit beside the conversation for checking |
@@ -182,6 +182,7 @@ One component per job. Reuse the class before making a new one.
 | Destructive confirm | `.btn.danger` | Red fill, only inside a confirm dialog. Its label names the thing: "Delete run", "Remove skill". |
 | Cancel in a dialog | `.btn.quiet` | White fill with `1px` `--edge-ctrl` border, left of the main button. |
 | Small action | `.btn.small` | 28px high. |
+| Guided tour | `#tour-open`, `.tour-offer`, `dialog.tour` | "Take the tour" (`.btn.text`) ends New run's heading line. On the first visit in a browser an offer (`.pop`) hangs under it until it is answered. The tour covers the window with example screens drawn by the app's own code (`web/tour.js`), shades and slightly blurs all but one part (`.tour-veil`: the dialog backdrop's shade, `2px` blur, a hole with `6px` corners) and explains that part on a `.pop` card 16px beside it: a title, one or two sentences, "2 of 7", then Skip, Back and Next. Esc closes it and the arrow keys move through it. A new part of a screen joins the tour only if a first run cannot be done without it. |
 | Icon action | `.icon-btn` (and the microphone, `.mic`) | 36px square, `4px` corners, white fill with `1px` `--edge-ctrl` border, `--panel` on hover. In the message box and the Files heading they have no fill and are 32px. Icons appear only on buttons, before a file's name and as status icons. |
 | Panel hide/show chevron | `.side-fold`, `.side-show` | 28px square, `14px` thin chevron, no fill at rest or on hover, `--muted` deepening to `--text`. |
 | Status | `status(tone, words)` → `.status` + `.ok` / `.warn` / `.bad` / `.live` / `.paused` / `.idle` / `.read` | 16px icon in a 24px box; words in the hover hint. See Colour. |
@@ -237,7 +238,7 @@ What a file shows stays as the file has it: a spreadsheet keeps its cell lines, 
 
 Short and quiet, as a working tool should be. Movement explains where something came from or what changed; nothing moves for decoration. Things settle softly and leave faster than they arrive. Pointing at a row changes its shade only. A fold's arrow fades in on hover. The step going on now shines softly from left to right.
 
-The values: 0.15s for colour and background, 0.1s press-in (`scale(0.98)`) on buttons and icon buttons, 0.2s for the toast. Folds open in 0.2s and close in 0.15s; a new message rises and the Files panel widens in 0.2s; all of these ease out with `--ease`. No bouncing, and nothing longer than 0.2s except the loops that show work going on (the spinner and the live dot). None at all when reduced motion is on.
+The values: 0.15s for colour and background, 0.1s press-in (`scale(0.98)`) on buttons and icon buttons, 0.2s for the toast. Folds open in 0.2s and close in 0.15s; a new message rises and the Files panel widens in 0.2s; all of these ease out with `--ease`. No bouncing, and nothing longer than 0.2s except the loops that show work going on (the spinner and the live dot). None at all when reduced motion is on. The guided tour alone runs longer, because it is seen once and shows how something happens. Between steps the light and its card fade out in 0.25s where they are and fade in at the next part in 0.35s; they never slide across the screen. The part of the screen that another example replaces fades in over 0.3s, while the sidebar and the run's heading stay. Then the example goal types itself, and the files and stages appear one by one, each time the step opens. Next works at any moment.
 
 A disabled control shows at 40% and does not react to the pointer.
 

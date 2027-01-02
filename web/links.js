@@ -5,7 +5,6 @@
 import { api, esc, jobUrl, state } from './core.js';
 
 const MAX_TEXTS = 200; // texts the server takes in one call
-const wanted = new Set(); // texts drawn as plain text so far, to ask the server about
 let asking = false;
 
 // Links depend on the run's files, so they are asked again when the outputs change.
@@ -13,8 +12,7 @@ function current() {
   const job = state.job;
   const key = job ? `${job.id}|${(job.artifacts || []).map((a) => `${a.path}:${a.size}`).join(',')}` : '';
   if (state.links.key !== key) {
-    state.links = { key, found: {} };
-    wanted.clear();
+    state.links = { key, found: {}, wanted: new Set() }; // wanted: texts drawn as plain text so far, to ask the server about
   }
   return state.links;
 }
@@ -24,7 +22,7 @@ export function linked(text) {
   const shown = String(text ?? '').replace(/`([^`]+)`/g, '$1'); // the screen makes the links itself, so the agent's marks go
   const found = current().found[shown];
   if (found === undefined) {
-    if (shown.trim() && state.job) wanted.add(shown);
+    if (shown.trim() && state.job) state.links.wanted.add(shown);
     return esc(shown);
   }
   // The server counts characters as Python does, one per code point.
@@ -44,11 +42,11 @@ export function linked(text) {
 
 // Ask the server about the texts drawn since the last time, then draw again with their links.
 export async function loadLinks(draw) {
-  if (asking || !wanted.size || !state.job) return;
-  asking = true;
   const links = state.links;
-  const texts = [...wanted].slice(0, MAX_TEXTS);
-  for (const t of texts) wanted.delete(t);
+  if (asking || !links.wanted.size || !state.job) return;
+  asking = true;
+  const texts = [...links.wanted].slice(0, MAX_TEXTS);
+  for (const t of texts) links.wanted.delete(t);
   try {
     const answer = await api(jobUrl('/links'), { method: 'POST', body: JSON.stringify({ texts }) });
     texts.forEach((t, i) => (links.found[t] = answer.links[i] || []));

@@ -4661,8 +4661,10 @@ button.chip:hover {
 }
 .picked-foot {
   display: flex;
+  flex-wrap: wrap; /* in a narrow column the buttons drop to a second line, on the same right edge */
+  justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   padding: 8px 8px 0;
   color: var(--muted);
 }
@@ -5730,4 +5732,92 @@ dialog,
     border-left: 0;
     border-top: 1px solid var(--edge);
   }
+}
+
+/* The guided tour (tour.js): the offer under its button on New run, and the tour itself, which covers the window with
+   an example screen, dims and blurs all but one part, and explains that part on a card. */
+.tour-offer {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+}
+.tour-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tour-words h2 {
+  white-space: normal;
+}
+.tour-words p {
+  text-wrap: pretty;
+}
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.tour-foot .count {
+  margin-right: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tour-foot [hidden] {
+  display: none; /* .btn sets its own display */
+}
+dialog.tour {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--bg);
+  overflow: hidden;
+}
+.tour-screen {
+  isolation: isolate; /* the example's own menus and pins stay under the shade */
+}
+.tour-veil {
+  position: fixed;
+  inset: 0;
+  background: rgba(24, 24, 27, 0.3); /* the shade of a dialog's backdrop */
+  backdrop-filter: blur(2px); /* the rest steps back but can still be recognised */
+  /* All of it, less the part a step is about (--part, tour.js) as far as its light is on. One sheet, so no edge shows
+     while the light fades. */
+  --lit: 1;
+  mask-image: linear-gradient(#000 0 0), linear-gradient(rgb(0 0 0 / var(--lit)) 0 0), var(--part);
+  mask-composite: exclude, intersect;
+  transition: --lit 0.35s ease-out;
+  pointer-events: none;
+}
+@property --lit {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+.tour-ring {
+  position: fixed;
+  outline: 2px solid transparent; /* seen only in high-contrast mode, where the shade may not show */
+  border-radius: 6px;
+  pointer-events: none;
+}
+/* From one step to the next the light fades out and in again, and the card with it: nothing slides across the screen. */
+.tour-card {
+  transition: opacity 0.35s ease-out;
+}
+@starting-style {
+  .tour-card {
+    opacity: 0; /* it fades in as the tour opens, too */
+  }
+}
+.away .tour-veil {
+  --lit: 0;
+}
+.away .tour-card {
+  opacity: 0;
+}
+.away :is(.tour-veil, .tour-card) {
+  transition-duration: 0.25s;
 }
